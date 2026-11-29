@@ -65,6 +65,6 @@ export function groundNote(area) {
     return (
         `${mixed} tile${mixed === 1 ? ' mixes' : 's mix'} textures here. Baked: a picture each, about ${mb(baked)} of the hak. ` +
         `Blended: about ${mb(maps)}, a faster export and sharper up close, but slower to draw where textures meet ` +
-        `(on a GTX 1050, about a quarter to a third fewer frames there).${kept}`
+        `(on a GTX 1050 or a laptop's Intel Iris Plus, about a tenth to a third fewer frames there).${kept}`
     );
 }

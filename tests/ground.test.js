@@ -49,7 +49,10 @@ test("the Ground box gives each way's cost for the area", () => {
     const note = groundNote(painted(['dirt', 30, 34, 22, 26]));
     assert.match(note, /^2 tiles mix textures here\. Baked: a picture each, about 341 KB of the hak\./);
     assert.match(note, /Blended: about 32 KB,/);
-    assert.match(note, /slower to draw where textures meet \(on a GTX 1050, about a quarter to a third fewer frames there\)/);
+    assert.match(
+        note,
+        /slower to draw where textures meet \(on a GTX 1050 or a laptop's Intel Iris Plus, about a tenth to a third fewer frames there\)/,
+    );
     assert.ok(BAKED_BYTES > 10 * MAP_BYTES, 'a map is a tenth of a picture at most');
     assert.match(groundNote(painted(['@import:bay1', 54, 60, 21, 27])), /1 tile with an imported area's ground stays baked/);
 });
