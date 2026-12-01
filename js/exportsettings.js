@@ -58,7 +58,7 @@ export function settingsOf(area) {
         tiles: pick('tiles', ['keep', 'rebuild'], false),
         picture: PICTURES.includes(e.picture) ? e.picture : DEFAULTS.picture,
         trees: pick('trees', ['baked', 'placeables'], false),
-        deep_water: pick('deep_water', ['blocked', 'walkable'], false),
+        deep_water: pick('deep_water', ['blocked', 'walkable', 'swim'], false),
     };
 }
 
@@ -256,10 +256,12 @@ export function costs(f, s, last = null) {
         'away between the camera and the player. On a GTX 1050 the vale and grassland drew as fast as baked, the dense forest about ' +
         '16% slower (80 to 67 frames a second). Trees past the edge stay baked.';
     // Deep water: walked for a module's swimming scripts, its surface kept (surfacemat.2da row 17).
+    // (swim depth: the engine's heightmap::SWIM_DEPTH)
     out.deep_water =
-        'Walkable: water deeper than 0.5 m keeps the deep-water surface, so swimming scripts can tell it, but the walkmesh, path nodes ' +
-        "and path check treat it as ground. The module must set row 17's Walk to 1 in its own surfacemat.2da; otherwise creatures " +
-        "still won't enter it though the path nodes say they can.";
+        'Walkable and swim depth keep the deep-water surface, so swimming scripts can tell it, but the walkmesh, path nodes and path ' +
+        'check treat it as ground. Walkable: creatures walk the bed, however deep. Swim depth: the walkmesh lies 0.9 m under the ' +
+        "surface, or on the bed where that is higher, so a swim animation keeps the swimmer's head out. The module must set row 17's " +
+        "Walk to 1 in its own surfacemat.2da; otherwise creatures won't enter it though the path nodes say they can.";
     // The whole hak, from the last export's.
     out.hak = null;
     if (last?.hakBytes > 0 && last.settings) {

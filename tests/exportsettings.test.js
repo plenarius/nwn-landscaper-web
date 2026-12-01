@@ -61,7 +61,7 @@ test('the settings are saved with the area and read back', () => {
     assert.deepEqual(S.settingsOf(back), s);
     assert.deepEqual(back.lastExport, a.lastExport);
     // Only the values the dialog offers count; anything else is the default.
-    back.export = { ground: 'shiny', download: true, edge: 0, tiles: 'all', picture: 700, trees: true, deep_water: 'swim' };
+    back.export = { ground: 'shiny', download: true, edge: 0, tiles: 'all', picture: 700, trees: true, deep_water: 'deep' };
     assert.deepEqual(S.settingsOf(back), S.DEFAULTS);
 });
 
@@ -225,5 +225,7 @@ test('deep water is closed unless the area chose walkable, and the note says wha
     assert.equal(S.settingsOf(a).deep_water, 'blocked');
     a.export = { deep_water: 'walkable' };
     assert.equal(S.settingsOf(a).deep_water, 'walkable');
-    assert.match(S.costs(S.factsOf(a), S.settingsOf(a)).deep_water, /surfacemat\.2da.*won't enter/);
+    a.export = { deep_water: 'swim' };
+    assert.equal(S.settingsOf(a).deep_water, 'swim');
+    assert.match(S.costs(S.factsOf(a), S.settingsOf(a)).deep_water, /0\.9 m under the surface.*surfacemat\.2da.*won't enter/);
 });
