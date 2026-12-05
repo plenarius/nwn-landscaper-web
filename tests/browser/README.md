@@ -69,6 +69,13 @@ node tests/browser/open-delete.js             # open-delete-*.png in tests/brows
 `open-delete.js` deletes areas from Open's list: another area while one stays open, one kept only in this browser, the area open
 after another tab saved it (refused), the area open (another opens), and checks a read-only workspace shows no Delete.
 
+```sh
+node tests/browser/area-links.js              # area-links-*.png in tests/browser/out/
+```
+
+`area-links.js` checks Open's origins and Go to linked area: one match, two, the area's edit saved before going, and an area
+made again under its name since the list was read, which isn't opened. It needs an engine with `/api/links?all=1`.
+
 ## Use
 
 Copy `draw-example.js` and change the middle. The shape of a script:

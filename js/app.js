@@ -626,13 +626,20 @@ async function openArea(a, settle = true) {
 async function goToArea(target) {
     const live = share?.has(area) ? { status: share.status, pending: share.pending.length } : null;
     const failed = () => !readOnly && !!$('statusMsg').dataset.saveFailed;
-    const why = () =>
-        goRefusal({ owner: guest.owner, live, stroke: !!currentStroke(), unsaved: !readOnly && unsaved(area), saveFailed: failed() });
-    if (why()) return say(why());
+    const why = saving =>
+        goRefusal({
+            owner: guest.owner,
+            live,
+            stroke: !!currentStroke(),
+            unsaved: saving && !readOnly && unsaved(area),
+            saveFailed: failed(),
+        });
+    // (a save waiting for its moment goes now; only one still unanswered after that keeps the area here)
+    if (why(false)) return say(why(false));
     const from = area;
     await flushSave();
     if (area !== from) return;
-    if (why()) return say(why());
+    if (why(true)) return say(why(true));
     const mine = ++opening;
     try {
         const opened = await loadArea(target.area);
