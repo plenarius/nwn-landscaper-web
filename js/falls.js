@@ -138,7 +138,7 @@ function resample(line) {
 }
 
 /** The points of drawn lip `lip` ([x, y]...) a sample apart, with the way it falls (to the lower side, the same all along) and
- *  the water's level there (else just over the ground): [[x, y], [dx, dy], top]. */
+ *  the water's level there (else 4 cm over the ground): [[x, y], [dx, dy], top]. */
 export function lipPoints(t, lip) {
     const pts = [];
     for (let k = 0; k + 1 < lip.length; k++) {
