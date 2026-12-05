@@ -248,11 +248,14 @@ try {
             f = a.curves.find(c => c.id === id);
         return f.trees
             .filter(t => t[2] > 43 && t[2] < 49)
-            .map(t => [t[0], t[3], a.objects.find(o => o.id === t[0])?.z, a.groundAt(t[1], t[2])]);
+            .map(t => [t[0], t[3], a.objects.find(o => o.id === t[0])?.z, a.groundAt(t[1], t[2]), t[1]]);
     }, f2.id);
-    assert.ok(up.length > 2, `${up.length} trees on the raised ground`);
-    for (const [id, rec, z, g] of up) {
-        assert.ok(Math.abs(z - z0.get(id) - 4) < 0.01, `tree ${id} up 4 m: ${z0.get(id)} to ${z}`);
+    // (the cliff dies into the slope over twice its height at each end, so only trees between x 10 and 20 go up all 4 m)
+    const full = up.filter(([, , , , x]) => x > 10.5 && x < 19.5);
+    assert.ok(full.length > 2, `${full.length} trees on the raised ground at full height`);
+    for (const [id, rec, z, g, x] of up) {
+        assert.ok(z > z0.get(id) + 0.5, `tree ${id} at x ${x} went up: ${z0.get(id)} to ${z}`);
+        if (full.some(t => t[0] === id)) assert.ok(Math.abs(z - z0.get(id) - 4) < 0.01, `tree ${id} up 4 m: ${z0.get(id)} to ${z}`);
         assert.ok(Math.abs(z - g) < 0.01, `on the ground: ${z}, ${g}`);
         assert.equal(rec, z, "still the forest's");
     }
