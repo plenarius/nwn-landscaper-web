@@ -54,6 +54,9 @@ const POINTS = {
 /** The most work (samples times outline segments) finding a lake's depths. */
 const WORK_MAX = 40e6;
 const EPS = 1e-7;
+/** How fast a coast's shore past its end opens out in the band (metres): it eases out over its shelf's width plus the square of how
+ *  far the sea has gone on out past the area's edge, over this. */
+const OPEN_OUT = 12;
 
 const unit = t => Math.max(0, Math.min(1, t));
 const smooth = t => {
@@ -338,6 +341,37 @@ export function coastBand(area, s, depth) {
                 break;
             }
         }
+    // Past an end that reaches the area's edge, the shore opens out as the sea goes on out past it, curving away from the
+    // line, so the band holds open sea, not a straight-sided channel the coast's length.
+    for (const e of [-1, 1]) {
+        const { p, tx, ty } = tips[e],
+            // (the way along the line, walking it: across's sign as stripReach gives it)
+            [lx, ly] = e > 0 ? [tx, ty] : [-tx, -ty],
+            rel = (x, y) => {
+                const cross = lx * (y - p.y) - ly * (x - p.x);
+                return { past: (x - p.x) * tx + (y - p.y) * ty, across: Math.abs(cross), sea: seaward(s, Math.sign(cross)) };
+            };
+        let from = -1;
+        for (const [key, end] of inEnds) {
+            const i = key % area.nx,
+                j = (key - i) / area.nx;
+            if (end === e && (i === 0 || j === 0 || i === area.nx - 1 || j === area.ny - 1))
+                from = Math.max(from, rel(i * SPACING, j * SPACING).across);
+        }
+        if (from < 0) continue;
+        for (let j = 0; j < ny; j++)
+            for (let i = 0; i < nx; i++) {
+                if (band.inArea(i, j, area)) continue;
+                const { past, across, sea } = rel((i - n) * SPACING, (j - n) * SPACING);
+                // (and up to a shelf short of the end the open sea is as deep as the line's profile: the straight carry tilts off it)
+                if (!sea || past <= -s.bank || across <= from) continue;
+                const reach = s.bank + (across - from) ** 2 / OPEN_OUT;
+                if (past >= reach) continue;
+                const d = coastDepthAt(s, Math.min(across, s.width)) * (1 - smooth(Math.max(0, past) / reach)),
+                    key = k(i, j);
+                if (!(out.get(key) >= d)) out.set(key, d);
+            }
+    }
     return new Map([...out].sort((p, q) => p[0] - q[0]));
 }
 

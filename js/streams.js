@@ -424,7 +424,16 @@ function seaPastEdge(ground, s, bodies) {
     for (const b of bodies) {
         const [i0, j0, i1, j1] = b.bounds;
         if (i0 > 0 && j0 > 0 && i1 < ground.nx - 1 && j1 < ground.ny - 1) continue;
-        b.bounds = [i0 === 0 ? -n : i0, j0 === 0 ? -n : j0, i1 === ground.nx - 1 ? i1 + n : i1, j1 === ground.ny - 1 ? j1 + n : j1];
+        // (out across the edge it touches, and along the band beside it, where the shore past an end opens out; inside the area
+        // that reaches only its own bed, else it spills, below)
+        const x = i0 === 0 || i1 === ground.nx - 1,
+            y = j0 === 0 || j1 === ground.ny - 1;
+        b.bounds = [
+            i0 === 0 || y ? -n : i0,
+            j0 === 0 || x ? -n : j0,
+            i1 === ground.nx - 1 || y ? ground.nx - 1 + n : i1,
+            j1 === ground.ny - 1 || x ? ground.ny - 1 + n : j1,
+        ];
         const [x0, y0, x1, y1] = b.bounds.map(v => v + n),
             seen = new Set(),
             stack = [(b.j + n) * bx + b.i + n];
