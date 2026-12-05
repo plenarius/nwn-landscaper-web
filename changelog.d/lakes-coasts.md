@@ -2,6 +2,7 @@
   profile: a smooth bell (the default), a steep bank, a bell with a flat floor, or a bowl, a shelf or flat. A coast's sea bed
   cut on one side of a shore line: a shallow shelf, then a deeper fall out to its width. Before Apply the panel shows the
   cross-section in metres and blue dots on the ground show where and how deep it will cut. Both are dry or hold water and keep
-  a stream's rules: the ground only goes down, nothing spills or reaches the edge, roads lie over them, hand changes stay
-  yours, one undo step, in a live session too. Click one to change or delete it. The AI tools have `draw_lake` and
-  `draw_coast`. From ajh-finux's fork.
+  a stream's rules: the ground only goes down, nothing spills, roads lie over them, hand changes stay yours, one undo
+  step, in a live session too. A lake's water stays off the area's edge; a coast's sea runs on past it into the scenery
+  band, its bed following the profile and its water too, so no wall shows at the edge. Click one to change or delete it.
+  The AI tools have `draw_lake` and `draw_coast`. From ajh-finux's fork.

@@ -1066,7 +1066,9 @@ export function validCurves(v, samples, bandSamples = 0) {
     if (!Array.isArray(v) || v.length > CURVES_MAX) return false;
     return v.every(
         c =>
-            (c?.featureKind === 'stream' && validStream(c, samples)) ||
+            (c?.featureKind === 'stream' &&
+                validStream(c, samples) &&
+                (c.bandHeights === undefined || (c.shape === 'coast' && validHeights(c.bandHeights, bandSamples)))) ||
             (c?.featureKind === 'cliff' && validCliff(c, samples, bandSamples)) ||
             (c?.featureKind === 'forest-edge' && validForest(c)) ||
             (c?.featureKind === 'waterfall' && validWaterfall(c)) ||
@@ -1106,17 +1108,25 @@ export function curvesOnto(area, nx, ny, off) {
         };
         delete out.bandRuns;
         delete out.bandHeights;
-        // (a stream's bed lies in the area, so it all lands)
-        if (c.bed) out.bed = c.bed.map(([k, ...rest]) => [onto(area.nx, off, k), ...rest]);
-        if (c.lip) out.lip = c.lip.map(([x, y]) => [x + metres, y + metres]);
+        // (a stream's bed lies in the area, so it all lands; a coast's sea past the edge becomes bed on the larger grid)
+        if (c.bed) {
+            out.bed = c.bed.map(([k, ...rest]) => [onto(area.nx, off, k), ...rest]);
+            const b = area.band && owned(c, LAYERS.bandHeights);
+            if (b)
+                for (let n = 0; n < b.keys.length; n++) {
+                    const k = onto(area.band.nx, off - area.band.n, b.keys[n]);
+                    if (k >= 0) out.bed.push([k, b.under[n], b.own[n]]);
+                }
+            out.bed.sort((p, q) => p[0] - q[0]);
+        }
         // (a forest edge's trees move with the objects they are)
         if (c.trees) out.trees = c.trees.map(([id, x, y, ...rest]) => [id, x + metres, y + metres, ...rest]);
         for (const [L, B] of [
             [LAYERS.paint, LAYERS.bandPaint],
             [LAYERS.heights, LAYERS.bandHeights],
         ]) {
-            // (a layer the curve has none of stays out: a stream with no bed paint has no runs)
-            if (c[L.key] === undefined && c[B.key] === undefined) continue;
+            // (a layer the curve has none of stays out: a stream with no bed paint has no runs; a stream's heights are its bed)
+            if ((c[L.key] === undefined && c[B.key] === undefined) || (c.bed && L === LAYERS.heights)) continue;
             const all = [];
             const add = (o, from, di) => {
                 if (!o) return;

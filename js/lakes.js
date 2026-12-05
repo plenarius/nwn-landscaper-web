@@ -234,6 +234,44 @@ export function shapeBed(grid, s, most) {
     };
 }
 
+/**
+ * Coast `s`'s sea bed past the area's edge, in the band round it (band.js): a Map (ascending) from each of the band's own
+ * samples it cuts to how deep. Within its width it is the coast's profile; further out each sample carries on from its
+ * neighbour nearer the area (straight out from an edge, diagonally from a corner), so the sea bed runs on as deep as it got,
+ * with no wall at the edge or where the strip ends. `depth`: its bed in the area (shapeBed's).
+ */
+export function coastBand(area, s, depth) {
+    const band = area.band,
+        out = new Map();
+    if (!band || s.shape !== 'coast') return out;
+    const { n, nx, ny } = band,
+        off = band.offset,
+        own = new Map(),
+        rings = Array.from({ length: n + 1 }, () => []);
+    for (const [k, v] of stripReach({ x0: -off, y0: -off, nx, ny }, shapePath(s), s.width))
+        if (v.d > EPS && seaward(s, v.sign)) own.set(k, coastDepthAt(s, v.d));
+    const side = (c, m) => (c < 0 ? -1 : c > m - 1 ? 1 : 0),
+        k = (i, j) => j * nx + i;
+    for (let j = 0; j < ny; j++)
+        for (let i = 0; i < nx; i++) {
+            const di = side(i - n, area.nx),
+                dj = side(j - n, area.ny);
+            if (di || dj)
+                rings[Math.max(di && (di < 0 ? n - i : i - n - area.nx + 1), dj && (dj < 0 ? n - j : j - n - area.ny + 1))].push(k(i, j));
+        }
+    for (const ring of rings)
+        for (const key of ring) {
+            const i = key % nx,
+                j = (key - i) / nx,
+                ii = i - side(i - n, area.nx),
+                jj = j - side(j - n, area.ny),
+                inner = band.inArea(ii, jj, area) ? depth.get((jj - n) * area.nx + ii - n) : out.get(k(ii, jj)),
+                d = own.get(key) ?? inner;
+            if (d !== undefined) out.set(key, d);
+        }
+    return new Map([...out].sort((p, q) => p[0] - q[0]));
+}
+
 /** Lake or coast `s`'s paint over `grid`: its bed's samples, as roads.js curveReach gives a road's, `{ keys, d, r }`, `r - d`
  *  each one's distance in from the bed's edge (a lake's shore; a coast's shore or its far edge), for its soft edge. */
 export function shapeFoot(grid, s, most) {

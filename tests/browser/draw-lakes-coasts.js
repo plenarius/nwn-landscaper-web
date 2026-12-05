@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: MIT
 
 // Draw > Lake and Draw > Coast in a real browser: a lake's outline clicked round, its cross-section and depth dots shown
-// before Apply, cut, opened again and given water; a coast drawn along the east with its sea out to the edge; each checked in
-// the area's data and screenshotted, then undone and redone. Run: node tests/browser/draw-lakes-coasts.js [OUT]. Exit 1 on a
+// before Apply, cut, opened again and given water; a coast drawn along the east with its sea out to the edge and on into the
+// band, then given water that runs on past the edge (seen from inside looking out); each checked in the area's data and
+// screenshotted, then undone and redone. Run: node tests/browser/draw-lakes-coasts.js [OUT]. Exit 1 on a
 // failure. Prints the saved area's file, kept for an export (`landscaper export` / `landscaper check`), as `area: PATH`.
 
 import { strict as assert } from 'node:assert';
@@ -88,14 +89,58 @@ try {
     const [land, sea] = await ed.eval(() => [window.landscaper.area().heightAt(40, 30), window.landscaper.area().heightAt(58, 30)]);
     assert.equal(land, 5, 'the land side stays');
     assert.ok(sea < 5 - 3, `the sea side is cut (${sea})`);
+    // Past the edge the band's sea bed runs on from it: no wall.
+    const wall = await ed.eval(() => {
+        const a = window.landscaper.area(),
+            b = a.band,
+            at = x => b.heights[(Math.round(30 / 0.625) + b.n) * b.nx + Math.round(x / 0.625) + b.n];
+        return { edge: a.heightAt(60, 30), past: at(61.25), far: at(80) };
+    });
+    assert.ok(Math.abs(wall.past - wall.edge) < 0.5 && wall.far <= wall.edge + 0.01, `no wall at the edge: ${JSON.stringify(wall)}`);
     await ed.frameOn(48, 30, 40);
     await ed.screenshot(join(out, 'coast-1-dry.png'), { view: true });
 
-    // One step each: undo takes the coast, then the lake's water; redo gives them back.
+    // Opened again and given water to 4.5 m: the sea reaches the area's edge and runs on over the band past it.
+    await ed.clickGround(42, 40);
+    await ed.waitFor(() => document.getElementById('drawCoast').classList.contains('active'), { what: 'the coast open' });
+    await ed.setInput('#drawWet', true);
+    await ed.setInput('#drawWaterLevel', 4.5);
+    await ed.press('Enter');
+    const wet = await ed.waitFor(
+        () => {
+            const a = window.landscaper.area(),
+                b = a.band,
+                c = a.curves.find(c => c.shape === 'coast');
+            const past = b.waterLevel?.[(Math.round(30 / 0.625) + b.n) * b.nx + Math.round(70 / 0.625) + b.n];
+            return c?.water?.length > 0 && past === 4.5 && { edge: a.waterLevel[Math.round(30 / 0.625) * a.nx + a.nx - 1], past };
+        },
+        { what: "the coast's water past the edge" },
+    );
+    // Seen from inside the area, on the shore, looking east out past the edge.
+    await ed.eval(() => {
+        const v = window.landscaper.view,
+            sy = window.landscaper.area().sizeY;
+        v.controls.target.set(90, 4.5, sy - 30);
+        v.camera.position.set(34, 10, sy - 22);
+        v.controls.update();
+    });
+    await ed.settle(6);
+    await ed.screenshot(join(out, 'coast-2-wet-edge.png'), { view: true });
+    await ed.frameAll({ top: false });
+    await ed.screenshot(join(out, 'coast-3-wet-whole.png'), { view: true });
+
+    // One step each: undo takes the coast's water, then the coast; redo gives them back.
+    await ed.press('Control+z');
+    await ed.waitFor(() => !window.landscaper.area().curves.find(c => c.shape === 'coast')?.water?.length, {
+        what: "the coast's water undone",
+    });
     await ed.press('Control+z');
     await ed.waitFor(() => !window.landscaper.area().curves.some(c => c.shape === 'coast'), { what: 'the coast undone' });
     await ed.press('Control+y');
-    await ed.waitFor(() => window.landscaper.area().curves.some(c => c.shape === 'coast'), { what: 'the coast redone' });
+    await ed.press('Control+y');
+    await ed.waitFor(() => window.landscaper.area().curves.find(c => c.shape === 'coast')?.water?.length > 0, {
+        what: 'the wet coast redone',
+    });
     assert.deepEqual(await shapes(), ['lake', 'coast']);
 
     // Saved and opened again.
@@ -106,7 +151,9 @@ try {
     await ed.frameAll({ top: false });
     await ed.screenshot(join(out, 'lakecoast-reopened.png'), { view: true });
     console.log(`area: ${join(ed.engine.data, 'areas', 'lakecoast.json')}`);
-    console.log(`ok: lake ${lake.id} and coast ${coast.id} drawn, watered, undone, saved and opened again; screenshots in ${out}`);
+    console.log(
+        `ok: lake ${lake.id} and coast ${coast.id} drawn, watered (sea past the edge: ${JSON.stringify(wet)}), undone, saved and opened again; screenshots in ${out}`,
+    );
     if (ed.errors.length) console.log(`the page's errors (not failures):\n  ${ed.errors.join('\n  ')}`);
 } catch (err) {
     await ed.screenshot(join(out, 'failed.png')).catch(() => {});

@@ -35,6 +35,7 @@ import { SPACING } from './area.js';
 import { cutStream, streamBodies, streamReach, bedPath, FLOOD_WORK_MAX } from './streams.js';
 import { widest } from './sections.js';
 import { cliffPlan } from './cliffs.js';
+import { coastBand, shapeBed } from './lakes.js';
 
 /** The heights curve `c` owns as Maps, sample to [beneath, its own]: `{ area, band }` (a stream's: its bed, but what the builder
  *  changed by hand). */
@@ -42,6 +43,9 @@ function ownedOf(c) {
     const out = { area: new Map(), band: new Map() };
     if (c.featureKind === 'stream') {
         for (const e of c.bed) if (e[3] !== 0) out.area.set(e[0], [e[1], e[2]]);
+        // (a coast's sea past the area's edge: kept as a road keeps its band heights)
+        const b = roadHeightsOf(c).band;
+        if (b) for (let n = 0; n < b.keys.length; n++) out.band.set(b.keys[n], [b.under[n], b.own[n]]);
         return out;
     }
     const { area, band } = roadHeightsOf(c);
@@ -129,6 +133,9 @@ export function planStack(area, before, after, id) {
             N.featureKind === 'stream' ? streamReach(N) : widest(N) / 2 + 16,
         ).keys)
             reached.area.add(k);
+    // (a coast changed in its place cuts under the curves over it past the area's edge too)
+    if (inPlace && N.shape === 'coast' && area.band)
+        for (const k of coastBand(area, N, shapeBed(area, N, Infinity).depth).keys()) reached.band.add(k);
     const nx = area.nx,
         bx = area.band?.nx ?? 0;
     const touches = c => {
@@ -195,6 +202,7 @@ export function planStack(area, before, after, id) {
             const old = (c === N ? O : c)?.bed ?? [];
             const bed = cutStream(ground, c, {
                 take: take('area'),
+                takeBand: take('band'),
                 released: new Set(old.filter(e => e[3] === 0).map(e => e[0])),
                 others,
                 old: new Set(old.map(e => e[0])),
@@ -202,7 +210,10 @@ export function planStack(area, before, after, id) {
             });
             // (a stream cut again over changed ground keeps what the builder changed by hand)
             if (c !== N) for (const e of old) if (e[3] === 0 && !bed.some(b => b[0] === e[0])) bed.push(e);
+            const band = bed.band;
+            delete bed.band;
             next = { ...c, bed: bed.sort((a, b) => a[0] - b[0]) };
+            if (band.keys.length || c.bandHeights !== undefined) next = withRoadHeights(next, { keys: [], under: [], own: [] }, band);
             cut.add(next.id);
         } else {
             const parts = { area: { keys: [], under: [], own: [] }, band: { keys: [], under: [], own: [] } };
