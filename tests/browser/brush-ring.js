@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: Copyright (C) 2026 plenarius
 // SPDX-License-Identifier: MIT
 
-// The brush ring under the pointer stays drawn as the pointer and the camera move (plenarius/nwn-landscaper#247): the ring's
-// first place must not decide whether three.js draws it later. Run: node tests/browser/brush-ring.js [OUT]. Exit 1 on a failure.
+// The brush ring under the pointer stays drawn as the pointer and the camera move, and a stroke ends when its button comes up
+// (plenarius/nwn-landscaper#247): the ring's first place must not decide whether three.js draws it later, and a right-click
+// in the middle of a stroke must not leave it painting under the pointer. Run: node tests/browser/brush-ring.js [OUT]. Exit 1 on a failure.
 
 import { strict as assert } from 'node:assert';
 import { dirname, join, resolve } from 'node:path';
@@ -52,6 +53,41 @@ try {
         await ed.settle(4);
         const s = await ring();
         assert.ok(s.visible && s.drawnFrames > 0, `the ring is drawn after a stroke at ${x}, ${y}: ${JSON.stringify(s)}`);
+    }
+
+    // A stroke with a right-click in it (the view turns on the right button), let go over the tool panel: it ends there, and
+    // the ground the pointer passes over afterwards stays as it was.
+    const m = ed.page.mouse,
+        h = (x, y) => ed.eval(([x, y]) => window.landscaper.area().heightAt(x, y), [x, y]);
+    await ed.frameOn(40, 40, 60, { top: true });
+    const nav = await ed.eval(() => {
+        const r = document.getElementById('tools').getBoundingClientRect();
+        return { x: r.left + r.width / 2, y: r.bottom - 10 };
+    });
+    for (const [name, end] of [
+        ['let go over the tool panel', async () => m.move(nav.x, nav.y, { steps: 5 })],
+        [
+            'a right-click, then let go over the tool panel',
+            async () => {
+                await m.down({ button: 'right' });
+                await m.up({ button: 'right' });
+                await m.move(nav.x, nav.y, { steps: 5 });
+            },
+        ],
+    ]) {
+        const a = await ed.screenPoint(25, 30);
+        await m.move(a.x, a.y);
+        await m.down();
+        await ed.settle(5);
+        await end();
+        await m.up();
+        await ed.settle(3);
+        const before = await h(55, 50),
+            b = await ed.screenPoint(55, 50);
+        await m.move(b.x, b.y, { steps: 10 });
+        await ed.settle(20);
+        assert.equal(await h(55, 50), before, `${name}: the stroke ended, and the ground under the pointer after it is as it was`);
+        await ed.press('Control+z');
     }
     console.log('brush ring: ok');
 } catch (e) {

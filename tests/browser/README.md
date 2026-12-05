@@ -69,6 +69,13 @@ node tests/browser/open-delete.js             # open-delete-*.png in tests/brows
 `open-delete.js` deletes areas from Open's list: another area while one stays open, one kept only in this browser, the area open
 after another tab saved it (refused), the area open (another opens), and checks a read-only workspace shows no Delete.
 
+```sh
+node tests/browser/brush-ring.js              # ring-*.png in tests/browser/out/
+```
+
+`brush-ring.js` moves the pointer and the camera across an area and checks three.js draws the brush ring each time, then lets
+a stroke go over the tool panel, once with a right-click in the middle of it, and checks the stroke ended there.
+
 ## Use
 
 Copy `draw-example.js` and change the middle. The shape of a script:
