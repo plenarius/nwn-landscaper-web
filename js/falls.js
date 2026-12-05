@@ -1,0 +1,219 @@
+// SPDX-FileCopyrightText: Copyright (C) 2026 plenarius
+// SPDX-License-Identifier: MIT
+
+// Falling water as the export makes it (the engine's generator/falls.rs, ported so the view shows it): a fall is wherever water
+// at one level reaches, across dry ground, water at least MIN_DROP lower (a pond spilling over a cliff, a stepped stream,
+// cascades over ledges), and along each lip drawn with Draw > Waterfall (waterfalls.js). From each such sample the water runs
+// level over its shelf to the brink, then is thrown off and falls, resting on ledges and thrown on again from their edges,
+// down to the lower water (or, for a drawn fall, to level ground or its height). The view draws each column as a strip of
+// water a sample wide; the game draws the same line as a moving sheet.
+
+import { SPACING } from './area.js';
+
+/** A drop shorter than this (m) between two waters is a step in a stream, not a fall. */
+export const MIN_DROP = 1.0;
+const REACH = 40,
+    STEP = 0.05,
+    BANK = 0.1,
+    BRINK = 0.3,
+    LIP_SPEED = 1.1,
+    OFF_ROCK = 0.12,
+    LEDGE_MAX = 4,
+    LAND_LEVEL = 0.25,
+    LAND_RUN = 1,
+    OVERLAP = 0.3;
+/** Points a column keeps, evenly along it. */
+export const ROWS = 24;
+/** The most columns the view draws (a huge lake's every shore sample). */
+const COLUMNS_MAX = 20000;
+
+/** The ground and the water's surface (null: dry) at area point (x, y) of `area`, as the engine reads them. */
+export function terrainOf(area) {
+    const n = area.nx,
+        ny = area.ny;
+    return {
+        ground: (x, y) => area.heightAt(x, y),
+        water: (x, y) => {
+            const i = Math.min(n - 1, Math.max(0, Math.round(x / SPACING))),
+                j = Math.min(ny - 1, Math.max(0, Math.round(y / SPACING))),
+                l = area.surfaceLevel[j * n + i];
+            return Number.isNaN(l) ? null : l;
+        },
+    };
+}
+
+/**
+ * The column from area point `start` the way `dir` (unit), its water at `top`: `{ points: [[x, y, z]...], foot, wet }`, or
+ * null where no water falls there. `height`: a drawn fall's (0: to level ground); undefined: a found fall, which must land in
+ * lower water.
+ */
+export function march(t, start, dir, top, height) {
+    const drawn = height !== undefined,
+        at = d => [start[0] + dir[0] * d, start[1] + dir[1] * d],
+        line = [];
+    for (let d = -OVERLAP; d < -1e-4; d += STEP) line.push([...at(d), top + 0.02]);
+    let brink = null,
+        foot = null,
+        wet = false,
+        z = top + 0.02,
+        flight = null,
+        ledge = 0,
+        levelRun = 0;
+    for (let d = 0; d <= REACH; d += STEP) {
+        const [x, y] = at(d),
+            g = t.ground(x, y),
+            water = t.water(x, y);
+        if (brink === null) {
+            if (g > top + BANK) return null;
+            if (g < top - BRINK && (water === null || water < top - MIN_DROP)) {
+                brink = d;
+                flight = [d, z];
+            }
+        } else {
+            if (water !== null) {
+                if (water < top - MIN_DROP) {
+                    foot = [x, y, water];
+                    wet = true;
+                    line.push([x, y, water + 0.02]);
+                    break;
+                }
+                if (!drawn) return null;
+            }
+            if (flight) {
+                const s = (d - flight[0]) / LIP_SPEED;
+                z = flight[1] - 4.9 * s * s;
+                if (z < g + OFF_ROCK) {
+                    z = g + OFF_ROCK;
+                    flight = null;
+                }
+            } else {
+                if (g + OFF_ROCK > z + BANK) return null;
+                z = g + OFF_ROCK;
+                const ahead = t.ground(...at(d + STEP));
+                if (ahead < g - STEP * 0.5) {
+                    const lead = (Math.max(0, (t.ground(...at(d - STEP)) - g) / STEP) * LIP_SPEED * LIP_SPEED) / 9.8;
+                    flight = [d - lead, z + 4.9 * (lead / LIP_SPEED) ** 2];
+                }
+                if (Math.abs(ahead - g) < LAND_LEVEL * STEP) {
+                    ledge += STEP;
+                    levelRun += STEP;
+                } else levelRun = 0;
+                if (!drawn && ledge > LEDGE_MAX) return null;
+                if (drawn && top - z >= MIN_DROP && levelRun >= LAND_RUN) {
+                    const back = d - LAND_RUN,
+                        [fx, fy] = at(back);
+                    foot = [fx, fy, t.ground(fx, fy)];
+                    const keep = Math.round((back + OVERLAP) / STEP) + 1;
+                    line.length = Math.min(line.length, keep);
+                    break;
+                }
+            }
+            if (drawn && height > 0 && top - z >= height) {
+                foot = [x, y, top - height];
+                line.push(foot.slice());
+                break;
+            }
+        }
+        line.push([x, y, z]);
+    }
+    if (brink === null || !foot || top - foot[2] < MIN_DROP) return null;
+    if (wet) for (const p of line) p[2] = Math.max(p[2], foot[2] + 0.02);
+    return { points: resample(line), foot, wet };
+}
+
+/** Line `line` as ROWS points evenly along it. */
+function resample(line) {
+    const along = [0];
+    for (let k = 1; k < line.length; k++) along.push(along[k - 1] + Math.hypot(...[0, 1, 2].map(c => line[k][c] - line[k - 1][c])));
+    const total = along.at(-1),
+        out = [];
+    let k = 0;
+    for (let r = 0; r < ROWS; r++) {
+        const want = (total * r) / (ROWS - 1);
+        while (k + 2 < along.length && along[k + 1] < want) k++;
+        const f = Math.min(1, Math.max(0, (want - along[k]) / Math.max(1e-6, along[k + 1] - along[k])));
+        out.push([0, 1, 2].map(c => line[k][c] + (line[Math.min(k + 1, line.length - 1)][c] - line[k][c]) * f));
+    }
+    return out;
+}
+
+/** The points of drawn lip `lip` ([x, y]...) a sample apart, with the way it falls (to the lower side, the same all along) and
+ *  the water's level there (else just over the ground): [[x, y], [dx, dy], top]. */
+export function lipPoints(t, lip) {
+    const pts = [];
+    for (let k = 0; k + 1 < lip.length; k++) {
+        const [a, b] = [lip[k], lip[k + 1]],
+            len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        if (len < 1e-4) continue;
+        const n = Math.max(1, Math.round(len / SPACING)),
+            normal = [-(b[1] - a[1]) / len, (b[0] - a[0]) / len];
+        for (let q = 0; q < n; q++) {
+            const f = (q + 0.5) / n;
+            pts.push([[a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f], normal]);
+        }
+    }
+    let lower = 0;
+    for (const [p, n] of pts) lower += t.ground(p[0] - n[0] * 2, p[1] - n[1] * 2) - t.ground(p[0] + n[0] * 2, p[1] + n[1] * 2);
+    const sign = lower > 0 ? 1 : -1;
+    return pts.map(([p, n]) => [p, [n[0] * sign, n[1] * sign], t.water(p[0], p[1]) ?? t.ground(p[0], p[1]) + 0.04]);
+}
+
+/** Every column of `area`'s falls, found and drawn, with the way it falls: `[{ points, foot, wet, dir }]`. */
+export function fallColumns(area) {
+    const t = terrainOf(area),
+        n = area.nx,
+        out = [];
+    if (area.water.length) {
+        const s = area.surfaceLevel;
+        for (let j = 0; j < area.ny && out.length < COLUMNS_MAX; j++)
+            for (let i = 0; i < n; i++) {
+                const top = s[j * n + i];
+                if (Number.isNaN(top)) continue;
+                for (const [di, dj] of [
+                    [1, 0],
+                    [-1, 0],
+                    [0, 1],
+                    [0, -1],
+                ]) {
+                    const i2 = i + di,
+                        j2 = j + dj;
+                    if (i2 < 0 || j2 < 0 || i2 >= n || j2 >= area.ny || !Number.isNaN(s[j2 * n + i2])) continue;
+                    const c = march(t, [i * SPACING, j * SPACING], [di, dj], top);
+                    if (c) out.push({ ...c, dir: [di, dj] });
+                }
+            }
+    }
+    for (const f of area.curves)
+        if (f.featureKind === 'waterfall')
+            for (const [p, dir, top] of lipPoints(t, f.lip)) {
+                const c = march(t, p, dir, top, f.height ?? 0);
+                if (c) out.push({ ...c, dir });
+            }
+    return out;
+}
+
+/** The view's strips for `cols` (fallColumns'): triangles in three.js's frame (x east, y up, z = `sizeY` - y), each column
+ *  `SPACING` wide across the way it falls, and `v` for each vertex, 0 at the lip to 1 at the foot. */
+export function fallStrips(cols, sizeY) {
+    const pos = [],
+        v = [],
+        half = SPACING / 2;
+    const put = (p, side, dir, t) => {
+        pos.push(p[0] - dir[1] * side * half, p[2], sizeY - (p[1] + dir[0] * side * half));
+        v.push(t);
+    };
+    for (const c of cols)
+        for (let r = 0; r + 1 < c.points.length; r++) {
+            const a = c.points[r],
+                b = c.points[r + 1],
+                ta = r / (c.points.length - 1),
+                tb = (r + 1) / (c.points.length - 1);
+            put(a, -1, c.dir, ta);
+            put(a, 1, c.dir, ta);
+            put(b, 1, c.dir, tb);
+            put(a, -1, c.dir, ta);
+            put(b, 1, c.dir, tb);
+            put(b, -1, c.dir, tb);
+        }
+    return { pos, v };
+}

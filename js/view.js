@@ -14,6 +14,7 @@ import { KEEP_BUFFER } from './desktop.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { SPACING, TILE, VOID_BELOW, CHASM_DARK, SHALLOW, uprightFoot, uprightShift } from './area.js';
 import { waterMesh, WATER_FILM } from './watermesh.js';
+import { fallColumns, fallStrips } from './falls.js';
 import { REACH, groundNormals } from './normals.js';
 import { fogRange, waterView, workShare } from './atmosphere.js';
 import { BOUNCE, shadeArea, shadeChanged, SHADE_STEP } from './shade.js';
@@ -2269,7 +2270,10 @@ export class View {
         }
         this.water = null;
         const { pos, depth } = waterMesh(this.area, this.drawn ?? this.area.heights);
-        if (!pos.length) return;
+        if (!pos.length) {
+            this.updateFalls();
+            return;
+        }
         const geo = new THREE.BufferGeometry();
         geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
         geo.setAttribute('aDepth', new THREE.Float32BufferAttribute(depth, 1));
@@ -2301,6 +2305,35 @@ export class View {
         this.water = new THREE.Mesh(geo, material);
         this.water.renderOrder = 1;
         this.scene.add(this.water);
+        this.updateFalls();
+    }
+
+    /** The falling water (falls.js): where water spills over a drop into lower water, and along the lips drawn with Draw >
+     *  Waterfall, a strip of white water tinted by the area's water colour down each column. After the water changes. */
+    updateFalls() {
+        if (this.falls) {
+            this.scene.remove(this.falls);
+            this.falls.geometry.dispose();
+            this.falls.material.dispose();
+        }
+        this.falls = null;
+        const { pos } = fallStrips(fallColumns(this.area), this.area.sizeY);
+        if (!pos.length) return;
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+        const color = new THREE.Color(waterView(this.area.atmosphere).color).lerp(new THREE.Color(0xffffff), 0.7);
+        this.falls = new THREE.Mesh(
+            geo,
+            new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.8, depthWrite: false, side: THREE.DoubleSide }),
+        );
+        this.falls.renderOrder = 2;
+        this.scene.add(this.falls);
+    }
+
+    /** The falls again (a waterfall drawn, changed or removed). */
+    syncFalls() {
+        this.updateFalls();
+        this.frame?.();
     }
 
     setShowWalkability(on) {
