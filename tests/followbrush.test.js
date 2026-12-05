@@ -40,21 +40,24 @@ const stroke = (tool, x, y, n = 20, more = {}) => ({
     ...more,
 });
 
-test('raising the ground under an object standing on it lifts it; one above the ground and one away stay; undo, redo', () => {
+test('raising the ground under an object standing on it lifts it; one above the ground keeps its gap, one away stays; undo, redo', () => {
     const a = fresh();
     put(a, 1, 20, 20, 5);
     put(a, 2, 21, 20, 9); // (hung 4 m above the ground)
     put(a, 3, 35, 35, 5);
-    const was = state(a);
+    const was = state(a),
+        g2 = a.groundAt(21, 20);
     const r = applyCommand(a, stroke('raise', 20, 20));
-    const g = a.groundAt(20, 20);
+    const g = a.groundAt(20, 20),
+        d2 = a.groundAt(21, 20) - g2;
     assert.ok(g > 6, `the ground rose: ${g}`);
+    assert.ok(d2 > 0, `the ground rose under the hung one: ${d2}`);
     near(zOf(a, 1), g, 'on the raised ground');
-    assert.equal(zOf(a, 2), 9, 'above the ground: stays');
+    near(zOf(a, 2), 9 + d2, 'above the ground: keeps its gap');
     assert.equal(zOf(a, 3), 5, 'away from the brush: stays');
     assert.deepEqual(
         r.objects.map(o => o.id),
-        [1],
+        [1, 2],
     );
     const raised = state(a);
     applyCommand(a, { type: 'undo' });

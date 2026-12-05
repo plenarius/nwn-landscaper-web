@@ -89,10 +89,6 @@ export function keepPlaced(area, o, x, y) {
     return [keep(x, area.sizeX), keep(y, area.sizeY)];
 }
 
-/** How far above the ground under its origin an object still counts as standing on it (m): one above it (on a bridge, hung
- *  from a wall) doesn't follow the ground. */
-const ON_GROUND = 0.05;
-
 /** The ground (`area.groundAt`) under each of `area`'s objects' origins, in their order: what followGround compares with. */
 export const groundOf = area => area.objects.map(o => area.groundAt(o.x, o.y));
 
@@ -100,8 +96,8 @@ export const groundOf = area => area.objects.map(o => area.groundAt(o.x, o.y));
  *  `[ground, z]`: where they stand before the ground changes, for followFrom. */
 export const standing = area => new Map(area.objects.map(o => [o, [area.groundAt(o.x, o.y), o.z]]));
 
-/** Moves each of `area`'s objects that stood on the ground (`was`: groundOf before it changed) up or down by as much as the
- *  ground under its origin moved since, as a new record (so the view and undo see it moved), its height to the millimetre a save
+/** Moves each of `area`'s objects (`was`: groundOf before it changed) up or down by as much as the ground under its origin moved
+ *  since, keeping its height above or below it (one on a bridge or hung on a wall too), as a new record (so the view and undo see it moved), its height to the millimetre a save
  *  keeps. Returns the moved objects. */
 export function followGround(area, was) {
     return followFrom(area, new Map(area.objects.map((o, n) => [o, [was[n], o.z]])));
@@ -113,7 +109,7 @@ export function followFrom(area, start) {
     const out = [];
     area.objects = area.objects.map(o => {
         const s = start.get(o);
-        if (!s || !(s[1] <= s[0] + ON_GROUND)) return o;
+        if (!s) return o;
         const d = area.groundAt(o.x, o.y) - s[0],
             z = d ? Math.round((s[1] + d) * 1000) / 1000 : s[1];
         if (z === o.z) return o;
