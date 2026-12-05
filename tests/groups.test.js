@@ -47,6 +47,19 @@ test('an area saved before groups opens and saves as it was, with no groups key'
     assert.deepEqual(back.toJSON(), saved);
 });
 
+test('areas saved before groups (the fixtures) open and save with no groups key, and save the same again', async () => {
+    const { readFileSync, readdirSync } = await import('node:fs');
+    const dir = new URL('./fixtures/', import.meta.url);
+    for (const f of readdirSync(dir).filter(n => n.endsWith('.json'))) {
+        const raw = JSON.parse(readFileSync(new URL(f, dir), 'utf8'));
+        if (!raw.heights) continue;
+        assert.equal('groups' in raw, false, `${f} is from before groups`);
+        const once = Area.fromJSON(raw).toJSON();
+        assert.equal('groups' in once, false, f);
+        assert.deepEqual(Area.fromJSON(JSON.parse(JSON.stringify(once))).toJSON(), once, f);
+    }
+});
+
 test('a group is made as one undo step, saved and read back, and undo and redo take it away and back', () => {
     const { a } = scene();
     const before = json(a),
