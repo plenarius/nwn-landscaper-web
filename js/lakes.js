@@ -57,6 +57,11 @@ const EPS = 1e-7;
 /** How fast a coast's shore past its end opens out in the band (metres): it eases out over its shelf's width plus the square of how
  *  far the sea has gone on out past the area's edge, over this. */
 const OPEN_OUT = 12;
+/** How deep a lake's or a coast's bed drops at most at its shore as steeply as its banks rise (m). Its profile eases in from
+ *  nothing there, so without this the samples by the shore lie a hair under the water and its line follows their grid. */
+const SHORE_LIP = 0.3;
+/** `depth`, `d` metres in from where the bed meets the water, with the lip, `most` deep at most. */
+const lip = (depth, d, most) => (depth > 0 ? Math.min(most, Math.max(depth, Math.min(SHORE_LIP, d))) : depth);
 
 const unit = t => Math.max(0, Math.min(1, t));
 const smooth = t => {
@@ -218,7 +223,7 @@ function coastReach(frame, s) {
     for (const [k, v] of stripReach(frame, path, s.width + s.bank, true)) {
         if (!(v.d > EPS) || !seaward(s, v.sign)) continue;
         if (!v.end) {
-            if (v.d <= s.width) out.set(k, { depth: coastDepthAt(s, v.d), edge: Math.min(v.d, s.width - v.d), end: 0 });
+            if (v.d <= s.width) out.set(k, { depth: lip(coastDepthAt(s, v.d), v.d, s.depth), edge: Math.min(v.d, s.width - v.d), end: 0 });
             continue;
         }
         const { p, tx, ty } = tips[v.end],
@@ -228,7 +233,7 @@ function coastReach(frame, s) {
             across = Math.abs(x * ty - y * tx);
         if (across > s.width || past >= s.bank) continue;
         out.set(k, {
-            depth: coastDepthAt(s, across) * (1 - smooth(past / s.bank)),
+            depth: lip(coastDepthAt(s, across) * (1 - smooth(past / s.bank)), Math.min(across, s.bank - past), s.depth),
             edge: Math.min(across, s.width - across, s.bank - past),
             end: v.end,
         });
@@ -248,7 +253,7 @@ export function shapeBed(grid, s, most) {
         const { dist, reach } = lakeInside(grid, s, most);
         if (!dist.size) throw new Error('the lake lies outside the area');
         if (!(reach > EPS)) throw new Error('the lake has no ground inside its outline: draw it wider');
-        const depth = new Map([...dist].map(([k, d]) => [k, lakeDepthAt(s, d, reach)]));
+        const depth = new Map([...dist].map(([k, d]) => [k, lip(lakeDepthAt(s, d, reach), d, Math.min(s.depth, s.cap ?? Infinity))]));
         return {
             depth,
             reach,
@@ -367,7 +372,11 @@ export function coastBand(area, s, depth) {
                 if (!sea || past <= -s.bank || across <= from) continue;
                 const reach = s.bank + (across - from) ** 2 / OPEN_OUT;
                 if (past >= reach) continue;
-                const d = coastDepthAt(s, Math.min(across, s.width)) * (1 - smooth(Math.max(0, past) / reach)),
+                const d = lip(
+                        coastDepthAt(s, Math.min(across, s.width)) * (1 - smooth(Math.max(0, past) / reach)),
+                        reach - Math.max(0, past),
+                        s.depth,
+                    ),
                     key = k(i, j);
                 if (!(out.get(key) >= d)) out.set(key, d);
             }
@@ -376,17 +385,132 @@ export function coastBand(area, s, depth) {
 }
 
 /** coastBand of coast `s` over `area`, its bed there from shapeBed: kept for the last few coasts and grids asked, as one edit asks
- *  for the same one several times (stack.js, streams.js) and each walks the whole band. The Map is shared: don't change it. */
+ *  for the same one several times (stack.js, streams.js) and each walks the whole band. The Maps are shared: don't change them. */
 const bands = new Map();
+function coastEntry(area, s) {
+    const key = JSON.stringify([area.nx, area.ny, area.band.nx, area.band.n, s.anchors, s.width, s.bank, s.depth, s.sea]);
+    let e = bands.get(key);
+    if (!e) {
+        const depth = shapeBed(area, s, Infinity).depth;
+        e = { depth, band: smoothBand(area, coastBand(area, s, depth), depth), banks: null };
+        if (bands.size >= 4) bands.delete(bands.keys().next().value);
+        bands.set(key, e);
+    }
+    return e;
+}
 export function coastBandOf(area, s) {
     if (!area.band || s.shape !== 'coast') return new Map();
-    const key = JSON.stringify([area.nx, area.ny, area.band.nx, area.band.n, s.anchors, s.width, s.bank, s.depth, s.sea]);
-    let out = bands.get(key);
-    if (!out) {
-        out = coastBand(area, s, shapeBed(area, s, Infinity).depth);
-        if (bands.size >= 4) bands.delete(bands.keys().next().value);
-        bands.set(key, out);
+    return coastEntry(area, s).band;
+}
+
+/** The band's bed is smoothed over this many samples (a Gaussian's sigma), and its shore drawn where that's this deep (m). */
+const BAND_BLUR = 1;
+const BAND_SHORE = 0.1;
+
+/**
+ * Coast bed `bed` in the band (coastBand's) smoothed, the area's bed (`depth`) beside the edge in it too, so its shore crosses the
+ * samples where the smoothed bed is BAND_SHORE deep instead of following their grid: carried out sample by sample, its edge
+ * is their stairs. Deeper than twice that it keeps its depth. A Map (ascending), and in `rim` the samples by it short of that
+ * depth, each to how far short (m): their ground lies that far over the water, so the shore runs on smoothly to its banks.
+ */
+function smoothBand(area, bed, depth) {
+    const band = area.band,
+        { n, nx, ny } = band,
+        r = Math.ceil(2 * BAND_BLUR),
+        f = new Float32Array(nx * ny);
+    for (const [k, d] of bed) f[k] = d;
+    for (const [k, d] of depth) {
+        const i = k % area.nx,
+            j = (k - i) / area.nx;
+        f[(j + n) * nx + i + n] = d;
     }
+    const w = Array.from({ length: 2 * r + 1 }, (_, d) => Math.exp(-((d - r) ** 2) / (2 * BAND_BLUR ** 2))),
+        sum = w.reduce((p, q) => p + q, 0);
+    // (across, then down: a Gaussian's two halves)
+    const pass = (from, step, len, count, stride) => {
+        const to = new Float32Array(from.length);
+        for (let c = 0; c < count; c++)
+            for (let a = 0; a < len; a++) {
+                let v = 0;
+                for (let d = -r; d <= r; d++) v += w[d + r] * from[c * stride + Math.min(len - 1, Math.max(0, a + d)) * step];
+                to[c * stride + a * step] = v / sum;
+            }
+        return to;
+    };
+    const h = pass(pass(f, 1, nx, ny, nx), nx, ny, nx, 1),
+        out = new Map(),
+        rim = new Map();
+    for (let k = 0; k < h.length; k++) {
+        const i = k % nx;
+        if (!(h[k] > 1e-4) || band.inArea(i, (k - i) / nx, area)) continue;
+        const v = h[k] > 2 * BAND_SHORE ? h[k] : 2 * (h[k] - BAND_SHORE);
+        if (v > 0) out.set(k, v);
+        else rim.set(k, -v);
+    }
+    out.rim = rim;
+    return out;
+}
+
+/** How far a coast's banks may reach past its bed in the band (m): as far as a wet stream's do in the area (streams.js). */
+export const BAND_BANK_REACH = 20;
+
+/** The band samples a coast's banks may lie on past the area's edge: those within BAND_BANK_REACH of its bed (in the band, or in
+ *  the area beside the edge), a Map (ascending) of each to its distance past the bed's edge (m), as streams.js cuts the area's.
+ *  (Without them the band's shore would stand as a step the height of the ground over the water, its line the samples' stairs.) */
+export function coastBanksOf(area, s) {
+    if (!area.band || s.shape !== 'coast') return new Map();
+    const e = coastEntry(area, s);
+    if (!e.banks) {
+        e.banks = coastBanks(area, e.band, e.depth);
+        // (by the smoothed shore, its ground as far over the water as the bed there falls short: as far past it, the banks
+        // rising one metre a metre)
+        for (const [k, v] of e.band.rim) if (e.banks.has(k)) e.banks.set(k, Math.min(e.banks.get(k), v));
+    }
+    return e.banks;
+}
+
+function coastBanks(area, bed, depth) {
+    const band = area.band,
+        { n, nx, ny } = band,
+        far = BAND_BANK_REACH + SPACING / 2,
+        reach = Math.ceil(far / SPACING),
+        near = new Int32Array(nx * ny).fill(-1),
+        queue = [];
+    const seed = k => {
+        if (near[k] < 0) {
+            near[k] = k;
+            queue.push(k);
+        }
+    };
+    for (const k of bed.keys()) seed(k);
+    // (the area's bed beside its edge: the band's ground there slopes up from it too)
+    for (const k of depth.keys()) {
+        const i = k % area.nx,
+            j = (k - i) / area.nx;
+        if (i < reach || j < reach || i >= area.nx - reach || j >= area.ny - reach) seed((j + n) * nx + i + n);
+    }
+    const dist = (a, b) => Math.hypot((a % nx) - (b % nx), Math.floor(a / nx) - Math.floor(b / nx)) * SPACING;
+    // Each sample's nearest bed sample, carried out from the bed (one closer through a neighbour takes its place).
+    for (let h = 0; h < queue.length; h++) {
+        const k = queue[h],
+            from = near[k],
+            i = k % nx,
+            j = (k - i) / nx;
+        for (let dj = -1; dj <= 1; dj++)
+            for (let di = -1; di <= 1; di++) {
+                const a = i + di,
+                    b = j + dj;
+                if ((!di && !dj) || a < 0 || b < 0 || a >= nx || b >= ny || band.inArea(a, b, area)) continue;
+                const m = b * nx + a;
+                if (near[m] === m) continue;
+                const d = dist(m, from);
+                if (d > far || (near[m] >= 0 && dist(m, near[m]) <= d)) continue;
+                near[m] = from;
+                queue.push(m);
+            }
+    }
+    const out = new Map();
+    for (let k = 0; k < near.length; k++) if (near[k] >= 0 && near[k] !== k) out.set(k, Math.max(0, dist(k, near[k]) - SPACING / 2));
     return out;
 }
 

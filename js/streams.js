@@ -25,7 +25,7 @@
 import { MAX_RISE, SPACING, TILE } from './area.js';
 import { checkAnchors, curvePath, pathLength, validRuns, roadLevelAt, curveProfile, curveName, curveNoun } from './roads.js';
 import { checkSections, profileReach, widest, gentlest } from './sections.js';
-import { checkShape, validShape, shapeReach, shapeBed, shapePath, coastBandOf } from './lakes.js';
+import { checkShape, validShape, shapeReach, shapeBed, shapePath, coastBandOf, coastBanksOf } from './lakes.js';
 
 /** How far a step's lip stands over the higher water, so it holds that water (m). */
 const SILL = 0.02;
@@ -213,6 +213,7 @@ function bedOf(ground, s) {
         return {
             depth: b.depth,
             band: () => coastBandOf(ground, s),
+            banks: () => coastBanksOf(ground, s),
             slope: BANK_SLOPE,
             past: extra => new Map([...b.past(extra)].map(([k, e]) => [k, { e, bank: BANK_SLOPE }])),
         };
@@ -346,6 +347,22 @@ export function cutStream(
             out.own.push(owned);
             ground.band.heights[k] = owned;
         }
+    // (its banks there as in the area: from the water up to the ground, not a step as tall as the ground stands over it)
+    if (shaped.banks && ground.band && wet) {
+        const cut = new Set(out.keys);
+        for (const [k, e] of shaped.banks()) {
+            if (cut.has(k) || !takeBand(k)) continue;
+            const under = ground.band.heights[k],
+                owned = Math.fround(Math.round((level + e * BANK_SLOPE) * 100) / 100);
+            if (!(owned < under)) continue;
+            out.keys.push(k);
+            out.under.push(under);
+            out.own.push(owned);
+            ground.band.heights[k] = owned;
+        }
+        const order = out.keys.map((_, x) => x).sort((x, y) => out.keys[x] - out.keys[y]);
+        for (const f of ['keys', 'under', 'own']) out[f] = order.map(x => out[f][x]);
+    }
     bed.band = out;
     return bed;
 }

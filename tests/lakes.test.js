@@ -528,3 +528,76 @@ test("a coast's sea past the edge floods the same when the area is opened again,
     assert.ok(was.some(Boolean), 'some sea past the edge');
     assert.equal(now.filter((v, k) => v !== was[k]).length, 0);
 });
+
+test("a coast's shore past the edge slopes up from the water as it does in the area: no step there, so its line isn't the samples' stairs", () => {
+    const a = ground();
+    applyCommand(a, eastSea({ level: 3.5 }));
+    const band = a.band,
+        { nx, ny } = band,
+        out = (i, j) => i >= 0 && j >= 0 && i < nx && j < ny && !band.inArea(i, j, a);
+    let shore = 0,
+        worst = 0;
+    for (let j = 0; j < ny; j++)
+        for (let i = 0; i < nx; i++) {
+            if (!out(i, j) || !(band.heights[j * nx + i] < 3.5)) continue;
+            for (const [di, dj] of [
+                [1, 0],
+                [-1, 0],
+                [0, 1],
+                [0, -1],
+            ]) {
+                const m = (j + dj) * nx + i + di;
+                if (!out(i + di, j + dj) || !(band.heights[m] >= 3.5)) continue;
+                shore++;
+                worst = Math.max(worst, band.heights[m] - 3.5);
+            }
+        }
+    assert.ok(shore > 20, `a shore past the edge (${shore})`);
+    assert.ok(worst <= S + 0.01, `the ground beside the water stands ${worst.toFixed(2)} m over it`);
+});
+
+test("a coast's waterline runs smoothly, not along the samples' stairs: in the area and past its edge where its end opens out", () => {
+    const a = ground(() => 5, 6);
+    applyCommand(
+        a,
+        coast({
+            anchors: [
+                { x: 44, y: 56 },
+                { x: 42, y: 40 },
+                { x: 46, y: 22 },
+                { x: 44, y: 4 },
+            ],
+            width: 24,
+            bank: 5,
+            depth: 4,
+            level: 4.5,
+        }),
+    );
+    const b = a.band,
+        n = b.n,
+        H = (i, j) => (b.inArea(i, j, a) ? a.heights[(j - n) * a.nx + (i - n)] : b.heights[j * b.nx + i]);
+    // (each row's first crossing from the land down into the water east of `from`, between the samples; then how much it
+    // wobbles row to row: a straight or gently curving line hardly does)
+    const wobble = (j0, j1, from) => {
+        const xs = [];
+        for (let j = j0; j < j1; j++) {
+            let x = null;
+            for (let i = from; i < b.nx - 1 && x === null; i++) {
+                const h0 = H(i, j) - 4.5,
+                    h1 = H(i + 1, j) - 4.5;
+                if (h0 >= 0 && h1 < 0) x = (i + h0 / (h0 - h1)) * S;
+            }
+            xs.push(x);
+        }
+        const d = xs
+            .slice(1, -1)
+            .map((x, k) => xs[k] - 2 * x + xs[k + 2])
+            .filter(v => !Number.isNaN(v) && v !== null);
+        assert.ok(d.length > 30 && xs.every(x => x !== null), 'a shore in every row');
+        return Math.sqrt(d.reduce((p, v) => p + v * v, 0) / d.length);
+    };
+    const inArea = wobble(n + 8, n + 88, n + 30),
+        past = wobble(n - 46, n - 10, n + 96);
+    assert.ok(inArea < 0.12, `in the area its line wobbles ${inArea.toFixed(2)} m row to row`);
+    assert.ok(past < 0.12, `past the edge its line wobbles ${past.toFixed(2)} m row to row`);
+});
