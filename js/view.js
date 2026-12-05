@@ -2704,14 +2704,14 @@ export class View {
             d.dots.forEach((p, n) => {
                 const q = v(p);
                 pos.set([q.x, q.y, q.z], n * 3);
-                col.set([0.75 - 0.6 * p.f, 0.9 - 0.45 * p.f, 1 - 0.15 * p.f], n * 3);
+                col.set([0.2 - 0.2 * p.f, 0.45 - 0.42 * p.f, 0.95 - 0.6 * p.f], n * 3);
             });
             const g = new THREE.BufferGeometry();
             g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
             g.setAttribute('color', new THREE.BufferAttribute(col, 3));
             const dots = new THREE.Points(
                 g,
-                new THREE.PointsMaterial({ size: 4, sizeAttenuation: false, vertexColors: true, depthTest: false }),
+                new THREE.PointsMaterial({ size: 3, sizeAttenuation: false, vertexColors: true, depthTest: false }),
             );
             dots.renderOrder = 2;
             this.scene.add(dots);

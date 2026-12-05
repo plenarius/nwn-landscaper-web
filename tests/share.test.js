@@ -966,6 +966,57 @@ test("a group move ordered first, then someone's delete of one of its members: t
             [3, 10],
         ],
     );
+
+test('a lake and a coast drawn at once in a live session end the same for both; undo takes back only your own', async () => {
+    const { engine, eds } = await session('Ann', 'Bob');
+    const [ann, bob] = eds;
+    const flat = ann.area.heights.slice();
+    edit(ann, {
+        type: 'curve',
+        featureKind: 'stream',
+        shape: 'lake',
+        anchors: [
+            { x: 6, y: 6 },
+            { x: 18, y: 6 },
+            { x: 18, y: 18 },
+            { x: 6, y: 18 },
+        ],
+        depth: 2,
+        bank: 3,
+        profile: 'steep',
+        level: 5,
+    });
+    edit(bob, {
+        type: 'curve',
+        featureKind: 'stream',
+        shape: 'coast',
+        anchors: [
+            { x: 28, y: 4 },
+            { x: 28, y: 36 },
+        ],
+        width: 8,
+        bank: 3,
+        depth: 3,
+        sea: 'right',
+    });
+    await converge(engine, eds);
+    assert.deepEqual(
+        ann.area.curves.map(c => c.shape),
+        ['lake', 'coast'],
+    );
+    assert.equal(canonical(ann.area.toJSON()), canonical(bob.area.toJSON()));
+    assert.ok(ann.area.water.length > 0, "the lake's water");
+    // Bob takes his coast back; Ann's lake stays, for both.
+    assert.equal(undo(bob).done, true);
+    await converge(engine, eds);
+    for (const ed of eds) {
+        assert.deepEqual(
+            ed.area.curves.map(c => c.shape),
+            ['lake'],
+        );
+        const k = 16 * ed.area.nx + Math.round(32 / 0.625);
+        assert.equal(ed.area.heights[k], flat[k], 'the coast gone');
+    }
     await stopAll(eds);
 });
 
