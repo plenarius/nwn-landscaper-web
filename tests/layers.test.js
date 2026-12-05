@@ -341,7 +341,7 @@ test("at the most pictures or layers, a live undo gives way to someone else's ne
     assert.equal(ids.length, P.PICTURES_MAX);
     assert.ok(ids.includes('q'), "the other person's newer picture stays");
     assert.ok(!ids.includes('p0'), 'the undo gave way');
-    const b = Area.create('fulll', 2, 'flat', 0);
+    const b = Area.create('fullb', 2, 'flat', 0);
     for (let k = 0; k < L.LAYERS_MAX; k++) layer(b, { action: 'create', id: `l${k}`, name: `L${k}` });
     const removal = carried(b, { type: 'layer', action: 'remove', id: 'l0' });
     layer(b, { action: 'create', id: 'new', name: 'New' });
