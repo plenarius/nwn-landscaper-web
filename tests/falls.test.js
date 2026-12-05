@@ -50,9 +50,9 @@ test('a pond spilling over a cliff into a pool below falls: a column a sample al
         for (let r = 1; r < ROWS; r++) assert.ok(c.points[r][2] <= c.points[r - 1][2] + 1e-4);
         for (const p of c.points) assert.ok(p[2] >= a.heightAt(p[0], p[1]) - 1e-3, `in the rock at ${p}`);
     }
-    // The view's strips: two triangles a row of each column, in three.js's frame.
+    // The view's sheet: each column joined to the next, a half-sample edge at each side of the fall.
     const { pos, v } = fallStrips(cols, a.sizeY);
-    assert.equal(pos.length, cols.length * (ROWS - 1) * 18);
+    assert.equal(pos.length, (cols.length + 1) * (ROWS - 1) * 18);
     assert.equal(v.length * 3, pos.length);
 });
 

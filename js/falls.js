@@ -118,7 +118,7 @@ export function march(t, start, dir, top, height) {
     }
     if (brink === null || !foot || top - foot[2] < MIN_DROP) return null;
     if (wet) for (const p of line) p[2] = Math.max(p[2], foot[2] + 0.02);
-    return { points: resample(line), foot, wet };
+    return { points: resample(line), foot, wet, start };
 }
 
 /** Line `line` as ROWS points evenly along it. */
@@ -192,28 +192,62 @@ export function fallColumns(area) {
     return out;
 }
 
-/** The view's strips for `cols` (fallColumns'): triangles in three.js's frame (x east, y up, z = `sizeY` - y), each column
- *  `SPACING` wide across the way it falls, and `v` for each vertex, 0 at the lip to 1 at the foot. */
+/**
+ * The view's sheets for `cols` (fallColumns'): triangles in three.js's frame (x east, y up, z = `sizeY` - y), joining each
+ * column to its neighbour a sample to its side falling the same way, so a wide fall is one sheet; a side with no neighbour
+ * ends half a sample out. `v` for each vertex: 0 at the lip to 1 at the foot.
+ */
 export function fallStrips(cols, sizeY) {
     const pos = [],
         v = [],
-        half = SPACING / 2;
-    const put = (p, side, dir, t) => {
-        pos.push(p[0] - dir[1] * side * half, p[2], sizeY - (p[1] + dir[0] * side * half));
-        v.push(t);
+        cell = new Map(),
+        key = (x, y) => `${Math.round(x / SPACING)},${Math.round(y / SPACING)}`;
+    for (const c of cols) {
+        const k = key(...c.start);
+        if (!cell.has(k)) cell.set(k, []);
+        cell.get(k).push(c);
+    }
+    /** The column whose start lies about a sample from `c`'s to side `side` (+1: right of the way it falls), falling alike. */
+    const beside = (c, side) => {
+        const x = c.start[0] + c.dir[1] * side * SPACING,
+            y = c.start[1] - c.dir[0] * side * SPACING;
+        let best = null,
+            near = SPACING * 0.6;
+        for (let di = -1; di <= 1; di++)
+            for (let dj = -1; dj <= 1; dj++)
+                for (const o of cell.get(key(x + di * SPACING, y + dj * SPACING)) ?? []) {
+                    const d = Math.hypot(o.start[0] - x, o.start[1] - y);
+                    if (o !== c && d < near && o.dir[0] * c.dir[0] + o.dir[1] * c.dir[1] > 0.7) {
+                        best = o;
+                        near = d;
+                    }
+                }
+        return best;
     };
-    for (const c of cols)
-        for (let r = 0; r + 1 < c.points.length; r++) {
-            const a = c.points[r],
-                b = c.points[r + 1],
-                ta = r / (c.points.length - 1),
-                tb = (r + 1) / (c.points.length - 1);
-            put(a, -1, c.dir, ta);
-            put(a, 1, c.dir, ta);
-            put(b, 1, c.dir, tb);
-            put(a, -1, c.dir, ta);
-            put(b, 1, c.dir, tb);
-            put(b, -1, c.dir, tb);
+    const out = p => [p[0], p[2], sizeY - p[1]];
+    const sheet = (a, b) => {
+        for (let r = 0; r + 1 < ROWS; r++) {
+            const t0 = r / (ROWS - 1),
+                t1 = (r + 1) / (ROWS - 1);
+            for (const [p, t] of [
+                [a[r], t0],
+                [b[r], t0],
+                [b[r + 1], t1],
+                [a[r], t0],
+                [b[r + 1], t1],
+                [a[r + 1], t1],
+            ]) {
+                pos.push(...out(p));
+                v.push(t);
+            }
         }
+    };
+    const edge = (c, side) => c.points.map(p => [p[0] + c.dir[1] * side * SPACING * 0.5, p[1] - c.dir[0] * side * SPACING * 0.5, p[2]]);
+    for (const c of cols) {
+        const right = beside(c, 1);
+        if (right) sheet(c.points, right.points);
+        else sheet(c.points, edge(c, 1));
+        if (!beside(c, -1)) sheet(edge(c, -1), c.points);
+    }
     return { pos, v };
 }

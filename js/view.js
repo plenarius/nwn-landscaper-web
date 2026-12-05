@@ -2317,14 +2317,29 @@ export class View {
             this.falls.material.dispose();
         }
         this.falls = null;
-        const { pos } = fallStrips(fallColumns(this.area), this.area.sizeY);
+        const { pos, v } = fallStrips(fallColumns(this.area), this.area.sizeY);
         if (!pos.length) return;
         const geo = new THREE.BufferGeometry();
         geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-        const color = new THREE.Color(waterView(this.area.atmosphere).color).lerp(new THREE.Color(0xffffff), 0.7);
+        // (the water's colour at the lip, whitening to foam at the foot)
+        const lip = new THREE.Color(waterView(this.area.atmosphere).color).lerp(new THREE.Color(0xffffff), 0.55),
+            white = new THREE.Color(0xffffff),
+            colors = new Float32Array(v.length * 3),
+            c = new THREE.Color();
+        for (let k = 0; k < v.length; k++)
+            c.copy(lip)
+                .lerp(white, v[k] ** 2)
+                .toArray(colors, k * 3);
+        geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
         this.falls = new THREE.Mesh(
             geo,
-            new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.8, depthWrite: false, side: THREE.DoubleSide }),
+            new THREE.MeshBasicMaterial({
+                vertexColors: true,
+                transparent: true,
+                opacity: 0.85,
+                depthWrite: false,
+                side: THREE.DoubleSide,
+            }),
         );
         this.falls.renderOrder = 2;
         this.scene.add(this.falls);
