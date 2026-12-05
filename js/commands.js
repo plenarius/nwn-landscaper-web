@@ -43,6 +43,7 @@ import { lightStamp, lightFill } from './lights.js';
 import { ambienceStamp, fill, clearKinds, seeded } from './ambience.js';
 import { pointsOnBase, firmUnder, groundOf, followGround } from './footing.js';
 import { carryChange, revert } from './revert.js';
+import { checkPurge, applyPurge } from './legacy-purge.js';
 
 /** The brushes that shape and paint the band round the area too (band.js), where they reach past its edge (a mix too). */
 const BAND_TOOLS = new Set(['raise', 'lower', 'smooth', 'flatten', 'paint']);
@@ -51,7 +52,7 @@ const MOVE_GROUND = new Set(['raise', 'lower', 'smooth', 'flatten', 'dig', 'chas
 /** What a `set` may change: the fields undo brings back, and the underlay (which undo leaves alone, as before). */
 const SETTABLE = new Set([...UNDO_FIELDS, 'underlay']);
 /** The commands that leave the roads' ground to the roads (roads.js watchCurves): theirs, and those that put a state back. */
-const KEEPS_CURVES = new Set(['curve', 'curveRemove', 'undo', 'redo', 'revert', 'set']);
+const KEEPS_CURVES = new Set(['curve', 'curveRemove', 'undo', 'redo', 'revert', 'set', 'legacyPurge']);
 /** The edits after which the streams' heights aren't checked for the builder's changes: theirs, and undo's. */
 const KEEPS_STREAMS = new Set(['curve', 'curveRemove', 'undo', 'redo']);
 /** The lists `add` and `remove` work on, with the counter that gives their ids. */
@@ -658,6 +659,13 @@ const HANDLERS = {
             area[cmd.list] = area[cmd.list].filter(r => !cmd.ids.includes(r.id));
             return { removed: gone };
         },
+    },
+    /** `{ from, grass, samples, objects }`: an imported area's original tiles cleared (legacy-purge.js planPurge, applyPurge): on
+     *  the `samples` (runs), the ground picture `from` painted `grass` (null: left), the curves' paint there rebased with it; the
+     *  `objects` ({ id, model }) taken out. */
+    legacyPurge: {
+        check: (area, cmd) => checkPurge(area, cmd),
+        apply: (area, cmd) => applyPurge(area, cmd),
     },
     /** A change carried whole (revert.js carryChange), put back where the area still holds what it left: a live session's
      *  undo of one's own change, and (the change flipped) its redo. */
