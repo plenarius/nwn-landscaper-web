@@ -1029,3 +1029,42 @@ test('a group moved by one editor while another ungroups it and deletes a member
     );
     await stopAll(eds);
 });
+
+test("an undo doesn't put back a group whose member someone has grouped since: their group stays, and their undo works", async () => {
+    const start = Area.create('cc', 4, 'flat', 5);
+    start.objects = [1, 2].map(id => ({ id, model: 'rock_a', x: 5 + id * 5, y: 10, z: 5, bearing: 0, scale: 1 }));
+    start.nextObjectId = 3;
+    start.things = [{ id: 1, kind: 'door', blueprint: 'door_a', x: 30, y: 30, bearing: 0 }];
+    start.nextThingId = 2;
+    start.groups = [{ id: 'g', name: 'G', members: ['object:1', 'thing:1'] }];
+    const { engine, eds } = await sessionOf(start, 'Ann', 'Bob');
+    const [ann, bob] = eds;
+    // Ann deletes rock 1: G is left with one, so ends. Bob then groups the door with rock 2.
+    edit(ann, removeCommand(selectables(ann.area).filter(s => s.identity === 'object:1')));
+    await converge(engine, eds);
+    assert.deepEqual(bob.area.groups, []);
+    edit(bob, { type: 'group', action: 'create', id: 'h', name: 'H', members: ['thing:1', 'object:2'] });
+    await converge(engine, eds);
+    // Ann's undo brings rock 1 back, but not G: the door is H's now.
+    assert.equal(undo(ann).done, true);
+    await converge(engine, eds);
+    assert.equal(bytes(ann.area), bytes(bob.area));
+    assert.equal(bob.area.objects.length, 2, 'rock 1 back');
+    assert.deepEqual(bob.area.groups, [{ id: 'h', name: 'H', members: ['thing:1', 'object:2'] }]);
+    // And the same after an ungroup and a regroup: Ann ungroups H, Bob groups the door with rock 1, Ann's undo leaves Bob's.
+    edit(ann, { type: 'group', action: 'ungroup', id: 'h' });
+    await converge(engine, eds);
+    edit(bob, { type: 'group', action: 'create', id: 'k', name: 'K', members: ['thing:1', 'object:1'] });
+    await converge(engine, eds);
+    assert.equal(undo(ann).done, true);
+    await converge(engine, eds);
+    assert.equal(bytes(ann.area), bytes(bob.area));
+    assert.deepEqual(
+        bob.area.groups.map(g => g.id),
+        ['k'],
+    );
+    assert.equal(undo(bob).done, true);
+    await converge(engine, eds);
+    assert.deepEqual(ann.area.groups, [], "Bob's undo takes his group away");
+    await stopAll(eds);
+});

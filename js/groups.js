@@ -78,11 +78,14 @@ export function presence(area) {
  * changed anything.
  */
 export function tidy(area) {
-    if (!Array.isArray(area.groups)) {
-        area.groups = [];
+    if (Array.isArray(area.groups) && !area.groups.length) return false;
+    // (read as a save is: a `set` or someone's `revert` may have written anything there)
+    const read = readGroups(area.groups);
+    if (!Array.isArray(area.groups) || JSON.stringify(read) !== JSON.stringify(area.groups)) {
+        area.groups = read;
+        tidy(area);
         return true;
     }
-    if (!area.groups.length) return false;
     const there = presence(area),
         taken = new Set();
     let changed = false;
@@ -101,6 +104,12 @@ export function tidy(area) {
     }
     if (changed) area.groups = next;
     return changed;
+}
+
+/** Whether any of `members` is in a group of `groups` other than the one of id `id`: a revert doesn't put such a group back. */
+export function clashes(groups, id, members) {
+    const mine = new Set(Array.isArray(members) ? members : []);
+    return groups.some(g => g.id !== id && Array.isArray(g.members) && g.members.some(m => mine.has(m)));
 }
 
 /** The group member `identity` is in, or null. */

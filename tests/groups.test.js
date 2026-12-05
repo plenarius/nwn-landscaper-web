@@ -218,3 +218,20 @@ test('a canvas made from an area keeps its groups but imported objects; its head
     const plain = scene().a;
     assert.equal('groups' in CanvasArea.fromArea(plain, 'grpd', 8).header(), false);
 });
+
+test("a set or a revert can't leave groups that aren't ones: they are read as a save is, so later edits and saves go on", () => {
+    const { a } = scene();
+    // (no members: tidy() once threw on every later command)
+    applyCommand(a, { type: 'set', changes: [{ path: ['groups'], value: [{ id: 'x', name: 'x' }] }] });
+    assert.deepEqual(a.groups, []);
+    assert.equal(create(a).group?.id, 'house', 'the next edit works');
+    applyCommand(a, { type: 'set', changes: [{ path: ['groups'], value: 'nonsense' }] });
+    assert.deepEqual(a.groups, []);
+    // A revert carrying a group whose name the engine refuses (over 80 characters): not kept.
+    applyCommand(a, {
+        type: 'revert',
+        records: { groups: [{ id: 'long', b: { id: 'long', name: 'n'.repeat(500), members: ['object:1', 'object:2'] }, bi: 0 }] },
+    });
+    assert.deepEqual(a.groups, []);
+    assert.equal('groups' in a.toJSON(), false);
+});
