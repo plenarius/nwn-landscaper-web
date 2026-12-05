@@ -20,7 +20,7 @@
 import { SPACING, toBase64, fromBase64 } from './area.js';
 import { mixPlan, patchShares } from './mix.js';
 import { paintPartsOver } from './blend.js';
-import { validStream } from './streams.js';
+import { validStream, bedPath } from './streams.js';
 import { checkSections, profileOf, profileReach } from './sections.js';
 import { validCliff, paintCliff } from './cliffs.js';
 import { validForest } from './forests.js';
@@ -31,7 +31,7 @@ import { validWaterfall } from './waterfalls.js';
 export const CURVE_KINDS = ['road', 'stream', 'cliff', 'forest-edge', 'waterfall'];
 
 /** What the builder calls a curve (or a curve command) of its kind: "road", "forest edge". */
-export const curveNoun = c => (c.featureKind ?? 'road').replace('-', ' ');
+export const curveNoun = c => c.shape ?? (c.featureKind ?? 'road').replace('-', ' ');
 
 /** A curve as the builder knows it: its kind and number, "cliff 3". */
 export const curveName = c => `${curveNoun(c)} ${c.id}`;
@@ -557,7 +557,7 @@ const BOTTOM_SMOOTH = 2;
  * Read straight across, so a bed falling steeply along its line doesn't read low from the samples downstream.
  */
 function streamBottom(area, s, beds) {
-    const path = curvePath(s.anchors),
+    const path = bedPath(s),
         inBed = (x, y) => {
             const i = Math.round(x / SPACING),
                 j = Math.round(y / SPACING);

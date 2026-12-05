@@ -1,0 +1,266 @@
+// SPDX-FileCopyrightText: Copyright (C) 2026 plenarius
+// SPDX-FileCopyrightText: Copyright (C) 2026 Finux contributors
+// SPDX-License-Identifier: MIT
+
+// The Draw tool's lakes and coasts: streams (streams.js) of another shape, cut, owned, stacked and flooded as a stream is. From
+// ajh-finux's water depth profiles (terrain-paint.js lakeDepthAt, coastDepthAt; draw-tools.js DEPTH_PROFILES), re-expressed for
+// our stream records: a stream with `shape`.
+//
+// - `lake`: a closed outline round its anchors (sides.js loopPath). Its bed is the ground inside, cut `depth` at most, by its
+//   `profile` of the distance d from the shore: `bell` (the default; full depth only at the deepest inside, its shoulder
+//   steeper as `bank` is shorter), `steep` (full depth within 18% of `bank`, a flat floor beyond), `capped` (the bell no deeper
+//   than `cap`: a flat floor), or `bowl`, `shelf` and `flat` (fixed curves over `bank` metres).
+// - `coast`: an open line with the sea on its `sea` side (left or right, walking it from its first point). The ground on that
+//   side within `width` of the line is cut: a shelf falling to a fifth of `depth` over `bank` metres, then on down to `depth`
+//   at `width`. Its ends are square; the land side is left as it is (a wet coast's banks slope up from the water there).
+
+import { SPACING } from './area.js';
+import { linePath, stripReach, outlineInside, areaFrame } from './sides.js';
+
+/** A lake's or a coast's depth (m), and a lake's bank width, at least and at most. */
+export const SHAPE_DEPTH_MIN = 0.25;
+export const SHAPE_DEPTH_MAX = 10;
+export const LAKE_BANK_MIN = 0.1;
+export const LAKE_BANK_MAX = 100;
+/** A coast's seaward width (m), at least and at most; its shelf is at least a sample and a sample narrower. */
+export const COAST_WIDTH_MIN = 1.25;
+export const COAST_WIDTH_MAX = 100;
+export const COAST_SHELF_MIN = 0.625;
+/** The lake profiles, the default first. */
+export const LAKE_PROFILES = ['bell', 'steep', 'capped', 'bowl', 'shelf', 'flat'];
+/** The fixed profiles' depth (a fraction of `depth`) at a fraction of `bank` from the shore: [[t, f], ...]. */
+const POINTS = {
+    bowl: [
+        [0, 0],
+        [0.25, 0.15625],
+        [0.5, 0.5],
+        [0.75, 0.84375],
+        [1, 1],
+    ],
+    shelf: [
+        [0, 0],
+        [0.2, 0.2],
+        [0.55, 0.2],
+        [1, 1],
+    ],
+    flat: [
+        [0, 0],
+        [0.2, 1],
+        [1, 1],
+    ],
+};
+/** The most work (samples times outline segments) finding a lake's depths. */
+const WORK_MAX = 40e6;
+const EPS = 1e-7;
+
+const unit = t => Math.max(0, Math.min(1, t));
+const smooth = t => {
+    t = unit(t);
+    return t * t * (3 - 2 * t);
+};
+
+function fraction(points, t) {
+    t = unit(t);
+    for (let i = 1; i < points.length; i++) {
+        const [x, y] = points[i];
+        if (t <= x) {
+            const [px, py] = points[i - 1];
+            return py + ((y - py) * (t - px)) / (x - px);
+        }
+    }
+    return 1;
+}
+
+/** How deep lake `s` (its `depth`, `bank`, `profile`, `cap`) is `d` metres in from its shore, its deepest inside `reach` metres
+ *  from the shore. */
+export function lakeDepthAt(s, d, reach) {
+    const { depth, bank } = s,
+        profile = s.profile ?? 'bell';
+    if (POINTS[profile]) return depth * fraction(POINTS[profile], d / bank);
+    const fit = Math.min(bank, reach);
+    if (!(fit > 0)) return 0;
+    if (profile === 'steep') return depth * smooth(d / (0.18 * fit));
+    // (the bell is deepest only at the deepest inside, however broad the lake; a shorter bank steepens its shoulder)
+    const t = unit(d / reach),
+        u = t + 0.5 * (1 - fit / reach) * t * (1 - t),
+        bell = (depth * (1 - Math.cos(Math.PI * u))) / 2;
+    return profile === 'capped' ? Math.min(s.cap, bell) : bell;
+}
+
+/** How deep coast `s` (its `depth`, `width`, `bank`) is `d` metres out to sea: its shelf to a fifth of its depth, then the
+ *  rest. */
+export function coastDepthAt(s, d) {
+    return (
+        s.depth * (d <= s.bank ? 0.2 * smooth(d / s.bank) : 0.2 + 0.8 * smooth((d - s.bank) / (s.width - s.bank)))
+    );
+}
+
+/** The line a lake or a coast is drawn along: a lake's outline, closed; a coast's line. */
+export const shapePath = s => linePath(s.anchors, s.shape === 'lake');
+
+/** Refuses a coast line that crosses or touches itself: which side is the sea would change along it. */
+function checkCourse(path) {
+    const pts = path.filter((q, i) => !i || Math.hypot(q.x - path[i - 1].x, q.y - path[i - 1].y) > EPS);
+    if (pts.length ** 2 > WORK_MAX) throw new Error('the coast is too long: draw it in shorter pieces');
+    const cross = (p, q, r) => (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x),
+        sign = x => (x > EPS ? 1 : x < -EPS ? -1 : 0),
+        box = (p, q, r, s) =>
+            Math.max(p.x, q.x) + EPS >= Math.min(r.x, s.x) &&
+            Math.max(r.x, s.x) + EPS >= Math.min(p.x, q.x) &&
+            Math.max(p.y, q.y) + EPS >= Math.min(r.y, s.y) &&
+            Math.max(r.y, s.y) + EPS >= Math.min(p.y, q.y);
+    for (let i = 1; i < pts.length; i++)
+        for (let j = i + 2; j < pts.length; j++) {
+            const [p, q, r, s] = [pts[i - 1], pts[i], pts[j - 1], pts[j]];
+            if (box(p, q, r, s) && sign(cross(p, q, r)) * sign(cross(p, q, s)) <= 0 && sign(cross(r, s, p)) * sign(cross(r, s, q)) <= 0)
+                throw new Error('the coast crosses itself: draw it as one line along the shore');
+        }
+}
+
+/** Refuses lake or coast `spec`'s own values (its `shape`, `depth`, `bank`, and a lake's `profile` and `cap`, a coast's `width`
+ *  and `sea`), changing nothing. */
+export function checkShape(spec) {
+    const noun = spec.shape;
+    if (!(spec.depth >= SHAPE_DEPTH_MIN && spec.depth <= SHAPE_DEPTH_MAX))
+        throw new Error(`a ${noun} is ${SHAPE_DEPTH_MIN} to ${SHAPE_DEPTH_MAX} m deep`);
+    if (spec.shape === 'lake') {
+        if (!LAKE_PROFILES.includes(spec.profile ?? 'bell')) throw new Error(`a lake's profile is one of ${LAKE_PROFILES.join(', ')}`);
+        if (!(spec.bank >= LAKE_BANK_MIN && spec.bank <= LAKE_BANK_MAX))
+            throw new Error(`a lake's bank is ${LAKE_BANK_MIN} to ${LAKE_BANK_MAX} m wide`);
+        if (spec.profile === 'capped' && !(spec.cap >= SHAPE_DEPTH_MIN && spec.cap <= SHAPE_DEPTH_MAX))
+            throw new Error(`a capped lake's floor is ${SHAPE_DEPTH_MIN} to ${SHAPE_DEPTH_MAX} m deep`);
+        if (spec.profile !== 'capped' && spec.cap != null) throw new Error('only a capped lake has a floor depth');
+        if (spec.anchors?.length < 3) throw new Error('a lake goes round 3 points at least');
+    } else if (spec.shape === 'coast') {
+        if (spec.sea !== 'left' && spec.sea !== 'right') throw new Error("a coast's sea is on its left or its right");
+        if (!(spec.width >= COAST_WIDTH_MIN && spec.width <= COAST_WIDTH_MAX))
+            throw new Error(`a coast's sea reaches ${COAST_WIDTH_MIN} to ${COAST_WIDTH_MAX} m out`);
+        if (!(spec.bank >= COAST_SHELF_MIN && spec.bank <= spec.width - COAST_SHELF_MIN))
+            throw new Error(`a coast's shelf is ${COAST_SHELF_MIN} m wide at least, and ${COAST_SHELF_MIN} m narrower than its sea`);
+    } else throw new Error(`no such stream shape: ${spec.shape}`);
+}
+
+/** Whether `c` (a stream record with a `shape`) keeps its shape's values as a saved area holds them. */
+export function validShape(c) {
+    try {
+        checkShape(c);
+    } catch {
+        return false;
+    }
+    if (c.anchors.some(p => p.section !== undefined)) return false;
+    return c.shape === 'lake' ? c.width === undefined && c.sea === undefined : c.profile === undefined && c.cap === undefined;
+}
+
+/** How far (m) from its line lake or coast `s` may cut, its banks aside: a lake to the middle of its outline, a coast its width. */
+export function shapeReach(s) {
+    if (s.shape === 'coast') return s.width;
+    const path = shapePath(s),
+        xs = path.map(p => p.x),
+        ys = path.map(p => p.y);
+    return Math.min(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) / 2 + SPACING;
+}
+
+/** The lake's samples inside its outline, each with its distance from the shore: `{ dist (Map, ascending), reach (the most) }`.
+ *  `most`: the most samples it may have. */
+function lakeInside(grid, s, most) {
+    const path = shapePath(s),
+        inside = outlineInside(areaFrame(grid), path, 0);
+    if (inside.size > most) throw new Error('the lake is too large: draw it in smaller pieces');
+    if (inside.size * path.length > WORK_MAX) throw new Error('the lake is too large: draw it in smaller pieces');
+    const dist = new Map();
+    let reach = 0;
+    for (const k of inside.keys()) {
+        const x = (k % grid.nx) * SPACING,
+            y = Math.floor(k / grid.nx) * SPACING;
+        let d2 = Infinity;
+        for (let i = 1; i < path.length; i++) {
+            const p = path[i - 1],
+                q = path[i],
+                dx = q.x - p.x,
+                dy = q.y - p.y,
+                len = dx * dx + dy * dy,
+                t = len > 0 ? unit(((x - p.x) * dx + (y - p.y) * dy) / len) : 0;
+            d2 = Math.min(d2, (x - p.x - t * dx) ** 2 + (y - p.y - t * dy) ** 2);
+        }
+        const d = Math.sqrt(d2);
+        dist.set(k, d);
+        reach = Math.max(reach, d);
+    }
+    return { dist, reach };
+}
+
+/** Whether a sample `sign` (sides.js stripReach's) lies out to sea from coast `s`. */
+const seaward = (s, sign) => (s.sea === 'left' ? sign > 0 : sign < 0);
+
+/**
+ * Lake or coast `s`'s bed over `grid` (the area): `{ depth (Map, sample to how deep its bed is cut there, ascending), reach (a
+ * lake's deepest inside, metres from the shore), past(extra) }`: `past` the samples beyond its edge within `extra` metres
+ * (outside a lake's outline; a coast's land side), a Map to their distance past it. `most`: the most samples it may cut.
+ */
+export function shapeBed(grid, s, most) {
+    const frame = areaFrame(grid),
+        path = shapePath(s);
+    if (s.shape === 'lake') {
+        const { dist, reach } = lakeInside(grid, s, most);
+        if (!dist.size) throw new Error('the lake lies outside the area');
+        if (!(reach > EPS)) throw new Error('the lake has no ground inside its outline: draw it wider');
+        const depth = new Map([...dist].map(([k, d]) => [k, lakeDepthAt(s, d, reach)]));
+        return {
+            depth,
+            reach,
+            past: extra => {
+                const out = new Map();
+                for (const [k, v] of stripReach(frame, path, extra, true)) if (!dist.has(k)) out.set(k, v.d);
+                return out;
+            },
+        };
+    }
+    checkCourse(path);
+    const depth = new Map();
+    for (const [k, v] of stripReach(frame, path, s.width))
+        if (v.d > EPS && seaward(s, v.sign)) {
+            depth.set(k, coastDepthAt(s, v.d));
+            if (depth.size > most) throw new Error('the coast is too long or wide: draw it in shorter pieces');
+        }
+    if (!depth.size) throw new Error('the coast has no sea inside the area: turn its sea the other way, or move it');
+    return {
+        depth,
+        reach: null,
+        past: extra => {
+            const out = new Map();
+            for (const [k, v] of stripReach(frame, path, extra)) if (!depth.has(k) && !seaward(s, v.sign)) out.set(k, v.d);
+            return out;
+        },
+    };
+}
+
+/** Lake or coast `s`'s paint over `grid`: its bed's samples, as roads.js curveReach gives a road's, `{ keys, d, r }`, `r - d`
+ *  each one's distance in from the bed's edge (a lake's shore; a coast's shore or its far edge), for its soft edge. */
+export function shapeFoot(grid, s, most) {
+    const out = { keys: [], d: [], r: [] },
+        R = 1e3;
+    if (s.shape === 'lake') {
+        for (const [k, d] of lakeInside(grid, s, most).dist) out.keys.push(k), out.d.push(R - d), out.r.push(R);
+        return out;
+    }
+    for (const [k, v] of stripReach(areaFrame(grid), shapePath(s), s.width))
+        if (v.d > EPS && seaward(s, v.sign)) out.keys.push(k), out.d.push(R - Math.min(v.d, s.width - v.d)), out.r.push(R);
+    return out;
+}
+
+/** The cross-section the Draw panel shows: `n + 1` points `[x, depth]` across `width` metres, a lake from shore to shore through
+ *  its deepest (`reach`, else its bank's width), a coast from its shore out to sea. */
+export function shapeSection(s, reach = null, n = 80) {
+    const coast = s.shape === 'coast',
+        half = coast ? s.width : (reach ?? s.bank),
+        width = coast ? half : 2 * half;
+    if (!(width > 0)) return { width: 0, points: [] };
+    const points = [];
+    for (let i = 0; i <= n; i++) {
+        const x = (width * i) / n,
+            d = coast ? x : Math.min(x, width - x);
+        points.push([x, coast ? coastDepthAt(s, d) : lakeDepthAt(s, d, half)]);
+    }
+    return { width, points };
+}
+

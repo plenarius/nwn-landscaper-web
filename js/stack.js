@@ -32,7 +32,7 @@ import {
     SHOULDER_MAX,
 } from './roads.js';
 import { SPACING } from './area.js';
-import { cutStream, streamBodies, streamReach, FLOOD_WORK_MAX } from './streams.js';
+import { cutStream, streamBodies, streamReach, bedPath, FLOOD_WORK_MAX } from './streams.js';
 import { widest } from './sections.js';
 import { cliffPlan } from './cliffs.js';
 
@@ -123,7 +123,7 @@ export function planStack(area, before, after, id) {
     if (inPlace && N.featureKind === 'cliff')
         for (const p of cliffPlan(area, N)) for (const k of p.keys) reached[p.band ? 'band' : 'area'].add(k);
     else if (inPlace && levels(N))
-        for (const k of pathReach(area, curvePath(N.anchors), N.featureKind === 'stream' ? streamReach(N) : widest(N) / 2 + 16).keys)
+        for (const k of pathReach(area, N.featureKind === 'stream' ? bedPath(N) : curvePath(N.anchors), N.featureKind === 'stream' ? streamReach(N) : widest(N) / 2 + 16).keys)
             reached.area.add(k);
     const nx = area.nx,
         bx = area.band?.nx ?? 0;
@@ -187,7 +187,7 @@ export function planStack(area, before, after, id) {
         let next;
         if (c.featureKind === 'stream') {
             const others = new Map();
-            for (const s of streams) if (s.id !== c.id) for (const [k] of s.bed) others.set(k, s.id);
+            for (const s of streams) if (s.id !== c.id) for (const [k] of s.bed) others.set(k, curveName(s));
             const old = (c === N ? O : c)?.bed ?? [];
             const bed = cutStream(ground, c, {
                 take: take('area'),
@@ -313,7 +313,10 @@ export function planStack(area, before, after, id) {
         for (const b of rest) {
             const wet = ground.flood(b);
             for (const k of beds)
-                if (wet[k]) throw new Error("the stream meets other water: keep it apart (streams don't join lakes or rivers yet)");
+                if (wet[k])
+                    throw new Error(
+                        `the ${curveNoun(out.find(s => cut.has(s.id) && s.bed.some(e => e[0] === k)) ?? {})} meets other water: keep it apart (it doesn't join other water yet)`,
+                    );
         }
     }
     const bandChanged = !!area.band && !!changed(area.band.heights, ground.band.heights, bx);
