@@ -966,6 +966,8 @@ test("a group move ordered first, then someone's delete of one of its members: t
             [3, 10],
         ],
     );
+    await stopAll(eds);
+});
 
 test('a lake and a coast drawn at once in a live session end the same for both; undo takes back only your own', async () => {
     const { engine, eds } = await session('Ann', 'Bob');
