@@ -249,7 +249,7 @@ test('ground changed by hand in a lake stays when the lake goes', () => {
     assert.equal(h(a, 14, 14), was[k(a, 14, 14)]);
 });
 
-test('a dry coast cuts only its sea side, square at its ends; the sea turned the other way swaps the side', () => {
+test('a dry coast cuts only its sea side, its ends eased back up; the sea turned the other way swaps the side', () => {
     const a = ground(),
         was = a.heights.slice();
     applyCommand(a, coast());
@@ -258,8 +258,16 @@ test('a dry coast cuts only its sea side, square at its ends; the sea turned the
     assert.equal(h(a, 20, 20), 5, 'the shore line itself');
     nearly(h(a, 20 - 3, 20), 5 - 0.6, 0.05);
     nearly(h(a, 20 - 9.9, 20), 2, 0.1);
-    assert.equal(h(a, 12, 3), 5, 'square at its start');
-    assert.equal(h(a, 12, 37), 5, 'square at its end');
+    // Past each end the bed eases back up to the land over the shelf's width (3 m): rounded ends, no square step.
+    for (const [y, out] of [
+        [5, 1],
+        [35, -1],
+    ]) {
+        const at = d => h(a, 12, y - out * d);
+        nearly(at(0), h(a, 12, 20), 0.02);
+        assert.ok(at(0) < at(1) && at(1) < at(2) && at(2) < 5, `easing at ${y}: ${[0, 1, 2].map(at)}`);
+        assert.equal(at(3.2), 5, `the land past ${y}`);
+    }
     for (let n = 0; n < was.length; n++) assert.ok(a.heights[n] <= was[n]);
     applyCommand(a, { ...coast({ sea: 'right' }), id: 1 });
     assert.equal(h(a, 17, 20), 5);
@@ -354,10 +362,32 @@ test("a coast's sea runs on past the area's edge into the band, no wall at the e
     nearly(a.band.heights[bk(a, 40.625, 20)], 5 - coastDepthAt({ depth: 3, width: 12, bank: 3 }, 8.625), 0.02);
     nearly(a.band.heights[bk(a, 44.375, 20)], 2, 0.02);
     nearly(a.band.heights[bk(a, 60, 20)], 2, 0.02);
-    // In front of land (north of the coast's start) the band stays as it was.
-    assert.equal(a.band.heights[bk(a, 41, -10)], band[bk(a, 41, -10)]);
+    // In front of land the band stays as it was; so does it out past the coast's ends, where its bed has eased back up: no
+    // channel runs on north or south. East of the edge the eased end runs on out with the sea.
+    for (const [x, y] of [
+        [20, -10],
+        [36, -10],
+        [36, 50],
+        [60, -10],
+    ])
+        assert.equal(a.band.heights[bk(a, x, y)], band[bk(a, x, y)], `(${x}, ${y})`);
+    const east = [2, 0, -0.625, -1.25].map(y => a.band.heights[bk(a, 60, y)]);
+    assert.ok(east[0] < east[1] && east[1] < east[2] && east[2] < east[3] && east[3] === 5, `eased: ${east}`);
     applyCommand(a, { type: 'curveRemove', id: 1 });
     for (let k = 0; k < band.length; k++) assert.ok(Math.abs(a.band.heights[k] - band[k]) <= 0.011, `band sample ${k}`);
+    // A shorter coast: past its end the band's bed eases back up to the land as the area's does.
+    applyCommand(
+        a,
+        eastSea({
+            anchors: [
+                { x: 32, y: 10 },
+                { x: 32, y: 30 },
+            ],
+        }),
+    );
+    const at = y => a.band.heights[bk(a, 44.375, y)];
+    assert.ok(at(20) < at(9.375) && at(9.375) < at(8.125) && at(8.125) < 5, `easing: ${[20, 9.375, 8.125].map(at)}`);
+    assert.equal(at(6.25), band[bk(a, 44.375, 6.25)]);
 });
 
 test("a wet coast's water may reach the edge and runs on into the band; it stays editable, and the export has it past the edge", () => {

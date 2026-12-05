@@ -192,6 +192,47 @@ function lakeInside(grid, s, most) {
 /** Whether a sample `sign` (sides.js stripReach's) lies out to sea from coast `s`. */
 const seaward = (s, sign) => (s.sea === 'left' ? sign > 0 : sign < 0);
 
+/** Line `path`'s ends: for each (-1 its first, 1 its last) the point `p` and the way out past it (`tx`, `ty`, a unit). */
+function coastTips(path) {
+    const m = path.length - 1,
+        tip = e => {
+            const [p, q] = e < 0 ? [path[0], path[1]] : [path[m], path[m - 1]],
+                l = Math.hypot(p.x - q.x, p.y - q.y) || 1;
+            return { p, tx: (p.x - q.x) / l, ty: (p.y - q.y) / l };
+        };
+    return { [-1]: tip(-1), 1: tip(1) };
+}
+
+/**
+ * Coast `s`'s sea bed over `frame` (sides.js): a Map (ascending) from each sample it cuts to `{ depth, edge }`, `edge` how far
+ * in it lies from the bed's edge. Past each end of its line the bed eases back up to the land over its shelf's width, so its
+ * ends are rounded, not a square step.
+ */
+function coastReach(frame, s) {
+    const path = shapePath(s),
+        out = new Map(),
+        tips = coastTips(path);
+    for (const [k, v] of stripReach(frame, path, s.width + s.bank, true)) {
+        if (!(v.d > EPS) || !seaward(s, v.sign)) continue;
+        if (!v.end) {
+            if (v.d <= s.width) out.set(k, { depth: coastDepthAt(s, v.d), edge: Math.min(v.d, s.width - v.d), end: 0 });
+            continue;
+        }
+        const { p, tx, ty } = tips[v.end],
+            x = frame.x0 + (k % frame.nx) * SPACING - p.x,
+            y = frame.y0 + Math.floor(k / frame.nx) * SPACING - p.y,
+            past = x * tx + y * ty,
+            across = Math.abs(x * ty - y * tx);
+        if (across > s.width || past >= s.bank) continue;
+        out.set(k, {
+            depth: coastDepthAt(s, across) * (1 - smooth(past / s.bank)),
+            edge: Math.min(across, s.width - across, s.bank - past),
+            end: v.end,
+        });
+    }
+    return out;
+}
+
 /**
  * Lake or coast `s`'s bed over `grid` (the area): `{ depth (Map, sample to how deep its bed is cut there, ascending), reach (a
  * lake's deepest inside, metres from the shore), past(extra) }`: `past` the samples beyond its edge within `extra` metres
@@ -217,11 +258,10 @@ export function shapeBed(grid, s, most) {
     }
     checkCourse(path);
     const depth = new Map();
-    for (const [k, v] of stripReach(frame, path, s.width))
-        if (v.d > EPS && seaward(s, v.sign)) {
-            depth.set(k, coastDepthAt(s, v.d));
-            if (depth.size > most) throw new Error('the coast is too long or wide: draw it in shorter pieces');
-        }
+    for (const [k, v] of coastReach(frame, s)) {
+        depth.set(k, v.depth);
+        if (depth.size > most) throw new Error('the coast is too long or wide: draw it in shorter pieces');
+    }
     if (!depth.size) throw new Error('the coast has no sea inside the area: turn its sea the other way, or move it');
     return {
         depth,
@@ -238,7 +278,8 @@ export function shapeBed(grid, s, most) {
  * Coast `s`'s sea bed past the area's edge, in the band round it (band.js): a Map (ascending) from each of the band's own
  * samples it cuts to how deep. Within its width it is the coast's profile; further out each sample carries on from its
  * neighbour nearer the area (straight out from an edge, diagonally from a corner), so the sea bed runs on as deep as it got,
- * with no wall at the edge or where the strip ends. `depth`: its bed in the area (shapeBed's).
+ * with no wall at the edge or where the strip ends; but not on out past an end, where it has eased back up to the land.
+ * `depth`: its bed in the area (shapeBed's).
  */
 export function coastBand(area, s, depth) {
     const band = area.band,
@@ -247,9 +288,16 @@ export function coastBand(area, s, depth) {
     const { n, nx, ny } = band,
         off = band.offset,
         own = new Map(),
-        rings = Array.from({ length: n + 1 }, () => []);
-    for (const [k, v] of stripReach({ x0: -off, y0: -off, nx, ny }, shapePath(s), s.width))
-        if (v.d > EPS && seaward(s, v.sign)) own.set(k, coastDepthAt(s, v.d));
+        rings = Array.from({ length: 2 * n + 1 }, () => []);
+    // (which end each sample eases up past, if any: the carry doesn't go on out that way)
+    const tips = coastTips(shapePath(s)),
+        ends = new Map(),
+        inEnds = new Map();
+    for (const [k, v] of coastReach({ x0: -off, y0: -off, nx, ny }, s)) {
+        own.set(k, v.depth);
+        if (v.end) ends.set(k, v.end);
+    }
+    for (const [k, v] of coastReach(areaFrame(area), s)) if (v.end) inEnds.set(k, v.end);
     const side = (c, m) => (c < 0 ? -1 : c > m - 1 ? 1 : 0),
         k = (i, j) => j * nx + i;
     for (let j = 0; j < ny; j++)
@@ -257,17 +305,38 @@ export function coastBand(area, s, depth) {
             const di = side(i - n, area.nx),
                 dj = side(j - n, area.ny);
             if (di || dj)
-                rings[Math.max(di && (di < 0 ? n - i : i - n - area.nx + 1), dj && (dj < 0 ? n - j : j - n - area.ny + 1))].push(k(i, j));
+                rings[(di && (di < 0 ? n - i : i - n - area.nx + 1)) + (dj && (dj < 0 ? n - j : j - n - area.ny + 1))].push(k(i, j));
         }
     for (const ring of rings)
         for (const key of ring) {
             const i = key % nx,
                 j = (key - i) / nx,
-                ii = i - side(i - n, area.nx),
-                jj = j - side(j - n, area.ny),
-                inner = band.inArea(ii, jj, area) ? depth.get((jj - n) * area.nx + ii - n) : out.get(k(ii, jj)),
-                d = own.get(key) ?? inner;
-            if (d !== undefined) out.set(key, d);
+                di = side(i - n, area.nx),
+                dj = side(j - n, area.ny);
+            if (own.has(key)) {
+                out.set(key, own.get(key));
+                continue;
+            }
+            // From the neighbour nearer the area: diagonally in a corner, else straight; never on out past an end.
+            for (const [a, b] of di && dj
+                ? [
+                      [di, dj],
+                      [di, 0],
+                      [0, dj],
+                  ]
+                : [[di, dj]]) {
+                const ii = i - a,
+                    jj = j - b,
+                    at = band.inArea(ii, jj, area),
+                    from = at ? (jj - n) * area.nx + ii - n : k(ii, jj),
+                    end = (at ? inEnds : ends).get(from),
+                    t = end && tips[end],
+                    d = at ? depth.get(from) : out.get(from);
+                if (d === undefined || (t && (a * t.tx + b * t.ty) / Math.hypot(a, b) > 0.5)) continue;
+                out.set(key, d);
+                if (end) ends.set(key, end);
+                break;
+            }
         }
     return new Map([...out].sort((p, q) => p[0] - q[0]));
 }
@@ -285,12 +354,11 @@ export function shapeFoot(grid, s, most) {
         }
         return out;
     }
-    for (const [k, v] of stripReach(areaFrame(grid), shapePath(s), s.width))
-        if (v.d > EPS && seaward(s, v.sign)) {
-            out.keys.push(k);
-            out.d.push(R - Math.min(v.d, s.width - v.d));
-            out.r.push(R);
-        }
+    for (const [k, v] of coastReach(areaFrame(grid), s)) {
+        out.keys.push(k);
+        out.d.push(R - v.edge);
+        out.r.push(R);
+    }
     return out;
 }
 

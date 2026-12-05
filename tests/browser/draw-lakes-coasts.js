@@ -3,9 +3,10 @@
 
 // Draw > Lake and Draw > Coast in a real browser: a lake's outline clicked round, its cross-section and depth dots shown
 // before Apply, cut, opened again and given water; a coast drawn along the east with its sea out to the edge and on into the
-// band, then given water that runs on past the edge (seen from inside looking out); each checked in the area's data and
-// screenshotted, then undone and redone. Run: node tests/browser/draw-lakes-coasts.js [OUT]. Exit 1 on a
-// failure. Prints the saved area's file, kept for an export (`landscaper export` / `landscaper check`), as `area: PATH`.
+// band, its ends eased back up to the land, then given water that runs on past the edge (seen from inside looking out); each
+// checked in the area's data and screenshotted, then undone and redone. Run: node tests/browser/draw-lakes-coasts.js [OUT].
+// Exit 1 on a failure. Prints the saved area's file, kept for an export (`landscaper export` / `landscaper check`), as
+// `area: PATH`.
 
 import { strict as assert } from 'node:assert';
 import { dirname, join, resolve } from 'node:path';
@@ -67,7 +68,7 @@ try {
     // A coast along x = 44, north to south, its sea on the left (east, walking south), out to the area's edge: dry.
     await ed.frameAll({ top: true });
     await ed.clickElement('#drawCoast');
-    await ed.setInput('#drawWidth', 16);
+    await ed.setInput('#drawWidth', 24);
     await ed.setInput('#drawShelf', 5);
     await ed.setInput('#drawDepth', 4);
     await ed.setInput('#drawSea', 'left');
@@ -81,22 +82,28 @@ try {
     ])
         await ed.clickGround(x, y);
     const coastText = await ed.eval(() => document.getElementById('drawProfileText').textContent);
-    assert.match(coastText, /Shore \(left\) to sea, 16 m/);
+    assert.match(coastText, /Shore \(left\) to sea, 24 m/);
     await ed.screenshot(join(out, 'coast-0-preview.png'), { view: true });
     await ed.press('Enter');
     const coast = await ed.waitFor(() => window.landscaper.area().curves.find(c => c.shape === 'coast'), { what: 'the coast' });
     assert.equal(coast.sea, 'left');
     const [land, sea] = await ed.eval(() => [window.landscaper.area().heightAt(40, 30), window.landscaper.area().heightAt(58, 30)]);
     assert.equal(land, 5, 'the land side stays');
-    assert.ok(sea < 5 - 3, `the sea side is cut (${sea})`);
+    assert.ok(sea < 5 - 2, `the sea side is cut (${sea})`);
+    // Past its south end the sea bed eases back up to the land over the shelf (5 m): no square step.
+    const ease = await ed.eval(() => [50, 56, 58, 60].map(y => window.landscaper.area().heightAt(52, y)));
+    assert.ok(ease[0] < ease[2] && ease[2] < ease[3] && ease[3] < 5, `the end eases up: ${ease}`);
     // Past the edge the band's sea bed runs on from it: no wall.
     const wall = await ed.eval(() => {
         const a = window.landscaper.area(),
             b = a.band,
-            at = x => b.heights[(Math.round(30 / 0.625) + b.n) * b.nx + Math.round(x / 0.625) + b.n];
-        return { edge: a.heightAt(60, 30), past: at(61.25), far: at(80) };
+            bh = (x, y) => b.heights[(Math.round(y / 0.625) + b.n) * b.nx + Math.round(x / 0.625) + b.n],
+            at = x => bh(x, 30);
+        return { edge: a.heightAt(60, 30), past: at(61.25), far: at(80), north: bh(52, -10), south: bh(52, 70), land: bh(20, -10) };
     });
     assert.ok(Math.abs(wall.past - wall.edge) < 0.5 && wall.far <= wall.edge + 0.01, `no wall at the edge: ${JSON.stringify(wall)}`);
+    // Past its ends the band stays land: no channel runs on north or south.
+    assert.ok(wall.north === wall.land && wall.south === wall.land, `no channel past the ends: ${JSON.stringify(wall)}`);
     await ed.frameOn(48, 30, 40);
     await ed.screenshot(join(out, 'coast-1-dry.png'), { view: true });
 
@@ -126,8 +133,18 @@ try {
     });
     await ed.settle(6);
     await ed.screenshot(join(out, 'coast-2-wet-edge.png'), { view: true });
+    // Its south end from the shore, eased up to the land in the area and in the band.
+    await ed.eval(() => {
+        const v = window.landscaper.view,
+            sy = window.landscaper.area().sizeY;
+        v.controls.target.set(62, 3, sy - 58);
+        v.camera.position.set(38, 9, sy - 40);
+        v.controls.update();
+    });
+    await ed.settle(6);
+    await ed.screenshot(join(out, 'coast-3-wet-end.png'), { view: true });
     await ed.frameAll({ top: false });
-    await ed.screenshot(join(out, 'coast-3-wet-whole.png'), { view: true });
+    await ed.screenshot(join(out, 'coast-4-wet-whole.png'), { view: true });
 
     // One step each: undo takes the coast's water, then the coast; redo gives them back.
     await ed.press('Control+z');
