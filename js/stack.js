@@ -123,7 +123,11 @@ export function planStack(area, before, after, id) {
     if (inPlace && N.featureKind === 'cliff')
         for (const p of cliffPlan(area, N)) for (const k of p.keys) reached[p.band ? 'band' : 'area'].add(k);
     else if (inPlace && levels(N))
-        for (const k of pathReach(area, N.featureKind === 'stream' ? bedPath(N) : curvePath(N.anchors), N.featureKind === 'stream' ? streamReach(N) : widest(N) / 2 + 16).keys)
+        for (const k of pathReach(
+            area,
+            N.featureKind === 'stream' ? bedPath(N) : curvePath(N.anchors),
+            N.featureKind === 'stream' ? streamReach(N) : widest(N) / 2 + 16,
+        ).keys)
             reached.area.add(k);
     const nx = area.nx,
         bx = area.band?.nx ?? 0;

@@ -304,7 +304,7 @@ test('a coast that crosses itself, has its shelf too wide, or brings water to th
         /area's edge/,
     );
     // (a sea lower than the land beside it runs out over the land)
-    const low = ground((x) => (x < 20 ? 4 : 5));
+    const low = ground(x => (x < 20 ? 4 : 5));
     assert.throws(() => applyCommand(low, coast({ level: 4.5 })), /spill/);
     assert.equal(json(a), before);
 });
@@ -312,7 +312,17 @@ test('a coast that crosses itself, has its shelf too wide, or brings water to th
 test('lakes and coasts save and open again; a bad one is left out', () => {
     const a = ground();
     applyCommand(a, lake({ profile: 'capped', cap: 1, texture: 'tttr_sand', fade: 2 }));
-    applyCommand(a, coast({ anchors: [{ x: 38, y: 2 }, { x: 38, y: 38 }], width: 6, bank: 2 }));
+    applyCommand(
+        a,
+        coast({
+            anchors: [
+                { x: 38, y: 2 },
+                { x: 38, y: 38 },
+            ],
+            width: 6,
+            bank: 2,
+        }),
+    );
     const b = Area.fromJSON(JSON.parse(json(a)));
     assert.equal(json(b), json(a));
     assert.equal(b.curves[0].cap, 1);

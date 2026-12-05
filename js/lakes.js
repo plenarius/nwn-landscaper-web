@@ -92,9 +92,7 @@ export function lakeDepthAt(s, d, reach) {
 /** How deep coast `s` (its `depth`, `width`, `bank`) is `d` metres out to sea: its shelf to a fifth of its depth, then the
  *  rest. */
 export function coastDepthAt(s, d) {
-    return (
-        s.depth * (d <= s.bank ? 0.2 * smooth(d / s.bank) : 0.2 + 0.8 * smooth((d - s.bank) / (s.width - s.bank)))
-    );
+    return s.depth * (d <= s.bank ? 0.2 * smooth(d / s.bank) : 0.2 + 0.8 * smooth((d - s.bank) / (s.width - s.bank)));
 }
 
 /** The line a lake or a coast is drawn along: a lake's outline, closed; a coast's line. */
@@ -242,11 +240,19 @@ export function shapeFoot(grid, s, most) {
     const out = { keys: [], d: [], r: [] },
         R = 1e3;
     if (s.shape === 'lake') {
-        for (const [k, d] of lakeInside(grid, s, most).dist) out.keys.push(k), out.d.push(R - d), out.r.push(R);
+        for (const [k, d] of lakeInside(grid, s, most).dist) {
+            out.keys.push(k);
+            out.d.push(R - d);
+            out.r.push(R);
+        }
         return out;
     }
     for (const [k, v] of stripReach(areaFrame(grid), shapePath(s), s.width))
-        if (v.d > EPS && seaward(s, v.sign)) out.keys.push(k), out.d.push(R - Math.min(v.d, s.width - v.d)), out.r.push(R);
+        if (v.d > EPS && seaward(s, v.sign)) {
+            out.keys.push(k);
+            out.d.push(R - Math.min(v.d, s.width - v.d));
+            out.r.push(R);
+        }
     return out;
 }
 
@@ -265,4 +271,3 @@ export function shapeSection(s, reach = null, n = 80) {
     }
     return { width, points };
 }
-

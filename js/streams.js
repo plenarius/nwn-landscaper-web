@@ -268,7 +268,9 @@ export function cutStream(ground, s, { take = () => true, released = new Set(), 
     const cuts = (k, what) => {
         if (released.has(k)) {
             if (strict)
-                throw new Error(`the ${noun}'s new ${what} over ground changed by hand since: move it away, or remove it and draw it again`);
+                throw new Error(
+                    `the ${noun}'s new ${what} over ground changed by hand since: move it away, or remove it and draw it again`,
+                );
             return false;
         }
         if (!take(k)) return false;
@@ -361,7 +363,9 @@ export function streamBodies(ground, s, roadAt = () => null) {
         const i = k % n,
             j = (k / n) | 0;
         if (i === 0 || j === 0 || i === n - 1 || j === ground.ny - 1)
-            throw new Error(`the ${noun}'s water reaches the area's edge: keep it dry there, or ${s.shape ? 'move it in' : 'end it sooner'}`);
+            throw new Error(
+                `the ${noun}'s water reaches the area's edge: keep it dry there, or ${s.shape ? 'move it in' : 'end it sooner'}`,
+            );
         for (const m of [k - 1, k + 1, k - n, k + n]) {
             if (!(ground.heights[m] < level)) continue;
             if (keys.has(m)) {
@@ -453,7 +457,11 @@ export function validStream(c, samples) {
     } catch {
         return false;
     }
-    if (c.shape !== undefined ? !validShape(c) : !(c.width >= STREAM_WIDTH_MIN && c.width <= STREAM_WIDTH_MAX && c.depth >= STREAM_DEPTH_MIN && c.depth <= STREAM_DEPTH_MAX))
+    if (
+        c.shape !== undefined
+            ? !validShape(c)
+            : !(c.width >= STREAM_WIDTH_MIN && c.width <= STREAM_WIDTH_MAX && c.depth >= STREAM_DEPTH_MIN && c.depth <= STREAM_DEPTH_MAX)
+    )
         return false;
     if (c.level !== undefined && !finite(c.level)) return false;
     if (!Array.isArray(c.water) || !c.water.every(Number.isInteger)) return false;

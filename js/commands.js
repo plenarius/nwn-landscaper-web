@@ -25,7 +25,6 @@ import {
     paintRoad,
     liftRoad,
     paintKeys,
-    curvePath,
     pathReach,
     releaseCurves,
     brushCover,
@@ -491,9 +490,26 @@ const HANDLERS = {
                 if (old && (old.shape ?? null) !== (cmd.shape ?? null)) throw new Error(`no ${curveNoun(cmd)} ${cmd.id}`);
                 curve =
                     cmd.shape === 'lake'
-                        ? { id, featureKind: 'stream', shape: 'lake', anchors, depth: cmd.depth, bank: cmd.bank, profile: cmd.profile ?? 'bell' }
+                        ? {
+                              id,
+                              featureKind: 'stream',
+                              shape: 'lake',
+                              anchors,
+                              depth: cmd.depth,
+                              bank: cmd.bank,
+                              profile: cmd.profile ?? 'bell',
+                          }
                         : cmd.shape === 'coast'
-                          ? { id, featureKind: 'stream', shape: 'coast', anchors, width: cmd.width, depth: cmd.depth, bank: cmd.bank, sea: cmd.sea }
+                          ? {
+                                id,
+                                featureKind: 'stream',
+                                shape: 'coast',
+                                anchors,
+                                width: cmd.width,
+                                depth: cmd.depth,
+                                bank: cmd.bank,
+                                sea: cmd.sea,
+                            }
                           : { id, featureKind: 'stream', anchors, width: cmd.width, depth: cmd.depth };
                 if (cmd.shape === 'lake' && curve.profile === 'capped') curve.cap = cmd.cap;
                 if (cmd.level != null) curve.level = Math.fround(cmd.level);
@@ -898,7 +914,9 @@ function checkCurvePaint(area, cmd, noun) {
         throw new Error('the area has no room for another texture (255 at most)');
     // (a lake has no width: its soft edge is as a 20 m stream's at most)
     if (cmd.fade !== undefined && !(cmd.fade >= 0 && cmd.fade <= fadeMax(noun === 'lake' ? LAKE_FADE_WIDTH : cmd.width)))
-        throw new Error(noun === 'lake' ? `a lake's soft edge is 0 to ${fadeMax(LAKE_FADE_WIDTH)} m` : `a soft edge is 0 to half the ${noun}'s width`);
+        throw new Error(
+            noun === 'lake' ? `a lake's soft edge is 0 to ${fadeMax(LAKE_FADE_WIDTH)} m` : `a soft edge is 0 to half the ${noun}'s width`,
+        );
 }
 
 /** Refuses body `k` of the area's water when a stream's. */
