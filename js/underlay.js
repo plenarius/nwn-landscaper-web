@@ -11,7 +11,7 @@ import { CAVE_ROCK, VOID_BELOW } from './area.js';
 import { ask } from './ask.js';
 import { $, say } from './dom.js';
 import { edit, editLive } from './edits.js';
-import { MAIN, PICTURES_MAX, newPictureId } from './pictures.js';
+import { MAIN, PICTURES_MAX, newPictureId, prunable } from './pictures.js';
 import { itemShown, itemFree } from './layers.js';
 
 /** What app.js gives this file (initUnderlay): `area()`, `readOnly()`, `view` and `saveSoon()`. */
@@ -270,9 +270,11 @@ export function toggleUnderlay() {
     ctx.saveSoon();
 }
 
-/** The engine's pictures of the area that no picture of it names (taken away, or undone): removed before another is added, so
- *  an undo can bring a picture back until then. */
+/** The engine's pictures of the area nothing in it can bring back (pictures.js prunable), removed before another is added. Not
+ *  in a live session: another editor's picture may be on the engine before its edit reaches this one, and their undo may need
+ *  theirs; there the files stay until the area is replaced or deleted, and the engine clears old unnamed ones when full. */
 async function prune(a, keep) {
+    if (ctx.live?.()) return;
     let pictures = [];
     try {
         const res = await api(`/api/underlay?name=${encodeURIComponent(a.name)}&list=1`);
@@ -282,8 +284,13 @@ async function prune(a, keep) {
         // (an engine from before several pictures: nothing to prune)
         return;
     }
-    const named = new Set([...a.underlays.map(u => u.id), keep]);
-    for (const id of pictures) if (!named.has(id)) await api(pictureUrl(a.name, id), { method: 'DELETE' });
+    for (const id of prunable(a, pictures)) if (id !== keep) await api(pictureUrl(a.name, id), { method: 'DELETE' });
+}
+
+/** Clears the engine's pictures of the open area that nothing can bring back (prune), before a layer file's are sent. */
+export async function prunePictures() {
+    const a = ctx?.area();
+    if (a && !ctx.readOnly()) await prune(a, null);
 }
 
 /** Keeps `file` as a picture of the area: the chosen one's bytes, or (`add`) a new one's. Sent to the engine, then shown (where

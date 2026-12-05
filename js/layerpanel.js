@@ -20,6 +20,7 @@ import {
     newLayerId,
     nextLayerName,
     planLayerImport,
+    pictureValue,
     readLayerFile,
 } from './layers.js';
 import { newPictureId, PICTURES_MAX } from './pictures.js';
@@ -215,6 +216,8 @@ export async function importLayer(file) {
         if (!go) return;
     }
     // (the pictures' bytes go to the engine first: the edit only places them)
+    // (files left from removed pictures would count toward the engine's 16)
+    if (plan.pictures.length) await ctx.prunePictures?.();
     const pictures = [];
     for (const p of plan.pictures) {
         const id = newPictureId();
@@ -230,13 +233,7 @@ export async function importLayer(file) {
             plan.refused.push(`a picture: ${await failure(res)}`);
             continue;
         }
-        const { mime: _m, data: _d, ...value } = p;
-        pictures.push({
-            id,
-            value: Object.fromEntries(
-                Object.entries(value).filter(([k]) => ['x', 'y', 'w', 'h', 'angle', 'opacity', 'shown', 'name'].includes(k)),
-            ),
-        });
+        pictures.push({ id, value: pictureValue(p) });
     }
     const out = run({
         type: 'layerImport',
@@ -247,7 +244,11 @@ export async function importLayer(file) {
         curves: plan.curves.map(({ type: _t, ...c }) => c),
         pictures,
     });
-    if (!out) return;
+    if (!out) {
+        // (the edit was refused: the bytes sent for it go too, or they would count toward the area's pictures)
+        for (const p of pictures) await api(`/api/underlay?name=${encodeURIComponent(a.name)}&picture=${p.id}`, { method: 'DELETE' });
+        return;
+    }
     const kept = out.imported?.length ?? 0;
     say(
         `Imported ${v.layer.name}: ${kept} item${kept === 1 ? '' : 's'}.${plan.refused.length ? ` Left out: ${plan.refused.join(' ')}` : ''}`,

@@ -399,7 +399,8 @@ function trimPalette(area, pal) {
 /** The layer items held by a layer of `area` (or one `back` puts back) other than the one of id `id`. */
 function heldElsewhere(area, back, id) {
     const out = new Set();
-    for (const l of [...(area.layers ?? []), ...back.map(x => x[1])]) if (l.id !== id && Array.isArray(l.items)) for (const m of l.items) out.add(m);
+    for (const l of [...(area.layers ?? []), ...back.map(x => x[1])])
+        if (l.id !== id && Array.isArray(l.items)) for (const m of l.items) out.add(m);
     return out;
 }
 

@@ -71,6 +71,7 @@ import {
     hideUnderlay,
     refreshPictures,
     pictureBytes,
+    prunePictures,
 } from './underlay.js';
 import { initLayers, refreshLayers } from './layerpanel.js';
 import { initPlace, selectObject, removeObject, changeSelected, transformer, showPlaceables, models, footing } from './place.js';
@@ -681,7 +682,7 @@ initScatter({ ...editor, busy: currentStroke });
 initAmbienceTool({ ...editor, models: () => models, library, saveSoon: () => saveSoon(), say });
 
 initSky({ ...editor, saveSoon });
-initUnderlay({ ...editor, saveSoon });
+initUnderlay({ ...editor, saveSoon, live: () => !!share?.has(area) });
 initLayers({
     area: () => area,
     readOnly: locked,
@@ -689,6 +690,7 @@ initLayers({
     openCurve: openCurveId,
     hasTexture: id => library.byId.has(id) || !!area?.palette.includes(id),
     pictureBytes,
+    prunePictures,
     madeBy: 'NWN Landscaper',
 });
 initMenus();

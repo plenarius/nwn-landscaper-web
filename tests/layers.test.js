@@ -349,3 +349,29 @@ test("at the most pictures or layers, a live undo gives way to someone else's ne
     assert.equal(b.layers.length, L.LAYERS_MAX);
     assert.ok(b.layers.some(l => l.id === 'new'));
 });
+
+test("a removed picture's file is pruned only once nothing can bring it back", () => {
+    const a = Area.create('prune', 2, 'flat', 0);
+    applyCommand(a, { type: 'picture', action: 'put', id: 'main', value: { x: 1, y: 1, w: 1, h: 1 } });
+    applyCommand(a, { type: 'picture', action: 'put', id: 'p1', value: { x: 1, y: 1, w: 1, h: 1 } });
+    applyCommand(a, { type: 'picture', action: 'remove', id: 'p1' });
+    // (an upload whose edit hasn't arrived, `p9`, has no record: here, alone, it is pruned; live, nothing is)
+    assert.deepEqual(P.prunable(a, ['main', 'p1', 'p9']), ['p9'], 'Ctrl+Z can still bring p1 back');
+    applyCommand(a, { type: 'undo' });
+    assert.deepEqual(P.prunable(a, ['main', 'p1']), []);
+    applyCommand(a, { type: 'redo' });
+    assert.deepEqual(P.prunable(a, ['main', 'p1']), [], 'nor while Ctrl+Z can');
+    a.undoStack = [];
+    a.redoStack = [];
+    a.undoBase = null;
+    assert.deepEqual(P.prunable(a, ['main', 'p1']), ['p1']);
+});
+
+test("a layer file's picture is checked whole before any bytes are sent", () => {
+    const ok = { format: 'ls-layer', version: 1, layer: { name: 'A' }, curves: [] };
+    const pic = { data: 'AAAA', x: 1, y: 1, w: 2, h: 2, angle: 0 };
+    L.readLayerFile(JSON.stringify({ ...ok, pictures: [{ ...pic, opacity: 0.5, name: 'map.png', shown: false }] }));
+    for (const bad of [{ opacity: null }, { name: 5 }, { shown: 'yes' }])
+        assert.throws(() => L.readLayerFile(JSON.stringify({ ...ok, pictures: [{ ...pic, ...bad }] })), /picture/, JSON.stringify(bad));
+    assert.deepEqual(L.pictureValue({ ...pic, mime: 'image/png', id: 'x', order: 3 }), { x: 1, y: 1, w: 2, h: 2, angle: 0 });
+});

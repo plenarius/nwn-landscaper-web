@@ -15,6 +15,8 @@
 // session someone else's may find the area changed, and then does what still can be done, the same in every editor. Every
 // command ends with tidy(), which reads the layers as a save is and drops items no longer in the area.
 
+import { checkPictureCommand } from './pictures.js';
+
 /** The most layers an area keeps. */
 export const LAYERS_MAX = 64;
 /** The longest layer name. */
@@ -299,13 +301,23 @@ export function readLayerFile(text) {
     if (!Array.isArray(v.pictures) || v.pictures.length > LAYER_PICTURES_MAX)
         throw new Error(`A layer file holds at most ${LAYER_PICTURES_MAX} pictures.`);
     for (const c of v.curves) if (!c || typeof c !== 'object' || Array.isArray(c)) throw new Error("A curve in the layer file isn't one.");
-    for (const p of v.pictures)
+    for (const p of v.pictures) {
         if (!p || typeof p !== 'object' || typeof p.data !== 'string' || !pictureFits(p))
             throw new Error("A picture in the layer file isn't one.");
+        // (checked as the import's edit will check it, before any bytes are sent: a refused edit would leave them on the engine)
+        try {
+            checkPictureCommand({ action: 'put', id: 'p', value: pictureValue(p) });
+        } catch (e) {
+            throw new Error(`A picture in the layer file isn't one: ${e.message}.`);
+        }
+    }
     return v;
 }
 
 const finite = (...v) => v.every(Number.isFinite);
+/** What of a layer file's picture `p` its place is: the fields a `picture` command takes, those it has. */
+export const pictureValue = p => Object.fromEntries(PICTURE_FIELDS.filter(k => k in p).map(k => [k, p[k]]));
+const PICTURE_FIELDS = ['x', 'y', 'w', 'h', 'angle', 'opacity', 'shown', 'name'];
 /** Whether picture record `p` has a place: its middle, a size over 0 and a turn. */
 export const pictureFits = p => finite(p.x, p.y, p.w, p.h) && p.w > 0 && p.h > 0 && (p.angle === undefined || Number.isFinite(p.angle));
 

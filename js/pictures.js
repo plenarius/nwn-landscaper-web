@@ -124,3 +124,12 @@ export function newPictureId() {
     globalThis.crypto.getRandomValues(bytes);
     return `p${[...bytes].map(b => b.toString(16).padStart(2, '0')).join('')}`;
 }
+
+/** Of the engine's picture files `files` (ids), those nothing in `area` can bring back: no picture of it names them, nor any
+ *  step its undo or redo holds. Only those may be deleted: a removed picture's file stays while Ctrl+Z can restore it. */
+export function prunable(area, files) {
+    const named = new Set((area.underlays ?? []).map(u => u.id));
+    const steps = [...(area.undoStack ?? []), ...(area.redoStack ?? []), area.undoBase];
+    for (const s of steps) for (const u of Array.isArray(s?.meta?.underlays) ? s.meta.underlays : []) named.add(u?.id);
+    return files.filter(id => !named.has(id));
+}
