@@ -62,9 +62,18 @@ let source = null;
 /** The curve being drawn or reshaped: `{ area, id (null: a new one), anchors, own (a saved road's or stream's texture or mix,
  *  null for a stream with none), chosen (the anchor Backspace takes out; null: the last) }`, or null. */
 let draft = null;
-/** What Draw draws: 'road', 'stream', 'lake', 'coast', 'cliff' or 'forest-edge' (a curve's featureKind, or a stream's shape). */
+/** What Draw draws: 'road', 'stream', 'lake', 'coast', 'cliff', 'forest-edge' or 'waterfall' (a curve's featureKind, or a stream's
+ *  shape). */
 let kind = 'road';
-const NOUNS = { road: 'road', stream: 'stream', lake: 'lake', coast: 'coast', cliff: 'cliff', 'forest-edge': 'forest edge' };
+const NOUNS = {
+    road: 'road',
+    stream: 'stream',
+    lake: 'lake',
+    coast: 'coast',
+    cliff: 'cliff',
+    'forest-edge': 'forest edge',
+    waterfall: 'waterfall',
+};
 const noun = () => NOUNS[kind];
 /** Whether the kind being drawn has a side and may close round an outline. */
 const sided = () => kind === 'cliff' || kind === 'forest-edge';
@@ -248,7 +257,7 @@ function onTop(a, c, path) {
 /** The outline of the ground the draft covers along `path`, for the view: a road's or stream's two edges; a cliff's or a forest's
  *  strip on its side (the line itself one edge of it); none round a closed outline. */
 function edgesOf(path, ring, anchors) {
-    if (kind === 'lake') return [];
+    if (kind === 'lake' || kind === 'waterfall') return [];
     if (kind === 'coast') {
         // (the line is its shore; its sea's far edge on the sea's side)
         const [left, right] = roadEdges(path, 2 * width());
@@ -353,6 +362,7 @@ function showButtons() {
         coast: 'Cut the coast',
         cliff: 'Raise the cliff',
         'forest-edge': 'Plant the trees',
+        waterfall: 'Pour the waterfall',
     }[kind].concat(' (Enter)');
     $('drawCancel').disabled = !draft;
     $('drawDelete').hidden = draft?.id == null;
@@ -864,7 +874,10 @@ function applyStream() {
     const cmd = {
         type: 'curve',
         featureKind: 'stream',
-        anchors: sent(draft.anchors),
+        // (a dry stream holds no water: its sections' levels are left out)
+        anchors: wet
+            ? sent(draft.anchors)
+            : sent(draft.anchors).map(p => (p.section?.level == null ? p : { ...p, section: dropLevel(p.section) })),
         ...(kind === 'stream' ? { width: roadWidth(), depth: depth() } : shapeFields()),
         ...(wet && { level }),
         ...(src && (src.mix ? { mix: src.mix } : { texture: src.texture })),
@@ -920,6 +933,7 @@ function remove() {
             road: `Road ${id} removed: the ground under it is back, but where it was painted over. Ctrl+Z takes it back.`,
             cliff: `Cliff ${id} removed: the ground under it is back, but where you changed it since. Ctrl+Z takes it back.`,
             'forest-edge': `Forest edge ${id} removed with its trees, but those you moved or changed: they stay. Ctrl+Z takes it back.`,
+            waterfall: `Waterfall ${id} removed. Ctrl+Z takes it back.`,
         }[what],
     );
 }

@@ -13,6 +13,7 @@ const { Area } = await import('../js/area.js');
 const { applyCommand } = await import('../js/commands.js');
 const { lakeDepthAt, coastDepthAt, shapeSection, shapeBed } = await import('../js/lakes.js');
 const { validCurves } = await import('../js/roads.js');
+const { fallColumns, MIN_DROP } = await import('../js/falls.js');
 
 const S = 0.625;
 const nearly = (actual, expected, eps = 1e-6) => assert.ok(Math.abs(actual - expected) <= eps, `${actual} != ${expected}`);
@@ -600,4 +601,30 @@ test("a coast's waterline runs smoothly, not along the samples' stairs: in the a
         past = wobble(n - 46, n - 10, n + 96);
     assert.ok(inArea < 0.12, `in the area its line wobbles ${inArea.toFixed(2)} m row to row`);
     assert.ok(past < 0.12, `past the edge its line wobbles ${past.toFixed(2)} m row to row`);
+});
+
+test('a lake brimming at a cliff top falls into the pool below it; a coast at the edge makes no falls, in the area or past it', () => {
+    // (a plateau at 8 m west of x = 20, a cliff, then ground at 1 m with a pool at 0.8 under it, as tests/falls.test.js has)
+    const a = Area.create('lk', 4, 'flat', 5);
+    a.created = 'test';
+    for (let j = 0; j < a.ny; j++)
+        for (let i = 0; i < a.nx; i++) {
+            const x = i * S,
+                y = j * S;
+            a.heights[j * a.nx + i] = x < 20 ? 8 : x < 20.5 ? 4.5 : y >= 12 && y <= 28 && x >= 21.25 && x <= 30 ? 0.3 : 1;
+        }
+    a.water = [{ i: Math.round(25 / S), j: Math.round(20 / S), level: 0.8, id: 1 }];
+    a.floodWater();
+    applyCommand(a, lake({ anchors: square(10, 20, 6), level: 7.97 }));
+    const cols = fallColumns(a);
+    assert.ok(cols.length >= 5, `${cols.length} columns`);
+    for (const c of cols) {
+        assert.deepEqual(c.dir, [1, 0]);
+        assert.ok(c.wet && Math.abs(c.foot[2] - 0.8) < 1e-3, 'into the pool below');
+        assert.ok(c.points[0][2] - c.foot[2] >= MIN_DROP);
+    }
+    const sea = ground();
+    applyCommand(sea, eastSea({ level: 4.5 }));
+    assert.ok(sea.water.length > 0);
+    assert.equal(fallColumns(sea).length, 0);
 });

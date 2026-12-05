@@ -1138,6 +1138,7 @@ export function curvesOnto(area, nx, ny, off) {
             }
             out.bed.sort((p, q) => p[0] - q[0]);
         }
+        if (c.lip) out.lip = c.lip.map(([x, y]) => [x + metres, y + metres]);
         // (a forest edge's trees move with the objects they are)
         if (c.trees) out.trees = c.trees.map(([id, x, y, ...rest]) => [id, x + metres, y + metres, ...rest]);
         for (const [L, B] of [

@@ -6,5 +6,6 @@
   a stream's rules: the ground only goes down, nothing spills, roads lie over them, hand changes stay yours, one undo
   step, in a live session too. A lake's water stays off the area's edge; a coast's sea runs on past it into the scenery
   band, its bed following the profile and its water too, so no wall shows at the edge, its shore past an end opening
-  out to open sea. Click one to change or delete it.
+  out to open sea. Their waterlines run smoothly between the ground's samples, and a lake brimming at a cliff top falls
+  into the water below. Click one to change or delete it.
   The AI tools have `draw_lake` and `draw_coast`. From ajh-finux's fork.
