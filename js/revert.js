@@ -20,7 +20,7 @@ export const CARRY_MAX = (2 << 20) - 256;
 /** The band's heights are saved to 1/CM metres. */
 const CM = 100;
 /** The lists of records with ids: one is put back field by field. */
-const RECORDS = ['objects', 'things', 'entrances', 'water', 'groups'];
+const RECORDS = ['objects', 'things', 'entrances', 'water', 'groups', 'layers', 'underlays'];
 
 /** `v` as JSON with every object's keys sorted, so the same data reads the same whatever order its keys were written in. */
 export function canonical(v) {
