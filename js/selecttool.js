@@ -6,8 +6,8 @@
 // move, turn or delete them together, each as one edit (one undo step, sent to a live session as any edit is); or, with Lines, a
 // Draw curve or a body of water to open or delete. ajh-finux's Select tool (Finux contributors), from his fork's
 // select-objects.js, select-spines.js, selection-panel.js and select-feedback.js, on this editor's edit commands, keys and panels.
-// His saved groups are not here yet: `members` is a plain set of identities, so a group can later widen what a hit takes
-// (expand()) and give a turn its pivot (pivot()).
+// `members` is a plain set of identities; his saved groups would hook in at expand() (what a hit takes) and pivot() (what a
+// turn turns round).
 
 import { $, el, say } from './dom.js';
 import { keymap } from './keys.js';
