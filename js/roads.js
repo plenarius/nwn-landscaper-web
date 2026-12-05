@@ -21,6 +21,7 @@ import { SPACING, toBase64, fromBase64 } from './area.js';
 import { mixPlan, patchShares } from './mix.js';
 import { paintPartsOver } from './blend.js';
 import { validStream, bedPath } from './streams.js';
+import { shapeFoot } from './lakes.js';
 import { checkSections, profileOf, profileReach } from './sections.js';
 import { validCliff, paintCliff } from './cliffs.js';
 import { validForest } from './forests.js';
@@ -848,7 +849,7 @@ export function paintRoad(area, curve, { take = () => true, takeBand = () => tru
     for (const G of grids(area, curve)) {
         const { grid, origin, keep } = G;
         if (grid !== area && !band) continue;
-        const foot = curveReach(grid, path, curve, prof, 0, origin),
+        const foot = curve.shape ? shapeFoot(grid, curve, Infinity) : curveReach(grid, path, curve, prof, 0, origin),
             idx = [],
             ok = grid === area ? take : takeBand;
         for (let n = 0; n < foot.keys.length; n++) if (keep(foot.keys[n]) && ok(foot.keys[n])) idx.push(n);

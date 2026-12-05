@@ -26,6 +26,8 @@ export const LAKE_BANK_MAX = 100;
 export const COAST_WIDTH_MIN = 1.25;
 export const COAST_WIDTH_MAX = 100;
 export const COAST_SHELF_MIN = 0.625;
+/** A lake's bed paint fades in as a stream this wide may (roads.js fadeMax): over 10 m at most. */
+export const LAKE_FADE_WIDTH = 20;
 /** The lake profiles, the default first. */
 export const LAKE_PROFILES = ['bell', 'steep', 'capped', 'bowl', 'shelf', 'flat'];
 /** The fixed profiles' depth (a fraction of `depth`) at a fraction of `bank` from the shore: [[t, f], ...]. */
