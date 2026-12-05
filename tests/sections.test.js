@@ -330,6 +330,15 @@ test("a stream's section may hold its water at its own level: a step at its poin
     assert.equal(prof.at(9.9).level, 6);
     assert.equal(prof.at(10).level, Math.fround(2.3));
     assert.equal(prof.at(19).level, Math.fround(2.3));
+    // A section below the step with only a width of its own keeps the step's level, not the stream's.
+    const wider = [
+        { x: 0, y: 0 },
+        { x: 10, y: 0, section: { level: 2.3 } },
+        { x: 20, y: 0, section: { width: 5 } },
+        { x: 30, y: 0 },
+    ];
+    checkSections(wider, 'stream');
+    assert.equal(profileOf({ width: 3, depth: 1, level: 6, anchors: wider }, anchorsAlong(wider)).at(25).level, Math.fround(2.3));
     assert.throws(
         () =>
             checkSections(

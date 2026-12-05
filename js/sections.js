@@ -85,7 +85,8 @@ export function profileOf(curve, along) {
             width: v.width ?? base.width,
             depth: v.depth ?? base.depth,
             bank: v.bank ?? base.bank,
-            level: v.level ?? base.level,
+            // (a section without its own water level keeps the one above it: a step stays a step)
+            level: v.level ?? prev.level,
         };
         const ease = v.ease ?? Math.max(2, Math.abs(next.width - prev.width));
         steps.push({

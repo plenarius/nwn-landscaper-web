@@ -11,7 +11,7 @@ import './browser.js';
 
 const { Area } = await import('../js/area.js');
 const { applyCommand } = await import('../js/commands.js');
-const { fallColumns, fallStrips, MIN_DROP, ROWS } = await import('../js/falls.js');
+const { fallColumns, fallStrips, FLOW_ACROSS, MIN_DROP, ROWS } = await import('../js/falls.js');
 
 const S = 0.625;
 /** A plateau at 8 m west of x = 20 with a pond in a notch (floor 7, a sill at x = 20), a cliff, and ground at 1 m east with a
@@ -51,14 +51,33 @@ test('a pond spilling over a cliff into a pool below falls: a column a sample al
         for (const p of c.points) assert.ok(p[2] >= a.heightAt(p[0], p[1]) - 1e-3, `in the rock at ${p}`);
     }
     // The view's sheet: each column joined to the next, a half-sample edge at each side of the fall.
-    const { pos, v } = fallStrips(cols, a.sizeY);
+    const { pos, v, uv } = fallStrips(cols, a.sizeY);
     assert.equal(pos.length, (cols.length + 1) * (ROWS - 1) * 18);
     assert.equal(v.length * 3, pos.length);
+    assert.equal(uv.length * 3, pos.length * 2);
+    // The texture as the game has it: across, metres along the lip a repeat every FLOW_ACROSS; one coordinate at each
+    // corner the sheets share; down, running on as it falls.
+    const at = new Map();
+    for (let k = 0; k < v.length; k++) {
+        const p = pos
+                .slice(k * 3, k * 3 + 3)
+                .map(c => Math.round(c * 1000))
+                .join(),
+            t = [uv[k * 2], uv[k * 2 + 1]];
+        if (at.has(p)) assert.ok(Math.hypot(at.get(p)[0] - t[0], at.get(p)[1] - t[1]) < 1e-4, `${at.get(p)} and ${t} at ${p}`);
+        else at.set(p, t);
+        // (a fall east: the lip runs north, u its y over the repeat; z in the view is sizeY - y)
+        assert.ok(Math.abs(t[0] - (a.sizeY - pos[k * 3 + 2]) / FLOW_ACROSS) < 1e-4);
+    }
+    assert.ok(uv[uv.length - 1] < uv[1] - 1, 'further down the texture at the foot');
 });
 
 test('no fall over a bank, onto water as high, or where the drop is short', () => {
-    // The pond under its sill: held back.
+    // The pond under its sill (a sample wide, 7.52 m): held back by a sill over 10 cm higher, every column alike; one lower
+    // spills.
     assert.equal(fallColumns(cliffArea(7.3)).length, 0);
+    assert.equal(fallColumns(cliffArea(7.41)).length, 0);
+    assert.ok(fallColumns(cliffArea(7.45)).length >= 15);
     // A drop of less than MIN_DROP: a step, not a fall.
     const a = cliffArea();
     a.water[1].level = 7.5 - MIN_DROP + 0.2;

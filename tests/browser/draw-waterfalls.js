@@ -61,6 +61,11 @@ try {
     assert.equal(levels.length, 2, `water at two levels: ${levels}`);
     const stepped = await falls();
     assert.ok(stepped > 0, 'the stream falls in the view');
+    // Its streaks run down, as the game's do: the texture's place moves frame to frame.
+    const scroll = () => L(() => window.landscaper.view.falls.material.map.offset.y);
+    const s0 = await scroll();
+    await ed.settle(10);
+    assert.notEqual(await scroll(), s0, 'the streaks move');
     await shot('waterfalls-2-stream');
 
     // 2. A waterfall drawn on the cliff's top with Draw > Waterfall: to the ground, with its sound.
