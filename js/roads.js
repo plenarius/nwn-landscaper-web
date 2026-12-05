@@ -963,8 +963,16 @@ export const BAND_NEAR = BAND_CM;
 function release(area, L, drop) {
     let changed = false;
     const next = area.curves.map(c => {
-        const d = without(c, L, drop);
-        if (d !== c) changed = true;
+        let d = without(c, L, drop);
+        if (d !== c) {
+            changed = true;
+            // (a coast remembers the band ground the builder changed, as its bed's flags do in the area: cut again, it leaves it)
+            if (L === LAYERS.bandHeights && c.shape === 'coast') {
+                const kept = new Set(c.bandKept);
+                for (const k of owned(c, L).keys) if (drop(k)) kept.add(k);
+                d = { ...d, bandKept: [...kept].sort((p, q) => p - q) };
+            }
+        }
         return d;
     });
     if (changed) area.curves = next;
@@ -1060,6 +1068,10 @@ export function validHeights(h, samples) {
     return h.under.length === len && h.applied.length === len;
 }
 
+/** Whether `v` is a list of distinct sample keys, ascending, each below `n`. */
+const validKeys = (v, n) =>
+    Array.isArray(v) && v.length <= n && v.every((k, i) => Number.isInteger(k) && k >= 0 && k < n && (!i || k > v[i - 1]));
+
 /** Whether `v` is the list of curves as an area file keeps them (anything else is left out when the file opens): `samples`
  *  the area's, `bandSamples` its band's. */
 export function validCurves(v, samples, bandSamples = 0) {
@@ -1068,7 +1080,8 @@ export function validCurves(v, samples, bandSamples = 0) {
         c =>
             (c?.featureKind === 'stream' &&
                 validStream(c, samples) &&
-                (c.bandHeights === undefined || (c.shape === 'coast' && validHeights(c.bandHeights, bandSamples)))) ||
+                (c.bandHeights === undefined || (c.shape === 'coast' && validHeights(c.bandHeights, bandSamples))) &&
+                (c.bandKept === undefined || (c.shape === 'coast' && validKeys(c.bandKept, bandSamples)))) ||
             (c?.featureKind === 'cliff' && validCliff(c, samples, bandSamples)) ||
             (c?.featureKind === 'forest-edge' && validForest(c)) ||
             (c?.featureKind === 'waterfall' && validWaterfall(c)) ||
@@ -1108,6 +1121,7 @@ export function curvesOnto(area, nx, ny, off) {
         };
         delete out.bandRuns;
         delete out.bandHeights;
+        delete out.bandKept;
         // (a stream's bed lies in the area, so it all lands; a coast's sea past the edge becomes bed on the larger grid)
         if (c.bed) {
             out.bed = c.bed.map(([k, ...rest]) => [onto(area.nx, off, k), ...rest]);
@@ -1117,6 +1131,11 @@ export function curvesOnto(area, nx, ny, off) {
                     const k = onto(area.band.nx, off - area.band.n, b.keys[n]);
                     if (k >= 0) out.bed.push([k, b.under[n], b.own[n]]);
                 }
+            // (and the band ground the builder changed by hand stays theirs there: its bed's flag)
+            for (const k0 of c.bandKept ?? []) {
+                const k = onto(area.band.nx, off - area.band.n, k0);
+                if (k >= 0 && area.band) out.bed.push([k, area.band.heights[k0], area.band.heights[k0], 0]);
+            }
             out.bed.sort((p, q) => p[0] - q[0]);
         }
         // (a forest edge's trees move with the objects they are)

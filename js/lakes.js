@@ -375,6 +375,21 @@ export function coastBand(area, s, depth) {
     return new Map([...out].sort((p, q) => p[0] - q[0]));
 }
 
+/** coastBand of coast `s` over `area`, its bed there from shapeBed: kept for the last few coasts and grids asked, as one edit asks
+ *  for the same one several times (stack.js, streams.js) and each walks the whole band. The Map is shared: don't change it. */
+const bands = new Map();
+export function coastBandOf(area, s) {
+    if (!area.band || s.shape !== 'coast') return new Map();
+    const key = JSON.stringify([area.nx, area.ny, area.band.nx, area.band.n, s.anchors, s.width, s.bank, s.depth, s.sea]);
+    let out = bands.get(key);
+    if (!out) {
+        out = coastBand(area, s, shapeBed(area, s, Infinity).depth);
+        if (bands.size >= 4) bands.delete(bands.keys().next().value);
+        bands.set(key, out);
+    }
+    return out;
+}
+
 /** Lake or coast `s`'s paint over `grid`: its bed's samples, as roads.js curveReach gives a road's, `{ keys, d, r }`, `r - d`
  *  each one's distance in from the bed's edge (a lake's shore; a coast's shore or its far edge), for its soft edge. */
 export function shapeFoot(grid, s, most) {

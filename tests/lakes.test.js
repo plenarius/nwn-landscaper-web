@@ -483,3 +483,48 @@ test('a coast on a canvas made from its area keeps its sea past the edge as its 
     assert.ok(c.bed.length > a.curves[0].bed.length);
     assert.ok(validCurves([c], a.band.nx * a.band.ny));
 });
+
+test("a coast's sea past the edge is held to its own pieces: band ground lowered later in front of the land takes none of it", () => {
+    const a = ground();
+    applyCommand(a, eastSea({ level: 4.5 }));
+    // A ditch dug by hand in the band, from the sea north along the edge in front of the land.
+    for (let y = 0; y >= -30; y -= S)
+        for (const x of [40.625, 41.25]) a.band.heights[bk(a, x, y)] = Math.min(a.band.heights[bk(a, x, y)], 3);
+    a.floodWater();
+    assert.equal(a.band.waterLevel[bk(a, 50, 20)], 4.5, 'the sea past the edge');
+    assert.ok(Number.isNaN(a.band.waterLevel[bk(a, 41.25, -20)]), 'none in the ditch');
+});
+
+test('band ground the builder changed by hand stays theirs when the coast is changed, saved and opened again', () => {
+    const a = ground();
+    applyCommand(a, eastSea());
+    const k = bk(a, 46.25, 20),
+        cut = a.band.heights[k];
+    applyCommand(a, { type: 'stroke', tool: 'raise', radius: 1.5, strength: 1, points: [{ x: 46.25, y: 20, dt: 0.5 }] });
+    const raised = a.band.heights[k];
+    assert.ok(raised > cut + 0.1, `raised by hand: ${cut} to ${raised}`);
+    applyCommand(a, { ...eastSea({ depth: 4 }), id: a.curves[0].id });
+    assert.equal(a.band.heights[k], raised, 'changing the coast leaves it');
+    assert.ok(a.band.heights[bk(a, 60, 20)] < cut, 'and cuts the rest deeper');
+    const b = Area.fromJSON(JSON.parse(json(a)));
+    assert.deepEqual(b.curves[0].bandKept, a.curves[0].bandKept);
+    assert.ok(b.curves[0].bandKept.includes(k));
+});
+
+test("on a canvas, which has no band, a coast's water may not reach the edge", () => {
+    const a = ground();
+    a.band = null;
+    assert.throws(() => applyCommand(a, eastSea({ level: 4.5 })), /reaches the area's edge/);
+});
+
+test("a coast's sea past the edge floods the same when the area is opened again, its band saved to the centimetre", () => {
+    const a = ground();
+    applyCommand(a, eastSea({ level: 4.5 }));
+    const b = Area.fromJSON(JSON.parse(json(a)));
+    b.floodWater();
+    const wet = x =>
+        [...x.band.surfaceLevel].map((v, k) => (Number.isNaN(v) || x.band.inArea(k % x.band.nx, Math.floor(k / x.band.nx), x) ? 0 : 1));
+    const [was, now] = [wet(a), wet(b)];
+    assert.ok(was.some(Boolean), 'some sea past the edge');
+    assert.equal(now.filter((v, k) => v !== was[k]).length, 0);
+});

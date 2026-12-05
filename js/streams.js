@@ -25,7 +25,7 @@
 import { MAX_RISE, SPACING, TILE } from './area.js';
 import { checkAnchors, curvePath, pathLength, validRuns, roadLevelAt, curveProfile, curveName, curveNoun } from './roads.js';
 import { checkSections, profileReach, widest, gentlest } from './sections.js';
-import { checkShape, validShape, shapeReach, shapeBed, shapePath, coastBand } from './lakes.js';
+import { checkShape, validShape, shapeReach, shapeBed, shapePath, coastBandOf } from './lakes.js';
 
 /** How far a step's lip stands over the higher water, so it holds that water (m). */
 const SILL = 0.02;
@@ -37,6 +37,8 @@ export const STREAM_DEPTH_MAX = 10;
 /** The most samples one stream cuts, and bodies of water it makes. */
 export const STREAM_SAMPLES_MAX = 12000;
 export const STREAM_BODIES_MAX = 128;
+/** The most bodies of water a coast's sea past the area's edge makes (one each band tile it reaches, at most). */
+const SEA_BODIES_MAX = 1024;
 /** Samples a side of the rectangle a stream's body of water is held to: a tile's. (A function: area.js imports this file.) */
 const patch = () => Math.round(TILE / SPACING);
 /** The most a stream with water cuts below the ground, past its depth (m). */
@@ -210,7 +212,7 @@ function bedOf(ground, s) {
         const b = shapeBed(ground, s, STREAM_SAMPLES_MAX);
         return {
             depth: b.depth,
-            band: () => coastBand(ground, s, b.depth),
+            band: () => coastBandOf(ground, s),
             slope: BANK_SLOPE,
             past: extra => new Map([...b.past(extra)].map(([k, e]) => [k, { e, bank: BANK_SLOPE }])),
         };
@@ -335,8 +337,9 @@ export function cutStream(
     if (shaped.band && ground.band)
         for (const [k, want] of shaped.band()) {
             if (!takeBand(k)) continue;
+            // (to the centimetre, as a save keeps the band: opened again, the same ground and the same sea over it)
             const under = ground.band.heights[k],
-                owned = Math.fround(Math.min(under, (wet ? level : under) - want));
+                owned = Math.fround(Math.round(Math.min(under, (wet ? level : under) - want) * 100) / 100);
             if (!(owned < under)) continue;
             out.keys.push(k);
             out.under.push(under);
@@ -379,8 +382,9 @@ export function streamBodies(ground, s, roadAt = () => null) {
         level = s.level,
         keys = new Set(s.bed.map(e => e[0])),
         below = new Set([...keys].filter(k => ground.heights[k] < level));
-    // (a coast's sea may reach the edge: it runs on into the band round the area, checked below; other water may not)
-    const sea = s.shape === 'coast';
+    // (a coast's sea may reach the edge: it runs on into the band round the area, checked below; other water may not, nor a
+    // coast's on a canvas, which has no band to run on into)
+    const sea = s.shape === 'coast' && !!ground.band;
     for (const k of below) {
         const level = levelAt(k);
         const i = k % n,
@@ -405,59 +409,51 @@ export function streamBodies(ground, s, roadAt = () => null) {
     }
     const bodies = patches(ground, below, level);
     if (bodies.length > STREAM_BODIES_MAX) throw new Error(`the ${noun} needs too many pieces of water: draw it in smaller pieces`);
-    if (sea && ground.band) seaPastEdge(ground, s, bodies);
+    if (sea) seaPastEdge(ground, s, below, bodies);
     return bodies;
 }
 
 /**
- * Coast `s`'s bodies that reach the area's edge (`bodies`, patches', changed in place) held to their rectangle carried on out
- * across the band (band.js floodWater floods them there, as the engine floods its halo), so its sea runs on past the edge over
- * its own sea bed there. Throws when that water would run onto band ground the coast didn't cut: past its shore.
+ * Coast `s`'s sea past the area's edge: the band ground its water runs on over, from the bed samples under it on the edge
+ * (`below`), as bodies of one band tile's piece each (seeded past the edge: band.js floodWater floods them there, as the engine
+ * floods its halo), added to `bodies`. Held to its pieces as a stream's are to its own, ground changed later beyond them takes
+ * none of its water. Throws when that water would run onto band ground the coast didn't cut: past its shore.
  */
-function seaPastEdge(ground, s, bodies) {
+function seaPastEdge(ground, s, below, bodies) {
     const band = ground.band,
         n = band.n,
         bx = band.nx,
-        mine = new Set(coastBand(ground, s, shapeBed(ground, s, Infinity).depth).keys()),
-        bed = new Set(s.bed.map(e => e[0])),
-        at = (i, j) => (band.inArea(i, j, ground) ? ground.heights[(j - n) * ground.nx + i - n] : band.heights[j * bx + i]);
-    for (const b of bodies) {
-        const [i0, j0, i1, j1] = b.bounds;
-        if (i0 > 0 && j0 > 0 && i1 < ground.nx - 1 && j1 < ground.ny - 1) continue;
-        // (out across the edge it touches, and along the band beside it, where the shore past an end opens out; inside the area
-        // that reaches only its own bed, else it spills, below)
-        const x = i0 === 0 || i1 === ground.nx - 1,
-            y = j0 === 0 || j1 === ground.ny - 1;
-        b.bounds = [
-            i0 === 0 || y ? -n : i0,
-            j0 === 0 || x ? -n : j0,
-            i1 === ground.nx - 1 || y ? ground.nx - 1 + n : i1,
-            j1 === ground.ny - 1 || x ? ground.ny - 1 + n : j1,
-        ];
-        const [x0, y0, x1, y1] = b.bounds.map(v => v + n),
-            seen = new Set(),
-            stack = [(b.j + n) * bx + b.i + n];
-        while (stack.length) {
-            const k = stack.pop(),
-                i = k % bx,
-                j = (k - i) / bx;
-            if (seen.has(k) || i < x0 || i > x1 || j < y0 || j > y1 || !(at(i, j) < b.level)) continue;
-            const inside = band.inArea(i, j, ground);
-            if (inside && ground.chasm?.[(j - n) * ground.nx + i - n]) continue;
-            seen.add(k);
-            if (inside ? !bed.has((j - n) * ground.nx + i - n) : !mine.has(k))
+        mine = new Set([...coastBandOf(ground, s).keys(), ...(s.bandKept ?? [])]),
+        seen = new Set(),
+        stack = [];
+    for (const k of below) {
+        const i = k % ground.nx,
+            j = (k - i) / ground.nx;
+        if (i === 0 || j === 0 || i === ground.nx - 1 || j === ground.ny - 1) stack.push((j + n) * bx + i + n);
+    }
+    while (stack.length) {
+        const k = stack.pop(),
+            i = k % bx,
+            j = (k - i) / bx;
+        for (const m of [i > 0 ? k - 1 : -1, i < bx - 1 ? k + 1 : -1, j > 0 ? k - bx : -1, j < band.ny - 1 ? k + bx : -1]) {
+            if (m < 0 || seen.has(m) || band.inArea(m % bx, Math.floor(m / bx), ground) || !(band.heights[m] < s.level)) continue;
+            if (!mine.has(m))
                 throw new Error("the coast's water would run out past its shore beyond the area's edge: lower its level, or keep it dry");
-            if (i > 0) stack.push(k - 1);
-            if (i < bx - 1) stack.push(k + 1);
-            if (j > 0) stack.push(k - bx);
-            if (j < band.ny - 1) stack.push(k + bx);
+            seen.add(m);
+            stack.push(m);
         }
     }
+    const pieces = patches({ nx: bx, ny: band.ny }, seen, s.level, band.heights);
+    if (pieces.length > SEA_BODIES_MAX)
+        throw new Error("the coast's sea past the area's edge needs too many pieces of water: draw it shorter");
+    for (const b of pieces) bodies.push({ ...b, i: b.i - n, j: b.j - n, bounds: b.bounds.map(v => v - n) });
 }
 
 /** The bodies holding water `level` over samples `below` (each under it): one for each 4-connected piece within a tile, held
- *  to the piece's rectangle, so it floods that piece and no more. In sample order, so the same stream makes the same bodies. */
-function patches(area, below, level) {
+ *  to the piece's rectangle, so it floods that piece and no more. In sample order, so the same stream makes the same bodies.
+ *  With `heights`, each is seeded at its piece's lowest sample (the band's, saved to the centimetre, may round one up to the
+ *  level), else its first. */
+function patches(area, below, level, heights = null) {
     const n = area.nx,
         seen = new Set(),
         out = [];
@@ -470,12 +466,14 @@ function patches(area, below, level) {
         let i0 = Infinity,
             j0 = Infinity,
             i1 = -1,
-            j1 = -1;
+            j1 = -1,
+            seed = k;
         seen.add(k);
         while (stack.length) {
             const m = stack.pop(),
                 i = m % n,
                 j = (m / n) | 0;
+            if (heights && (heights[m] < heights[seed] || (heights[m] === heights[seed] && m < seed))) seed = m;
             i0 = Math.min(i0, i);
             i1 = Math.max(i1, i);
             j0 = Math.min(j0, j);
@@ -487,7 +485,7 @@ function patches(area, below, level) {
                     stack.push(q);
                 }
         }
-        out.push({ i: k % n, j: (k / n) | 0, level, bounds: [i0, j0, i1, j1] });
+        out.push({ i: seed % n, j: (seed / n) | 0, level, bounds: [i0, j0, i1, j1] });
     }
     return out;
 }

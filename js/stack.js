@@ -35,7 +35,7 @@ import { SPACING } from './area.js';
 import { cutStream, streamBodies, streamReach, bedPath, FLOOD_WORK_MAX } from './streams.js';
 import { widest } from './sections.js';
 import { cliffPlan } from './cliffs.js';
-import { coastBand, shapeBed } from './lakes.js';
+import { coastBandOf } from './lakes.js';
 
 /** The heights curve `c` owns as Maps, sample to [beneath, its own]: `{ area, band }` (a stream's: its bed, but what the builder
  *  changed by hand). */
@@ -134,8 +134,7 @@ export function planStack(area, before, after, id) {
         ).keys)
             reached.area.add(k);
     // (a coast changed in its place cuts under the curves over it past the area's edge too)
-    if (inPlace && N.shape === 'coast' && area.band)
-        for (const k of coastBand(area, N, shapeBed(area, N, Infinity).depth).keys()) reached.band.add(k);
+    if (inPlace && N.shape === 'coast' && area.band) for (const k of coastBandOf(area, N).keys()) reached.band.add(k);
     const nx = area.nx,
         bx = area.band?.nx ?? 0;
     const touches = c => {
@@ -199,10 +198,13 @@ export function planStack(area, before, after, id) {
         if (c.featureKind === 'stream') {
             const others = new Map();
             for (const s of streams) if (s.id !== c.id) for (const [k] of s.bed) others.set(k, curveName(s));
-            const old = (c === N ? O : c)?.bed ?? [];
+            const old = (c === N ? O : c)?.bed ?? [],
+                // (the band ground the builder changed by hand stays theirs, as the released bed samples do)
+                kept = (c === N ? O : c)?.shape === 'coast' && c.shape === 'coast' ? ((c === N ? O : c).bandKept ?? []) : [],
+                keep = new Set(kept);
             const bed = cutStream(ground, c, {
                 take: take('area'),
-                takeBand: take('band'),
+                takeBand: k => !keep.has(k) && take('band')(k),
                 released: new Set(old.filter(e => e[3] === 0).map(e => e[0])),
                 others,
                 old: new Set(old.map(e => e[0])),
@@ -213,6 +215,7 @@ export function planStack(area, before, after, id) {
             const band = bed.band;
             delete bed.band;
             next = { ...c, bed: bed.sort((a, b) => a[0] - b[0]) };
+            if (kept.length) next.bandKept = kept;
             if (band.keys.length || c.bandHeights !== undefined) next = withRoadHeights(next, { keys: [], under: [], own: [] }, band);
             cut.add(next.id);
         } else {
