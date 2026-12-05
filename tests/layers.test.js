@@ -293,3 +293,59 @@ test('pictures: several, each its own place, order and showing; at most 16', () 
     const b = Area.create('pic2', 2, 'flat', 0);
     assert.equal(applyCommand(b, { type: 'picture', action: 'put', id: 'q', value: { opacity: 0.5 } }).picture, null);
 });
+
+/** Command `cmd` applied, and its change as a live session's undo carries it. */
+function carried(a, cmd) {
+    const run = startCommand(a, cmd);
+    endCommand(a, run);
+    return changeOf(a, run);
+}
+
+test("a live undo doesn't put a curve back in a layer when someone has placed it in another since", () => {
+    const a = scene();
+    for (const [id, items] of [
+        ['L', ['curve:3']],
+        ['M', []],
+        ['N', []],
+    ])
+        layer(a, { action: 'create', id, name: id, items });
+    const mine = carried(a, { type: 'layer', action: 'put', id: 'M', items: ['curve:3'] });
+    layer(a, { action: 'put', id: 'N', items: ['curve:3'] });
+    applyCommand(a, { type: 'revert', ...mine });
+    const holders = a.layers.filter(l => l.items.includes('curve:3')).map(l => l.id);
+    assert.deepEqual(holders, ['N'], 'only where the other person put it');
+    // Undoing a layer's removal likewise: the layer comes back without the curve placed elsewhere since.
+    const b = scene();
+    layer(b, { action: 'create', id: 'N', name: 'N' });
+    layer(b, { action: 'create', id: 'L', name: 'L', items: ['curve:3', 'curve:1'] });
+    const removal = carried(b, { type: 'layer', action: 'remove', id: 'L' });
+    layer(b, { action: 'put', id: 'N', items: ['curve:3'] });
+    applyCommand(b, { type: 'revert', ...removal });
+    assert.deepEqual(
+        b.layers.map(l => [l.id, l.items]),
+        [
+            ['L', ['curve:1']],
+            ['N', ['curve:3']],
+        ],
+    );
+});
+
+test("at the most pictures or layers, a live undo gives way to someone else's newer one", () => {
+    const a = Area.create('full', 2, 'flat', 0);
+    for (let k = 0; k < P.PICTURES_MAX; k++)
+        applyCommand(a, { type: 'picture', action: 'put', id: `p${k}`, value: { x: 1, y: 1, w: 1, h: 1 } });
+    const mine = carried(a, { type: 'picture', action: 'remove', id: 'p0' });
+    applyCommand(a, { type: 'picture', action: 'put', id: 'q', value: { x: 1, y: 1, w: 1, h: 1 } });
+    applyCommand(a, { type: 'revert', ...mine });
+    const ids = a.underlays.map(u => u.id);
+    assert.equal(ids.length, P.PICTURES_MAX);
+    assert.ok(ids.includes('q'), "the other person's newer picture stays");
+    assert.ok(!ids.includes('p0'), 'the undo gave way');
+    const b = Area.create('fulll', 2, 'flat', 0);
+    for (let k = 0; k < L.LAYERS_MAX; k++) layer(b, { action: 'create', id: `l${k}`, name: `L${k}` });
+    const removal = carried(b, { type: 'layer', action: 'remove', id: 'l0' });
+    layer(b, { action: 'create', id: 'new', name: 'New' });
+    applyCommand(b, { type: 'revert', ...removal });
+    assert.equal(b.layers.length, L.LAYERS_MAX);
+    assert.ok(b.layers.some(l => l.id === 'new'));
+});
