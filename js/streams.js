@@ -318,7 +318,7 @@ export function cutStream(ground, s, { take = () => true, released = new Set(), 
                 bed.push([k, under, owned]);
                 ground.heights[k] = owned;
             }
-        // (an area file keeps a bed this big at most: validStream)
+        // (an area file keeps a bed this big at most, banks too: validStream; a lake's banks have no other bound)
         if (bed.length > STREAM_SAMPLES_MAX) throw new Error(`the ${noun} and its banks are too large: draw it in smaller pieces`);
         if (bed.some(e => e[1] - e[2] > STREAM_DEPTH_MAX + CUT_BELOW_MAX))
             throw new Error(`the ${noun}'s level is far below the ground: it would cut a canyon, raise it`);
