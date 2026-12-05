@@ -194,6 +194,13 @@ export function matching(all, seeds, shown, criterion) {
     return all.filter(s => shown.has(s.identity) && keys.has(matchKey(s, criterion))).map(s => s.identity);
 }
 
+/** Whether selection `after` (selectables) is `before` as it was: the same members, in the same order, where they were. By
+ *  identity and place, not by record: the Things tool makes a moved original's record anew each time it is read. */
+export function unchanged(before, after) {
+    const place = s => JSON.stringify([s.identity, s.x, s.y, s.bearing, s.record.outline ?? null]);
+    return after.length === before.length && after.every((s, k) => place(s) === place(before[k]));
+}
+
 // --- Moving and turning --------------------------------------------------------------------------------------------------
 
 /** A step or grid spacing typed in the panel, in metres (0.1 to 100); throws a line saying so. */
@@ -303,41 +310,42 @@ export function destinations(members, { dx, dy, angle = 0, pivot = null }) {
 }
 
 /**
- * The one edit (a `set`, one undo step) that moves `members` (selectables) by `dx`, `dy` metres after turning them by `angle`
- * round `pivot`. Each turns by the angle too. `heightOf(s)`: an object's new height (its footing on the ground where it goes,
- * footing.js), or undefined to keep the one it has. An imported original is moved as the Things tool moves one: its new place
- * under `originals.moved`.
+ * The one edit (a `moveMany`, one undo step) that moves `members` (selectables) by `dx`, `dy` metres after turning them by
+ * `angle` round `pivot`. Each turns by the angle too. `heightOf(s)`: an object's new height (its footing on the ground where it
+ * goes, footing.js), or undefined to keep the one it has. An imported original is moved as the Things tool moves one: its new
+ * place under `originals.moved`.
  */
 export function moveCommand(area, members, move, heightOf = () => undefined) {
     const angle = move.angle ?? 0,
         where = destinations(members, move);
-    const changes = [];
+    const cmd = { type: 'moveMany', objects: [], things: [], originals: [] };
     for (const s of members) {
         const { x, y, bearing, to } = where.get(s.identity);
         if (s.kind === 'object') {
-            const path = ['objects', { id: s.record.id }];
+            const e = { id: s.record.id, x, y };
+            if (angle) e.bearing = bearing;
             const z = heightOf(s);
-            changes.push({ path: [...path, 'x'], value: x }, { path: [...path, 'y'], value: y });
-            if (angle) changes.push({ path: [...path, 'bearing'], value: bearing });
-            if (Number.isFinite(z)) changes.push({ path: [...path, 'z'], value: z });
-        } else {
-            // (things keep a centimetre and a thousandth of a radian, as the Things tool writes them)
-            const at = { x: round(x, 2), y: round(y, 2) };
-            if (angle) at.bearing = round(bearing, 3);
-            if (s.record.outline?.length) at.outline = s.record.outline.map(p => to(p).map(v => round(v, 2)));
-            if (s.kind === 'thing')
-                for (const [f, value] of Object.entries(at)) changes.push({ path: ['things', { id: s.record.id }, f], value });
-            else {
-                const was = area.originals.moved[s.record.key] ?? {};
-                // (an original's moved outline only when it had its own: else ghosts() shifts the imported one with it)
-                const value = { ...was, x: at.x, y: at.y, bearing: at.bearing ?? round(s.bearing, 3) };
-                if (was.outline || (angle && s.record.outline?.length)) value.outline = at.outline;
-                else delete value.outline;
-                changes.push({ path: ['originals', 'moved', s.record.key], value });
-            }
+            if (Number.isFinite(z)) e.z = z;
+            cmd.objects.push(e);
+            continue;
+        }
+        // (things keep a centimetre and a thousandth of a radian, as the Things tool writes them)
+        const at = { x: round(x, 2), y: round(y, 2) };
+        if (angle) at.bearing = round(bearing, 3);
+        const outline = s.record.outline?.length ? s.record.outline.map(p => to(p).map(v => round(v, 2))) : null;
+        if (s.kind === 'thing') cmd.things.push({ id: s.record.id, ...at, ...(outline && { outline }) });
+        else {
+            // (an original's outline only when it has its own, or turns: else ghosts() shifts the imported one with it)
+            const own = !!area.originals.moved[s.record.key]?.outline || (angle && outline);
+            cmd.originals.push({
+                key: s.record.key,
+                ...at,
+                bearing: at.bearing ?? round(s.bearing, 3),
+                ...(own && outline && { outline }),
+            });
         }
     }
-    return { type: 'set', changes };
+    return cmd;
 }
 
 /** The one edit (a `removeMany`, one undo step) that takes `members` (selectables) out of the area. */

@@ -705,6 +705,39 @@ const HANDLERS = {
         check: (area, cmd) => checkPurge(area, cmd),
         apply: (area, cmd) => applyPurge(area, cmd),
     },
+    /** `{ objects: [{ id, x, y, bearing?, z? }], things: [{ id, x, y, bearing?, outline? }], originals: [{ key, x, y, bearing,
+     *  outline? }] }`: each given its new place, together as one step: the Select tool's move and turn. One taken out
+     *  meanwhile (someone else's delete in a live session, applied before it) is passed over, the same in every editor. */
+    moveMany: {
+        check(_area, cmd) {
+            for (const k of ['objects', 'things', 'originals'])
+                if (cmd[k] !== undefined && !Array.isArray(cmd[k])) throw new Error(`a moveMany's ${k} is a list`);
+            const placed = e => e && Number.isFinite(e.x) && Number.isFinite(e.y);
+            if (![...(cmd.objects ?? []), ...(cmd.things ?? [])].every(e => placed(e) && Number.isInteger(e.id)))
+                throw new Error('a moved record is named by its id, with its place');
+            if (!(cmd.originals ?? []).every(e => placed(e) && typeof e.key === 'string' && e.key))
+                throw new Error('a moved original is named by its key, with its place');
+        },
+        apply(area, cmd) {
+            let moved = 0;
+            for (const list of ['objects', 'things']) {
+                const by = new Map(area[list].map(r => [r.id, r]));
+                for (const { id, ...at } of cmd[list] ?? []) {
+                    const r = by.get(id);
+                    if (!r) continue;
+                    Object.assign(r, structuredClone(at));
+                    moved++;
+                }
+            }
+            for (const { key, outline, ...at } of cmd.originals ?? []) {
+                if (area.originals.removed.includes(key)) continue;
+                const was = area.originals.moved[key] ?? {};
+                area.originals.moved[key] = { ...was, ...at, ...(outline && { outline: structuredClone(outline) }) };
+                moved++;
+            }
+            return { moved };
+        },
+    },
     /** `{ objects, things, originals }`: the objects and things of those ids taken out, and the imported originals of those keys
      *  (the Things tool's Take out), together as one step: the Select tool's Delete. */
     removeMany: {

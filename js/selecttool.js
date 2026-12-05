@@ -28,6 +28,7 @@ import {
     precisionStep,
     removeCommand,
     selectables,
+    unchanged,
 } from './selection.js';
 import { projectedOutlines, drawnIdentities, focusSelection } from './selectview.js';
 
@@ -176,7 +177,7 @@ export function initSelectTool(ctx) {
             // (another area opened, or the selection changed under it, while the models were read)
             if (ctx.area() !== a) return false;
             const now = state().chosen;
-            if (now.length !== list.length || now.some((s, k) => s.record !== list[k].record)) {
+            if (!unchanged(list, now)) {
                 say('The selection changed while it was being moved: nothing moved. Try again.');
                 return false;
             }

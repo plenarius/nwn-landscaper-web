@@ -629,6 +629,7 @@ test('every command type is covered here', () => {
             'remove',
             'legacyPurge',
             'removeMany',
+            'moveMany',
             'revert',
             'undo',
             'redo',

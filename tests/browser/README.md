@@ -78,6 +78,15 @@ turn typed in and applied with Enter (one Ctrl+Z puts it back; the trees stand o
 Shift adding, Delete and Ctrl+Z, Focus, the right-click menu, and Lines: a road picked, deleted, taken back and opened in Draw.
 
 ```sh
+node tests/browser/live-select.js             # live-select-*.png in tests/browser/out/
+```
+
+`live-select.js` opens two browsers on one engine: the host makes an area and shares it live, the guest opens it and joins. The
+guest box-selects and moves a group, the host deletes one of the guest's selection and turns others with Q, and each Ctrl+Z takes
+back only its own change; both pages must hold the same area after every step. Last it holds the guest's group move back on its
+way while the host deletes one of its members, so the engine orders the delete first: the rest still move, the same in both.
+
+```sh
 NWN_HOME=<user folder> LANDSCAPER_HAKS=<haks> node tests/browser/place-chips.js   # place-chips-tree.png
 ```
 

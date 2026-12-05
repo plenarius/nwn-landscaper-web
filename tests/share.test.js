@@ -896,3 +896,75 @@ test("the Select tool's move and Delete in a live session: at once from two edit
     assert.equal(bytes(bob.area), bytes(start.constructor.fromJSON(JSON.parse(engine.start))), 'back to the start');
     await stopAll(eds);
 });
+
+test('a group move and a delete of one of its members at once: the delete ordered first, every editor ends the same', async () => {
+    const start = Area.create('cc', 4, 'flat', 5);
+    start.objects = [1, 2, 3, 4].map(id => ({ id, model: 'rock_a', x: 5 + id * 5, y: 10, z: 5, bearing: 0, scale: 1 }));
+    start.nextObjectId = 5;
+    start.things = [{ id: 1, kind: 'waypoint', blueprint: 'nw_waypoint', x: 30, y: 30, bearing: 0 }];
+    start.nextThingId = 2;
+    const { engine, eds } = await sessionOf(start, 'Ann', 'Bob');
+    const [ann, bob] = eds;
+    const ghosts = [{ key: 'door:1', kind: 'door', x: 35, y: 35, bearing: 0 }];
+    const pick = (c, ...ids) => selectables(c.area, ghosts).filter(s => ids.includes(s.identity));
+    // Bob's delete reaches the engine first; Ann's move of rocks 1-3, the waypoint and the original is applied after it.
+    edit(bob, removeCommand(pick(bob, 'object:3', 'thing:1', 'original:door:1')));
+    await settle();
+    edit(
+        ann,
+        moveCommand(ann.area, pick(ann, 'object:1', 'object:2', 'object:3', 'thing:1', 'original:door:1'), {
+            dx: 1,
+            dy: 2,
+            angle: Math.PI / 2,
+        }),
+    );
+    await converge(engine, eds);
+    assert.deepEqual(
+        ann.area.objects.map(o => o.id),
+        [1, 2, 4],
+    );
+    assert.ok(ann.area.objects.find(o => o.id === 1).x !== 10, 'the members still there moved');
+    assert.deepEqual(ann.area.originals.removed, ['door:1']);
+    assert.equal(ann.area.originals.moved['door:1'], undefined, 'a removed original is not moved back in');
+    // Ann's undo takes back her move of what was left; Bob's undo puts his three back.
+    assert.equal(undo(ann).done, true);
+    await converge(engine, eds);
+    assert.equal(ann.area.objects.find(o => o.id === 1).x, 10);
+    assert.equal(undo(bob).done, true);
+    await converge(engine, eds);
+    assert.equal(bytes(ann.area), bytes(Area.fromJSON(JSON.parse(engine.start))), 'back to the start');
+    await stopAll(eds);
+});
+
+test("a group move ordered first, then someone's delete of one of its members: the same everywhere, and each undone alone", async () => {
+    const start = Area.create('cc', 4, 'flat', 5);
+    start.objects = [1, 2, 3].map(id => ({ id, model: 'rock_a', x: 5 + id * 5, y: 10, z: 5, bearing: 0, scale: 1 }));
+    start.nextObjectId = 4;
+    const { engine, eds } = await sessionOf(start, 'Ann', 'Bob');
+    const [ann, bob] = eds;
+    // Both at once, before seeing each other's: Ann's move goes first, Bob's delete after it.
+    edit(ann, moveCommand(ann.area, selectables(ann.area), { dx: 0, dy: 4 }));
+    edit(bob, removeCommand(selectables(bob.area).filter(s => s.identity === 'object:2')));
+    await converge(engine, eds);
+    assert.deepEqual(
+        ann.area.objects.map(o => [o.id, o.y]),
+        [
+            [1, 14],
+            [3, 14],
+        ],
+    );
+    // Ann's undo can't take back rock 2, gone by then; Bob's puts it back where he deleted it, moved.
+    assert.equal(undo(ann).done, true);
+    await converge(engine, eds);
+    assert.equal(undo(bob).done, true);
+    await converge(engine, eds);
+    assert.deepEqual(
+        bob.area.objects.map(o => [o.id, o.y]),
+        [
+            [1, 10],
+            [2, 14],
+            [3, 10],
+        ],
+    );
+    await stopAll(eds);
+});

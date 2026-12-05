@@ -29,7 +29,9 @@ const {
     pivotOf,
     moveCommand,
     removeCommand,
+    unchanged,
 } = await import('../js/selection.js');
+const { ThingsTool } = await import('../js/things.js');
 
 const sq = (x, y, s = 10) => [
     { x, y },
@@ -197,8 +199,8 @@ test('a move and turn of objects, things and an original is one set, one undo st
     const cmd = moveCommand(a, list, { dx: 2, dy: 1, angle: Math.PI / 2, pivot: { x: 10, y: 10 } }, s =>
         s.record.id === 1 ? 6.5 : undefined,
     );
-    assert.equal(cmd.type, 'set');
-    assert.equal(JSON.parse(JSON.stringify(cmd)).changes.length, cmd.changes.length, 'plain JSON');
+    assert.equal(cmd.type, 'moveMany');
+    assert.deepEqual(JSON.parse(JSON.stringify(cmd)), cmd, 'plain JSON');
     applyCommand(a, cmd);
     const o1 = a.objects.find(o => o.id === 1),
         o2 = a.objects.find(o => o.id === 2);
@@ -241,4 +243,20 @@ test('Delete takes objects, things and originals out as one removeMany, one undo
     assert.equal(JSON.stringify(a.toJSON()), before);
     assert.throws(() => applyCommand(a, { type: 'removeMany', objects: ['x'] }), /by its id/);
     assert.equal(JSON.stringify(a.toJSON()), before, 'a refused one changes nothing');
+});
+
+test('a moved imported object is the same member when read again, so it can be moved again; a moved or removed one is not', () => {
+    const { a } = scene();
+    // (the Things tool's own ghosts(), given only what it reads: the area and the imported originals)
+    const tool = { area: () => a, originals: [{ key: 'door:7', kind: 'door', resref: 'door_a', x: 25, y: 5, bearing: 0 }] };
+    tool.ghosts = ThingsTool.prototype.ghosts;
+    a.originals.moved['door:7'] = { x: 26, y: 6, bearing: 0 };
+    // (ghosts() makes a new copy of a moved original each time it is asked)
+    const before = selectables(a, tool.ghosts()),
+        again = selectables(a, tool.ghosts());
+    assert.ok(unchanged(before, again), 'the same selection, read twice');
+    a.originals.moved['door:7'] = { x: 30, y: 6, bearing: 0 };
+    assert.ok(!unchanged(before, selectables(a, tool.ghosts())), 'moved meanwhile: changed');
+    a.objects = a.objects.filter(o => o.id !== 2);
+    assert.ok(!unchanged(before, selectables(a, tool.ghosts())), 'one removed: changed');
 });
