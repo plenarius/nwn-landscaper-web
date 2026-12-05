@@ -70,6 +70,36 @@ node tests/browser/open-delete.js             # open-delete-*.png in tests/brows
 after another tab saved it (refused), the area open (another opens), and checks a read-only workspace shows no Delete.
 
 ```sh
+NWN_HOME=<user folder> LANDSCAPER_HAKS=<haks> node tests/browser/place-chips.js   # place-chips-tree.png
+```
+
+`place-chips.js` clicks each of Place's quick buttons and prints how many each lists, then checks **tree** lists no painting,
+tapestry or banner of a tree and every placeable named a tree. The haks give it the paintings to pass over; without them it
+checks the game's own placeables.
+
+```sh
+node tests/browser/objects-follow-ground.js   # follow-*.png in tests/browser/out/
+```
+
+`objects-follow-ground.js` scatters trees and puts down a placeable, raises and lowers the ground under them, takes the lowering
+back with Ctrl+Z and reloads the page, checking each time that every object stands on the ground. It prints the saved area's
+file, kept for `landscaper export`.
+
+```sh
+node tests/browser/brush-ring.js              # ring-*.png in tests/browser/out/
+```
+
+`brush-ring.js` moves the pointer and the camera across an area and checks three.js draws the brush ring each time, then lets
+a stroke go over the tool panel, once with a right-click in the middle of it, and checks the stroke ended there.
+
+```sh
+node tests/browser/keys-dialog.js             # keys-*.png in tests/browser/out/
+```
+
+`keys-dialog.js` opens Help > Keyboard shortcuts with F1 in a 1920 by 1080 window and checks it fits, that a clash is refused
+with its line, that a tool rebound to F2 works, shows on its button and survives a reload, and that Defaults puts it back.
+
+```sh
 node tests/browser/area-links.js              # area-links-*.png in tests/browser/out/
 ```
 

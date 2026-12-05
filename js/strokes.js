@@ -153,7 +153,9 @@ export const endStroke = () => {
     if (!stroke) return;
     const a = ctx.area();
     // (a brush's end floods the water again where it moved the ground)
-    let wet = stroke.live?.end()?.wet ?? null;
+    const ended = stroke.live?.end();
+    let wet = ended?.wet ?? null;
+    if (ended?.objects) ctx.view.syncObjects();
     if (stroke.ramp) {
         const r = edit(a, {
             type: 'ramp',
@@ -165,6 +167,7 @@ export const endStroke = () => {
             carve: $('rampCarve').checked,
         });
         if (r.rect) ctx.view.markDirty(r.rect);
+        if (r.objects) ctx.view.syncObjects();
         wet = r.wet;
         ctx.view.setRampPreview(null);
         say(
@@ -188,6 +191,7 @@ export const endStroke = () => {
         } else {
             ctx.view.markDirty(r.rect);
             ctx.view.syncPalette();
+            if (r.objects) ctx.view.syncObjects();
             wet = r.wet;
             say(
                 `A descent of ${r.plan.floors} floors, down to ${r.plan.bottom.toFixed(1)} m.` +
@@ -198,6 +202,7 @@ export const endStroke = () => {
     if (stroke.room) {
         const r = edit(a, { type: 'room', from: spot(stroke.room.from), to: spot(stroke.room.to), texture: stroke.room.texture });
         ctx.view.markDirty(r.rect);
+        if (r.objects) ctx.view.syncObjects();
         wet = r.wet;
         ctx.view.setRoomOutline(null);
         ctx.view.syncPalette();
@@ -263,6 +268,7 @@ export function initStrokes(c) {
         if (!a || ctx.readOnly() || currentStroke()) return;
         const r = edit(a, { type: 'chasmEdge', width: +ctx.sizeIn.value });
         ctx.view.markDirty(r.rect);
+        if (r.objects) ctx.view.syncObjects();
         ctx.view.updateShade();
         if (a.water.length) showWater(r.wet);
         saveSoon();
@@ -525,6 +531,8 @@ export function initStrokes(c) {
 
     canvas.addEventListener('pointermove', e => {
         mouse = { x: e.clientX, y: e.clientY };
+        // No button held: its release never came (let go outside the window), so the stroke ends here rather than follow the pointer.
+        if (stroke && e.buttons === 0 && e.pointerType === 'mouse') endStroke();
         // A marker you can click shows a pointer, whichever tool is on.
         if (ctx.tool() !== 'things' && ctx.tool() !== 'place' && !stroke && !moving() && ctx.area() && !ctx.readOnly() && e.buttons === 0)
             canvas.style.cursor = ctx.view.pickThing(e.clientX, e.clientY, true) != null ? 'pointer' : '';
@@ -577,14 +585,20 @@ export function initStrokes(c) {
         ctx.view.setCursor(null);
         $('statusPos').textContent = '';
     });
-    canvas.addEventListener('pointerup', () => {
-        if (shapeUp() || drawUp()) return;
-        if (moving()?.held) {
-            moving().confirm();
-            return;
-        }
-        endStroke();
-    });
+    // On the document: a release over a panel ends the drag too. Capture can be gone by then (the view's orbit releases it when
+    // the right button comes up mid-stroke), and the stroke went on painting under the pointer with no button held.
+    document.addEventListener(
+        'pointerup',
+        () => {
+            if (shapeUp() || drawUp()) return;
+            if (moving()?.held) {
+                moving().confirm();
+                return;
+            }
+            endStroke();
+        },
+        true,
+    );
     canvas.addEventListener('pointercancel', () => {
         if (moving()?.held) {
             moving().cancel();
@@ -649,6 +663,8 @@ export function initStrokes(c) {
             else if (r) {
                 ctx.view.markDirty(r.rect, stroke.tool !== 'paint');
                 if (r.band) ctx.view.markBand();
+                // (the objects standing on the ground it moved, moved with it)
+                if (r.objects) ctx.view.syncObjects();
             }
             dbg.stamps++;
             if (dbg.stamps % 10 === 0) showDebug();
