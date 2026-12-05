@@ -246,7 +246,7 @@ export function pivotOf(members) {
 }
 
 /**
- * The move `{ dx, dy }` (metres east and north) `members` really take after turning by `angle` round `pivot`: kept to `axis`
+ * The move `{ dx, dy }` (metres east and north) `members` take after turning by `angle` round `pivot`: kept to `axis`
  * ('free', 'east-west' or 'north-south'), with `snap` the first member put on a grid of `spacing` metres (the others keep their
  * places round it), and held back so every member stays where it may stand. Throws a line when the turn alone takes one out.
  */
@@ -270,7 +270,7 @@ export function boundedDelta(area, members, { dx, dy, angle = 0, pivot = null, a
         throw new Error('Turned that far, the selection would leave the area.');
     const ref = turn([members[0].x, members[0].y]);
     function bounded(value, [lo, hi], reference) {
-        // (a turn may leave a member just outside: the least move that brings it back)
+        // (a turn may leave a member outside: the least move that brings it back)
         if (!snap || value === 0) return Math.max(lo, Math.min(hi, value)) || 0;
         const low = Math.ceil((reference + lo) / grid - 1e-10),
             high = Math.floor((reference + hi) / grid + 1e-10);

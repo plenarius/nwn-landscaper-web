@@ -870,7 +870,8 @@ test("the Select tool's move and Delete in a live session: at once from two edit
     start.nextThingId = 3;
     const { engine, eds } = await sessionOf(start, 'Ann', 'Bob');
     const [ann, bob] = eds;
-    const pick = (c, ...ids) => selectables(c.area, [{ key: 'door:1', kind: 'door', x: 35, y: 35, bearing: 0 }]).filter(s => ids.includes(s.identity));
+    const pick = (c, ...ids) =>
+        selectables(c.area, [{ key: 'door:1', kind: 'door', x: 35, y: 35, bearing: 0 }]).filter(s => ids.includes(s.identity));
     // Ann turns two rocks and a waypoint a quarter round; Bob deletes the other two rocks, the other waypoint and an original.
     edit(ann, moveCommand(ann.area, pick(ann, 'object:1', 'object:2', 'thing:1'), { dx: 1, dy: 2, angle: Math.PI / 2 }));
     edit(bob, removeCommand(pick(bob, 'object:3', 'object:4', 'thing:2', 'original:door:1')));

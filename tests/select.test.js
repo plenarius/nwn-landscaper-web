@@ -44,7 +44,15 @@ test('shapes: a point inside or on the edge, overlap, enclosure, and the hull', 
     assert.ok(inside({ x: 10, y: 5 }, box), 'on the edge counts');
     assert.ok(!inside({ x: 11, y: 5 }, box));
     assert.ok(overlaps(box, sq(9, 9)), 'corners overlapping');
-    assert.ok(overlaps(box, [{ x: -5, y: 5 }, { x: 15, y: 5 }, { x: 15, y: 6 }, { x: -5, y: 6 }]), 'crossing, no corner inside');
+    assert.ok(
+        overlaps(box, [
+            { x: -5, y: 5 },
+            { x: 15, y: 5 },
+            { x: 15, y: 6 },
+            { x: -5, y: 6 },
+        ]),
+        'crossing, no corner inside',
+    );
     assert.ok(!overlaps(box, sq(20, 20)));
     assert.ok(enclosed(sq(2, 2, 3), box));
     assert.ok(!enclosed(sq(8, 8, 5), box), 'sticking out');
@@ -186,7 +194,9 @@ test('a move and turn of objects, things and an original is one set, one undo st
     const before = JSON.stringify(a.toJSON());
     const steps = a.undoStack?.length;
     const list = all.filter(s => ['object:1', 'object:2', 'thing:1', 'thing:2', 'original:door:7'].includes(s.identity));
-    const cmd = moveCommand(a, list, { dx: 2, dy: 1, angle: Math.PI / 2, pivot: { x: 10, y: 10 } }, s => (s.record.id === 1 ? 6.5 : undefined));
+    const cmd = moveCommand(a, list, { dx: 2, dy: 1, angle: Math.PI / 2, pivot: { x: 10, y: 10 } }, s =>
+        s.record.id === 1 ? 6.5 : undefined,
+    );
     assert.equal(cmd.type, 'set');
     assert.equal(JSON.parse(JSON.stringify(cmd)).changes.length, cmd.changes.length, 'plain JSON');
     applyCommand(a, cmd);

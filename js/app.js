@@ -715,6 +715,7 @@ initStrokes({
 initLightTool({ ...editor, night: skyShowsNight, saveSoon: () => saveSoon(), say });
 // The Select tool (selecttool.js): several objects moved, turned or deleted together, or a Draw curve or water picked.
 selecting = initSelectTool({ ...editor, thingsTool, apply: applyAll, selectTool, store, footing, openCurve });
+if (window.landscaper) window.landscaper.selecting = selecting; // (?debug: for tests/browser/select-tool.js)
 updatePanels();
 
 // The Show menu: which kinds of thing are on the map out of the Things tool.
