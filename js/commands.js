@@ -705,6 +705,32 @@ const HANDLERS = {
         check: (area, cmd) => checkPurge(area, cmd),
         apply: (area, cmd) => applyPurge(area, cmd),
     },
+    /** `{ objects, things, originals }`: the objects and things of those ids taken out, and the imported originals of those keys
+     *  (the Things tool's Take out), together as one step: the Select tool's Delete. */
+    removeMany: {
+        check(_area, cmd) {
+            for (const k of ['objects', 'things', 'originals'])
+                if (cmd[k] !== undefined && !Array.isArray(cmd[k])) throw new Error(`a removeMany's ${k} is a list`);
+            if (![...(cmd.objects ?? []), ...(cmd.things ?? [])].every(Number.isInteger)) throw new Error('a record is named by its id');
+            if (!(cmd.originals ?? []).every(k => typeof k === 'string' && k)) throw new Error('an original is named by its key');
+        },
+        apply(area, cmd) {
+            const removed = [];
+            for (const list of ['objects', 'things']) {
+                const ids = new Set(cmd[list] ?? []);
+                if (!ids.size) continue;
+                removed.push(...area[list].filter(r => ids.has(r.id)));
+                area[list] = area[list].filter(r => !ids.has(r.id));
+            }
+            const keys = (cmd.originals ?? []).filter(k => !area.originals.removed.includes(k));
+            if (keys.length) {
+                const moved = { ...area.originals.moved };
+                for (const k of cmd.originals) delete moved[k];
+                area.originals = { ...area.originals, removed: [...area.originals.removed, ...keys], moved };
+            }
+            return { removed, originals: keys };
+        },
+    },
     /** A change carried whole (revert.js carryChange), put back where the area still holds what it left: a live session's
      *  undo of one's own change, and (the change flipped) its redo. */
     revert: {
