@@ -7,6 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { deflateSync } from 'node:zlib';
 
 const browser = new URL('./browser.js', import.meta.url).href,
     driver = new URL('./browser/driver.js', import.meta.url).href;
@@ -32,4 +33,57 @@ test('browser.js after the driver fails, naming it', () => {
     const r = load(driver, browser);
     assert.notEqual(r.status, 0);
     assert.match(r.stderr, /must not load it/);
+});
+
+/** An 8-bit RGB PNG `w` by `h` of `px(x, y)` ([r, g, b]), each row with filter `f`(y). */
+const png = (w, h, px, f = () => 0) => {
+    const rows = [];
+    let prev = Buffer.alloc(w * 3);
+    for (let y = 0; y < h; y++) {
+        const cur = Buffer.alloc(w * 3);
+        for (let x = 0; x < w; x++) cur.set(px(x, y), x * 3);
+        const k = f(y),
+            out = Buffer.alloc(w * 3);
+        for (let i = 0; i < w * 3; i++) {
+            const a = i >= 3 ? cur[i - 3] : 0,
+                b = prev[i],
+                c = i >= 3 ? prev[i - 3] : 0,
+                p = a + b - c,
+                pa = Math.abs(p - a),
+                pb = Math.abs(p - b),
+                pc = Math.abs(p - c);
+            const pred = k === 1 ? a : k === 2 ? b : k === 3 ? (a + b) >> 1 : k === 4 ? (pa <= pb && pa <= pc ? a : pb <= pc ? b : c) : 0;
+            out[i] = (cur[i] - pred) & 255;
+        }
+        rows.push(Buffer.from([k]), out);
+        prev = cur;
+    }
+    const chunk = (type, body) => {
+        const len = Buffer.alloc(4);
+        len.writeUInt32BE(body.length);
+        return Buffer.concat([len, Buffer.from(type, 'latin1'), body, Buffer.alloc(4)]);
+    };
+    const ihdr = Buffer.alloc(13);
+    ihdr.writeUInt32BE(w, 0);
+    ihdr.writeUInt32BE(h, 4);
+    ihdr.set([8, 2, 0, 0, 0], 8);
+    return Buffer.concat([
+        Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+        chunk('IHDR', ihdr),
+        chunk('IDAT', deflateSync(Buffer.concat(rows))),
+        chunk('IEND', Buffer.alloc(0)),
+    ]);
+};
+
+test("a capture of a view that drew nothing is told from a drawn one, whatever each row's PNG filter", async () => {
+    const { flat } = await import(driver);
+    // A white page with a dark panel over its left fifth, as a view whose WebGL failed is captured.
+    const blank = (x, y) => (x < 8 ? [40, 44, 52] : [255, 255, 255]);
+    // A drawn view: ground whose colour changes every pixel.
+    const drawn = (x, y) => [(x * 7 + y * 3) & 255, (x * 5 + y * 11) & 255, (x * y) & 255];
+    for (const f of [() => 0, y => y % 5]) {
+        assert.ok(flat(png(40, 30, blank, f)) > 0.5);
+        assert.ok(flat(png(40, 30, drawn, f)) < 0.1);
+        assert.equal(flat(png(40, 30, () => [9, 9, 9], f)), 1);
+    }
 });
