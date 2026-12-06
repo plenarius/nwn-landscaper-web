@@ -53,6 +53,9 @@ function loopPath(anchors) {
 /** The line through `anchors` (curvePath), or with `closed` the outline round them, back to its first point. */
 export const linePath = (anchors, closed = false) => (closed ? loopPath(anchors) : curvePath(anchors));
 
+/** The line drawn curve `c` follows: round its outline when it is closed (a lake always is), else along it. */
+export const curveLine = c => linePath(c.anchors, !!c.closed || c.shape === 'lake');
+
 /** Anchor `k`'s two handles as points, for the view: handlesOf, or round the loop when `closed`. */
 export const lineHandles = (anchors, k, closed = false) => (closed ? loopHandles(anchors, k) : handlesOf(anchors, k));
 

@@ -20,8 +20,8 @@
 import { SPACING, toBase64, fromBase64 } from './area.js';
 import { mixPlan, patchShares } from './mix.js';
 import { paintPartsOver } from './blend.js';
-import { validStream, bedPath } from './streams.js';
-import { shapeFoot } from './lakes.js';
+import { validStream, bedPath, BANK_SLOPE } from './streams.js';
+import { shapeFoot, coastBandOf, coastBanksOf } from './lakes.js';
 import { checkSections, profileOf, profileReach } from './sections.js';
 import { validCliff, paintCliff } from './cliffs.js';
 import { validForest } from './forests.js';
@@ -1103,6 +1103,36 @@ export function validCurves(v, samples, bandSamples = 0) {
 }
 
 /**
+ * Coast `c`'s sea past `area`'s edge onto a canvas made from it (curvesOnto's `out`, the grid `nx` by `ny`, the area `off`
+ * samples in): its band ground becomes bed, and where the canvas reaches past the band, the band's edge carried out (canvas.js
+ * fromArea) too. A canvas has no band, so `carried` keeps how deep each of those samples is cut (streams.js cutStream: below its
+ * water, or its ground when dry; less than nothing on its banks) and the coast cut again there keeps its sea as far out.
+ */
+function coastOnto(area, c, out, nx, ny, off) {
+    const band = area.band,
+        b = owned(c, LAYERS.bandHeights),
+        mine = new Map(b ? b.keys.map((k, n) => [k, n]) : []),
+        kept = new Set(c.bandKept ?? []),
+        want = new Map(coastBandOf(area, c));
+    if (c.level != null) for (const [k, e] of coastBanksOf(area, c)) if (!want.has(k)) want.set(k, -e * BANK_SLOPE);
+    const carried = [],
+        at = (i, m) => Math.min(Math.max(i, 0), m - 1);
+    for (let j = 0; j < ny; j++)
+        for (let i = 0; i < nx; i++) {
+            const bi = i - off + band.n,
+                bj = j - off + band.n;
+            if (band.inArea(bi, bj, area)) continue;
+            const k0 = at(bj, band.ny) * band.nx + at(bi, band.nx),
+                k = j * nx + i;
+            // (the band ground the builder changed by hand stays theirs there: its bed's flag)
+            if (kept.has(k0)) out.bed.push([k, band.heights[k0], band.heights[k0], 0]);
+            else if (mine.has(k0)) out.bed.push([k, b.under[mine.get(k0)], b.own[mine.get(k0)]]);
+            if (!kept.has(k0) && want.has(k0)) carried.push([k, want.get(k0)]);
+        }
+    if (carried.length) out.carried = carried;
+}
+
+/**
  * The curves of an area moved onto a larger grid (a canvas made from it, canvas.js fromArea): each sample (i, j) of the area's
  * grid is (i + off, j + off) on the new one, `nx` samples a row; a band sample (i, j) is (i - band.n + off, j - band.n + off),
  * kept where it lands on the new grid (`ny` rows); anchors move `off` samples. The band's samples become the grid's own.
@@ -1125,17 +1155,7 @@ export function curvesOnto(area, nx, ny, off) {
         // (a stream's bed lies in the area, so it all lands; a coast's sea past the edge becomes bed on the larger grid)
         if (c.bed) {
             out.bed = c.bed.map(([k, ...rest]) => [onto(area.nx, off, k), ...rest]);
-            const b = area.band && owned(c, LAYERS.bandHeights);
-            if (b)
-                for (let n = 0; n < b.keys.length; n++) {
-                    const k = onto(area.band.nx, off - area.band.n, b.keys[n]);
-                    if (k >= 0) out.bed.push([k, b.under[n], b.own[n]]);
-                }
-            // (and the band ground the builder changed by hand stays theirs there: its bed's flag)
-            for (const k0 of c.bandKept ?? []) {
-                const k = onto(area.band.nx, off - area.band.n, k0);
-                if (k >= 0 && area.band) out.bed.push([k, area.band.heights[k0], area.band.heights[k0], 0]);
-            }
+            if (c.shape === 'coast' && area.band) coastOnto(area, c, out, nx, ny, off);
             out.bed.sort((p, q) => p[0] - q[0]);
         }
         if (c.lip) out.lip = c.lip.map(([x, y]) => [x + metres, y + metres]);

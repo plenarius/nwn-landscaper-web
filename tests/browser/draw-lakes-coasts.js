@@ -5,7 +5,7 @@
 // before Apply, cut, opened again and given water; a coast drawn along the east with its sea out to the edge and on into the
 // band, its ends eased back up to the land, then given water that runs on past the edge (seen from inside looking out); each
 // checked in the area's data and screenshotted, then undone and redone; after a save, both put in a layer, hidden (no lines,
-// nothing opens) and locked (nothing opens). Run: node tests/browser/draw-lakes-coasts.js [OUT].
+// nothing opens) and locked (nothing opens); Select's Lines picks the lake by the side that closes its outline. Run: node tests/browser/draw-lakes-coasts.js [OUT].
 // Exit 1 on a failure. Prints the saved area's file, kept for an export (`landscaper export` / `landscaper check`), as
 // `area: PATH`.
 
@@ -231,10 +231,23 @@ try {
     assert.deepEqual(await ed.eval(() => window.landscaper.area().layers.map(l => [l.name, !!l.hidden, !!l.locked])), [
         ['Water', false, false],
     ]);
+    // Select's Lines picks the lake on the side that closes its outline, from its last point back to its first.
+    const side = await ed.eval(async () => {
+        const { curveLine } = await import('/js/sides.js'),
+            p = curveLine(window.landscaper.area().curves.find(c => c.shape === 'lake')),
+            q = p.reduce((b, v) => (Math.hypot(v.x - 12, v.y - 37) < Math.hypot(b.x - 12, b.y - 37) ? v : b));
+        return [q.x, q.y];
+    });
+    assert.ok(Math.hypot(side[0] - 12, side[1] - 37) < 3, `its closing side runs by (12, 37): ${side}`);
+    await ed.tool('select');
+    await ed.eval(() => document.querySelector('#selectShape [data-shape="lines"]').click());
+    await ed.clickGround(...side);
+    assert.match(await ed.eval(() => document.getElementById('selectLineInfo').textContent), /Lake 1/);
+    await ed.screenshot(join(out, 'lake-3-select.png'), { view: true });
     await ed.saved();
     console.log(`area: ${join(ed.engine.data, 'areas', 'lakecoast.json')}`);
     console.log(
-        `ok: lake ${lake.id} and coast ${coast.id} drawn, watered (sea past the edge: ${JSON.stringify(wet)}), undone, saved and opened again, put in a layer, hidden and locked; screenshots in ${out}`,
+        `ok: lake ${lake.id} and coast ${coast.id} drawn, watered (sea past the edge: ${JSON.stringify(wet)}), undone, saved and opened again, put in a layer, hidden and locked, the lake picked in Select by its closing side; screenshots in ${out}`,
     );
     if (ed.errors.length) console.log(`the page's errors (not failures):\n  ${ed.errors.join('\n  ')}`);
 } catch (err) {

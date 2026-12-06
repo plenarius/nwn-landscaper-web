@@ -487,6 +487,83 @@ test('a coast on a canvas made from its area keeps its sea past the edge as its 
     assert.ok(validCurves([c], a.band.nx * a.band.ny));
 });
 
+test("falls at the area's edge as the engine finds them: from its tiles' samples, and out into water past the edge, in the band", () => {
+    const a = ground(x => (x < 20 ? 10 : 5));
+    // A pond on the high ground from the west edge to near its cliff (x = 20), the sea below it, both running north and south
+    // to the edge; past the west edge the band's ground lower, with water of its own from 2.5 m out.
+    a.surfaceLevel.fill(NaN);
+    for (let j = 0; j < a.ny; j++)
+        for (let i = 0; i < a.nx; i++) {
+            const x = i * S;
+            if (x <= 19.375) a.surfaceLevel[j * a.nx + i] = 10.3;
+            if (x >= 22) a.surfaceLevel[j * a.nx + i] = 5.5;
+        }
+    a.water = [{ id: 1 }];
+    for (let j = 0; j < a.band.ny; j++)
+        for (let i = 0; i < a.band.n; i++) {
+            a.band.heights[j * a.band.nx + i] = 5;
+            if (i < a.band.n - 4) a.band.surfaceLevel[j * a.band.nx + i] = 5.5;
+        }
+    const cols = fallColumns(a),
+        east = cols.filter(c => c.dir[0] === 1),
+        west = cols.filter(c => c.dir[0] === -1);
+    // (one column off each sample in a tile on the pond's east shore: none from the edge's last row, which is in no tile)
+    assert.equal(east.length, a.ny - 1);
+    assert.ok(east.every(c => c.wet && c.start[1] < (a.ny - 1) * S));
+    // (and off its west shore, the area's edge, down into the band's water)
+    assert.equal(west.length, a.ny - 1);
+    assert.ok(west.every(c => c.wet && c.foot[0] < 0 && c.foot[2] === 5.5));
+});
+
+test("a lake's line goes round its outline, back to its start, wherever a tool draws or picks curves by their line", async () => {
+    const { curveLine } = await import('../js/sides.js');
+    const { readFileSync, readdirSync } = await import('node:fs');
+    const p = curveLine({ featureKind: 'stream', shape: 'lake', anchors: square() });
+    nearly(p[0].x, p.at(-1).x);
+    nearly(p[0].y, p.at(-1).y);
+    const c = curveLine({ featureKind: 'stream', shape: 'coast', anchors: coast().anchors });
+    assert.ok(Math.hypot(c[0].x - c.at(-1).x, c[0].y - c.at(-1).y) > 20, "a coast's runs along it");
+    // (Draw and Select both: a drawn curve's line from curveLine, so neither leaves a lake's closing side out)
+    const dir = new URL('../js/', import.meta.url);
+    for (const f of readdirSync(dir).filter(f => f.endsWith('.js') && f !== 'sides.js'))
+        assert.doesNotMatch(readFileSync(new URL(f, dir), 'utf8'), /linePath\(c\.anchors/, `${f}: use curveLine(c)`);
+});
+
+test('on a canvas made from its area, a coast changed there keeps its sea as far out as it reached; removed, the ground comes back', async () => {
+    const { CanvasArea } = await import('../js/canvas.js');
+    const a = ground();
+    applyCommand(a, eastSea({ level: 4.5 }));
+    const c = CanvasArea.fromArea(a, 'lkcv', 5),
+        ref = CanvasArea.fromArea(ground(), 'lkcv', 5),
+        m = 5 * 10,
+        ck = (x, y) => k(c, x + m, y + m),
+        wet = () => [...c.surfaceLevel].filter(v => !Number.isNaN(v)).length;
+    c.floodWater();
+    const was = wet(),
+        far = [46, 52, 58, 64, 70].map(x => c.heights[ck(x, 20)]);
+    for (const v of far) assert.ok(v < 4.5, `under the sea before: ${v}`);
+    applyCommand(c, { ...eastSea({ level: 4.6, anchors: c.curves[0].anchors }), id: c.curves[0].id });
+    c.floodWater();
+    for (const [n, x] of [46, 52, 58, 64, 70].entries()) nearly(c.heights[ck(x, 20)], far[n] + 0.1, 0.011);
+    assert.ok(wet() >= was * 0.95, `the sea stays: ${was} wet samples, now ${wet()}`);
+    const hd = JSON.parse(JSON.stringify(c.header()));
+    assert.deepEqual(CanvasArea.fromHeader({ header: hd, version: 'v', blocks: {} }, {}).curves, c.curves);
+    const changed = [...c.heights];
+    applyCommand(c, { type: 'curveRemove', id: c.curves[0].id });
+    assert.deepEqual([...c.heights], [...ref.heights]);
+    c.undo();
+    assert.deepEqual([...c.heights], changed);
+    // (with more room than the band, its edge carried out: the sea runs on to the canvas's edge, and goes with the coast)
+    const d = CanvasArea.fromArea(a, 'lkcv', 7),
+        dm = 7 * 10;
+    d.floodWater();
+    assert.ok(!Number.isNaN(d.surfaceLevel[k(d, 100 + dm, 20 + dm)]), 'its water runs on past the band');
+    applyCommand(d, { ...eastSea({ level: 4.6, anchors: d.curves[0].anchors }), id: d.curves[0].id });
+    assert.ok(d.heights[k(d, 100 + dm, 20 + dm)] < 4.6, 'past the band');
+    applyCommand(d, { type: 'curveRemove', id: d.curves[0].id });
+    assert.deepEqual([...d.heights], [...CanvasArea.fromArea(ground(), 'lkcv', 7).heights]);
+});
+
 test("a coast's sea past the edge is held to its own pieces: band ground lowered later in front of the land takes none of it", () => {
     const a = ground();
     applyCommand(a, eastSea({ level: 4.5 }));

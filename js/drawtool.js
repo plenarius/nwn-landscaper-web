@@ -46,7 +46,7 @@ import {
     COAST_SHELF_MIN,
 } from './lakes.js';
 import { SECTION_LIMITS, EASE_MAX, widest } from './sections.js';
-import { linePath, lineHandles, sideReach } from './sides.js';
+import { linePath, curveLine, lineHandles, sideReach } from './sides.js';
 import { CLIFF_WIDTH_MAX, CLIFF_HEIGHT_MAX, CLIFF_FALLOFF_MAX, OUTLINE_MIN } from './cliffs.js';
 import { FOREST_SPACING_MIN, FOREST_SPACING_MAX } from './forests.js';
 import { FALL_HEIGHT_MAX } from './waterfalls.js';
@@ -150,9 +150,7 @@ export function refreshDraw() {
         return;
     }
     // (a hidden layer's curves aren't drawn: layers.js)
-    const saved = a.curves
-        .filter(c => c.id !== draft?.id && itemShown(a, `curve:${c.id}`))
-        .map(c => onTop(a, c, linePath(c.anchors, !!c.closed || c.shape === 'lake')));
+    const saved = a.curves.filter(c => c.id !== draft?.id && itemShown(a, `curve:${c.id}`)).map(c => onTop(a, c, curveLine(c)));
     let d = null;
     if (draft?.anchors.length) {
         const ring = closed() && draft.anchors.length >= OUTLINE_MIN,
@@ -603,7 +601,7 @@ function screenCurveAt(a, e) {
     let best = null,
         near = GRAB_PX;
     for (const c of pickableCurves(a))
-        for (const q of linePath(c.anchors, !!c.closed || c.shape === 'lake')) {
+        for (const q of curveLine(c)) {
             const s = ctx.view.screenAt(q.x, q.y),
                 d = s ? Math.hypot(s.x - e.clientX, s.y - e.clientY) : Infinity;
             if (d <= near) {
@@ -620,7 +618,7 @@ function groundCurveAt(a, p) {
     for (const c of pickableCurves(a)) {
         // (a cliff, forest edge, lake or coast by its line: its strip may lie wide to one side)
         const reach = (c.featureKind === 'road' || c.featureKind === 'stream') && !c.shape ? widest(c) / 2 + 1 : 1.5;
-        for (const q of linePath(c.anchors, !!c.closed || c.shape === 'lake')) {
+        for (const q of curveLine(c)) {
             const d = Math.hypot(q.x - p.x, q.y - p.y);
             if (d <= reach && d < near) {
                 near = d;

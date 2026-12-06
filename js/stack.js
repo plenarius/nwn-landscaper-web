@@ -202,8 +202,11 @@ export function planStack(area, before, after, id) {
             const old = (c === N ? O : c)?.bed ?? [],
                 // (the band ground the builder changed by hand stays theirs, as the released bed samples do)
                 kept = (c === N ? O : c)?.shape === 'coast' && c.shape === 'coast' ? ((c === N ? O : c).bandKept ?? []) : [],
-                keep = new Set(kept);
-            const bed = cutStream(ground, c, {
+                keep = new Set(kept),
+                // (on a canvas made from its area, so does how far out its sea reached: roads.js coastOnto)
+                carried = c.shape === 'coast' ? (c === N ? O : c)?.carried : undefined,
+                s = carried ? { ...c, carried } : c;
+            const bed = cutStream(ground, s, {
                 take: take('area'),
                 takeBand: k => !keep.has(k) && take('band')(k),
                 released: new Set(old.filter(e => e[3] === 0).map(e => e[0])),
@@ -215,7 +218,7 @@ export function planStack(area, before, after, id) {
             if (c !== N) for (const e of old) if (e[3] === 0 && !bed.some(b => b[0] === e[0])) bed.push(e);
             const band = bed.band;
             delete bed.band;
-            next = { ...c, bed: bed.sort((a, b) => a[0] - b[0]) };
+            next = { ...s, bed: bed.sort((a, b) => a[0] - b[0]) };
             if (kept.length) next.bandKept = kept;
             if (band.keys.length || c.bandHeights !== undefined) next = withRoadHeights(next, { keys: [], under: [], own: [] }, band);
             cut.add(next.id);

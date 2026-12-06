@@ -311,6 +311,18 @@ export function cutStream(
         cut.set(k, under - owned);
         ground.heights[k] = owned;
     }
+    // (on a canvas made from its area, a coast's sea and banks past that area's edge, as far out as they reached: roads.js coastOnto)
+    const carried = new Set();
+    if (s.carried && !ground.band)
+        for (const [k, want] of s.carried) {
+            if (foot.has(k) || !cuts(k, 'bed lies')) continue;
+            const under = ground.heights[k],
+                owned = Math.fround(Math.round(Math.min(under, (wet ? level : under) - want) * 100) / 100);
+            if (!(owned < under) || (!wet && want < 0)) continue;
+            carried.add(k);
+            bed.push([k, under, owned]);
+            ground.heights[k] = owned;
+        }
     if (!wet && s.walk) walkableBed(ground, bed, cut);
     // A wet stream's banks: past its width, the ground over the water slopes down to it instead of standing as a wall.
     if (wet) {
@@ -331,7 +343,7 @@ export function cutStream(
         }
         if (reach > 0)
             for (const [k, v] of wide) {
-                if (foot.has(k)) continue;
+                if (foot.has(k) || carried.has(k)) continue;
                 const under = ground.heights[k],
                     owned = Math.fround(levelAt(k) + v.e * v.bank);
                 if (!(owned < under) || face(k, v, under) || !cuts(k, 'banks lie')) continue;
@@ -340,7 +352,8 @@ export function cutStream(
             }
         if (step) sills(ground, bed, levelAt);
         // (an area file keeps a bed this big at most, banks too: validStream; a lake's banks have no other bound)
-        if (bed.length > STREAM_SAMPLES_MAX) throw new Error(`the ${noun} and its banks are too large: draw it in smaller pieces`);
+        if (bed.length - carried.size > STREAM_SAMPLES_MAX)
+            throw new Error(`the ${noun} and its banks are too large: draw it in smaller pieces`);
         if (bed.some(e => e[1] - e[2] > STREAM_DEPTH_MAX + CUT_BELOW_MAX))
             throw new Error(`the ${noun}'s level is far below the ground: it would cut a canyon, raise it`);
     }
@@ -414,12 +427,14 @@ export function streamBodies(ground, s, roadAt = () => null) {
         below = new Set([...keys].filter(k => ground.heights[k] < levelAt(k)));
     // (a coast's sea may reach the edge: it runs on into the band round the area, checked below; other water may not, nor a
     // coast's on a canvas, which has no band to run on into)
-    const sea = s.shape === 'coast' && !!ground.band;
+    const sea = s.shape === 'coast' && !!ground.band,
+        // (and on a canvas made from its area, where its sea reached the canvas's edge then: roads.js coastOnto)
+        carried = new Set(!ground.band && s.carried ? s.carried.map(e => e[0]) : []);
     for (const k of below) {
         const level = levelAt(k);
         const i = k % n,
             j = (k / n) | 0;
-        if (!sea && (i === 0 || j === 0 || i === n - 1 || j === ground.ny - 1))
+        if (!sea && !carried.has(k) && (i === 0 || j === 0 || i === n - 1 || j === ground.ny - 1))
             throw new Error(
                 `the ${noun}'s water reaches the area's edge: keep it dry there, or ${s.shape ? 'move it in' : 'end it sooner'}`,
             );
@@ -446,7 +461,9 @@ export function streamBodies(ground, s, roadAt = () => null) {
     }
     const levels = [...new Set([...below].map(levelAt))].sort((a, b) => b - a),
         bodies = levels.flatMap(l => patches(ground, new Set([...below].filter(k => levelAt(k) === l)), l));
-    if (bodies.length > STREAM_BODIES_MAX) throw new Error(`the ${noun} needs too many pieces of water: draw it in shorter pieces`);
+    // (a canvas's sea carried from its area takes as many as the band did)
+    if (bodies.length > STREAM_BODIES_MAX + (carried.size ? SEA_BODIES_MAX : 0))
+        throw new Error(`the ${noun} needs too many pieces of water: draw it in shorter pieces`);
     if (sea) seaPastEdge(ground, s, below, bodies);
     return bodies;
 }
@@ -564,8 +581,17 @@ export function validStream(c, samples) {
         return false;
     if (c.level !== undefined && !finite(c.level)) return false;
     if (!Array.isArray(c.water) || !c.water.every(Number.isInteger)) return false;
-    // (a coast on a canvas made from an area holds its sea past the edge as bed too: roads.js curvesOnto)
-    if (!Array.isArray(c.bed) || c.bed.length > (c.shape === 'coast' ? 8 : 1) * STREAM_SAMPLES_MAX) return false;
+    // (a coast on a canvas made from an area holds its sea past the edge as bed too, and how deep it cut there: roads.js coastOnto)
+    if (!Array.isArray(c.bed) || c.bed.length > (c.carried ? samples : STREAM_SAMPLES_MAX)) return false;
+    if (c.carried !== undefined) {
+        if (c.shape !== 'coast' || !Array.isArray(c.carried) || c.carried.length > samples) return false;
+        let at = -1;
+        for (const e of c.carried) {
+            if (!Array.isArray(e) || e.length !== 2 || !Number.isInteger(e[0]) || e[0] <= at || e[0] >= samples || !finite(e[1]))
+                return false;
+            at = e[0];
+        }
+    }
     const painted = typeof c.texture === 'string' || Array.isArray(c.mix?.textures);
     if (painted ? !validRuns(c.runs, samples) : c.runs !== undefined) return false;
     if (c.fade !== undefined && !(finite(c.fade) && c.fade >= 0)) return false;
