@@ -17,7 +17,9 @@
 
 import { $, say } from './dom.js';
 import { SPACING } from './area.js';
-import { edit } from './edits.js';
+import { edit as editArea } from './edits.js';
+import { withLayer, pickableCurves, refreshLayers } from './layerpanel.js';
+import { itemShown, itemFree } from './layers.js';
 import { saveSoon } from './save.js';
 import { showWater } from './water.js';
 import {
@@ -147,7 +149,10 @@ export function refreshDraw() {
         $('palette').classList.remove('draw-stream');
         return;
     }
-    const saved = a.curves.filter(c => c.id !== draft?.id).map(c => onTop(a, c, linePath(c.anchors, !!c.closed || c.shape === 'lake')));
+    // (a hidden layer's curves aren't drawn: layers.js)
+    const saved = a.curves
+        .filter(c => c.id !== draft?.id && itemShown(a, `curve:${c.id}`))
+        .map(c => onTop(a, c, linePath(c.anchors, !!c.closed || c.shape === 'lake')));
     let d = null;
     if (draft?.anchors.length) {
         const ring = closed() && draft.anchors.length >= OUTLINE_MIN,
@@ -167,6 +172,7 @@ export function refreshDraw() {
     ctx.view.setDrawOverlay({ saved, draft: d });
     showButtons();
     showProfile(a);
+    refreshLayers();
 }
 
 /** The lake's or coast's planned bed for the draft, as last worked out: `{ key, bed (shapeBed's), error }`. Worked out again
@@ -596,7 +602,7 @@ export function openCurve(id) {
 function screenCurveAt(a, e) {
     let best = null,
         near = GRAB_PX;
-    for (const c of a.curves)
+    for (const c of pickableCurves(a))
         for (const q of linePath(c.anchors, !!c.closed || c.shape === 'lake')) {
             const s = ctx.view.screenAt(q.x, q.y),
                 d = s ? Math.hypot(s.x - e.clientX, s.y - e.clientY) : Infinity;
@@ -611,7 +617,7 @@ function screenCurveAt(a, e) {
 function groundCurveAt(a, p) {
     let best = null,
         near = Infinity;
-    for (const c of a.curves) {
+    for (const c of pickableCurves(a)) {
         // (a cliff, forest edge, lake or coast by its line: its strip may lie wide to one side)
         const reach = (c.featureKind === 'road' || c.featureKind === 'stream') && !c.shape ? widest(c) / 2 + 1 : 1.5;
         for (const q of linePath(c.anchors, !!c.closed || c.shape === 'lake')) {

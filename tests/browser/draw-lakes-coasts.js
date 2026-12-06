@@ -4,7 +4,8 @@
 // Draw > Lake and Draw > Coast in a real browser: a lake's outline clicked round, its cross-section and depth dots shown
 // before Apply, cut, opened again and given water; a coast drawn along the east with its sea out to the edge and on into the
 // band, its ends eased back up to the land, then given water that runs on past the edge (seen from inside looking out); each
-// checked in the area's data and screenshotted, then undone and redone. Run: node tests/browser/draw-lakes-coasts.js [OUT].
+// checked in the area's data and screenshotted, then undone and redone; after a save, both put in a layer, hidden (no lines,
+// nothing opens) and locked (nothing opens). Run: node tests/browser/draw-lakes-coasts.js [OUT].
 // Exit 1 on a failure. Prints the saved area's file, kept for an export (`landscaper export` / `landscaper check`), as
 // `area: PATH`.
 
@@ -167,9 +168,73 @@ try {
     assert.deepEqual(await shapes(), ['lake', 'coast']);
     await ed.frameAll({ top: false });
     await ed.screenshot(join(out, 'lakecoast-reopened.png'), { view: true });
+
+    // In a layer: the lake opened and a new layer Water made (it goes in), the coast opened and put in with its row's +. Hidden,
+    // their lines aren't drawn and a click on a shore opens nothing; locked, nothing opens either; unlocked, the coast opens.
+    await ed.tool('draw');
+    await ed.frameAll({ top: true });
+    await ed.clickGround(10, 30);
+    await ed.waitFor(() => !document.getElementById('drawDelete').hidden, { what: 'the lake open' });
+    await ed.clickElement('#layerNew');
+    await ed.waitFor(() => document.getElementById('askDialog').open, { what: 'the name asked' });
+    await ed.eval(() => {
+        document.getElementById('askInput').value = 'Water';
+    });
+    await ed.answer(true);
+    const water = await ed.waitFor(() => window.landscaper.area().layers?.[0]?.id, { what: 'the layer made' });
+    await ed.press('Escape');
+    await ed.clickGround(42, 40);
+    await ed.waitFor(() => document.getElementById('drawCoast').classList.contains('active'), { what: 'the coast open' });
+    const row = (id, pick) =>
+        ed.eval(
+            ([i, k]) => {
+                const r = document.querySelector(`#layerList [data-layer="${i}"]`);
+                (typeof k === 'number'
+                    ? r.querySelectorAll('input')[k]
+                    : [...r.querySelectorAll('button')].find(b => b.textContent === k)
+                ).click();
+            },
+            [id, pick],
+        );
+    await row(water, '+');
+    const items = await ed.waitFor(
+        () => window.landscaper.area().layers[0].items.length === 2 && window.landscaper.area().layers[0].items,
+        {
+            what: 'both in the layer',
+        },
+    );
+    assert.deepEqual(items, [`curve:${lake.id}`, `curve:${coast.id}`]);
+    await ed.press('Escape');
+    const lines = () =>
+        ed.eval(() => (window.landscaper.view.drawLines ?? []).reduce((n, l) => n + l.geometry.attributes.position.count, 0));
+    const opens = async (x, y) => {
+        await ed.clickGround(x, y);
+        await ed.settle(2);
+        const o = await ed.eval(() => !document.getElementById('drawDelete').hidden);
+        await ed.press('Escape');
+        return o;
+    };
+    await ed.settle(3);
+    const all = await lines();
+    await row(water, 0);
+    await ed.settle(3);
+    assert.equal(await lines(), 0, `hidden: no lines drawn (${all} before)`);
+    assert.equal(await opens(10, 30), false, 'hidden: the lake does not open');
+    await ed.screenshot(join(out, 'layer-hidden.png'), { view: true });
+    await row(water, 0);
+    await row(water, 1);
+    await ed.settle(3);
+    assert.equal(await lines(), all, 'shown again');
+    assert.equal(await opens(42, 40), false, 'locked: the coast does not open');
+    await row(water, 1);
+    assert.equal(await opens(42, 40), true, 'unlocked: it opens');
+    assert.deepEqual(await ed.eval(() => window.landscaper.area().layers.map(l => [l.name, !!l.hidden, !!l.locked])), [
+        ['Water', false, false],
+    ]);
+    await ed.saved();
     console.log(`area: ${join(ed.engine.data, 'areas', 'lakecoast.json')}`);
     console.log(
-        `ok: lake ${lake.id} and coast ${coast.id} drawn, watered (sea past the edge: ${JSON.stringify(wet)}), undone, saved and opened again; screenshots in ${out}`,
+        `ok: lake ${lake.id} and coast ${coast.id} drawn, watered (sea past the edge: ${JSON.stringify(wet)}), undone, saved and opened again, put in a layer, hidden and locked; screenshots in ${out}`,
     );
     if (ed.errors.length) console.log(`the page's errors (not failures):\n  ${ed.errors.join('\n  ')}`);
 } catch (err) {

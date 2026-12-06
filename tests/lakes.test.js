@@ -14,6 +14,8 @@ const { applyCommand } = await import('../js/commands.js');
 const { lakeDepthAt, coastDepthAt, shapeSection, shapeBed } = await import('../js/lakes.js');
 const { validCurves } = await import('../js/roads.js');
 const { fallColumns, MIN_DROP } = await import('../js/falls.js');
+const L = await import('../js/layers.js');
+const { pickableCurves } = await import('../js/layerpanel.js');
 
 const S = 0.625;
 const nearly = (actual, expected, eps = 1e-6) => assert.ok(Math.abs(actual - expected) <= eps, `${actual} != ${expected}`);
@@ -627,4 +629,39 @@ test('a lake brimming at a cliff top falls into the pool below it; a coast at th
     applyCommand(sea, eastSea({ level: 4.5 }));
     assert.ok(sea.water.length > 0);
     assert.equal(fallColumns(sea).length, 0);
+});
+
+test('a lake and a coast go in a layer, are hidden and locked with it, and travel in its layer file as drawn', () => {
+    const a = ground();
+    applyCommand(a, { type: 'layer', action: 'create', id: 'water', name: 'Water' });
+    applyCommand(a, lake({ anchors: square(12, 20, 5), level: 4.5, layer: 'water' }));
+    applyCommand(a, eastSea({ level: 4.5, layer: 'water' }));
+    const items = a.curves.map(L.curveItem);
+    assert.deepEqual(a.layers[0].items, items);
+    applyCommand(a, { type: 'layer', action: 'show', id: 'water', hidden: true });
+    for (const it of items) assert.equal(L.itemShown(a, it), false);
+    assert.equal(pickableCurves(a).length, 0, 'hidden: not picked');
+    applyCommand(a, { type: 'layer', action: 'show', id: 'water', hidden: false });
+    applyCommand(a, { type: 'layer', action: 'lock', id: 'water', locked: true });
+    for (const it of items) assert.equal(L.itemShown(a, it) && !L.itemFree(a, it), true);
+    assert.equal(pickableCurves(a).length, 0, 'locked: not picked');
+    // (its water stays: a layer organises what was drawn, it doesn't undo it)
+    assert.ok(a.water.length > 1);
+    const v = L.readLayerFile(JSON.stringify(L.layerFile(a, a.layers[0], [], 'test')));
+    assert.deepEqual(
+        v.curves.map(c => c.shape),
+        ['lake', 'coast'],
+    );
+    for (const c of v.curves) for (const k of ['bed', 'water', 'bandHeights', 'bandKept']) assert.equal(k in c, false, k);
+    const b = ground();
+    const plan = L.planLayerImport(b, v);
+    assert.deepEqual(plan.refused, []);
+    applyCommand(b, { type: 'layerImport', id: 'imp', name: 'Water', curves: plan.curves.map(({ type, ...c }) => c), pictures: [] });
+    assert.deepEqual(
+        b.curves.map(c => c.shape),
+        ['lake', 'coast'],
+    );
+    assert.deepEqual([...b.heights], [...a.heights], 'cut the same');
+    assert.deepEqual([...b.band.heights], [...a.band.heights], 'its sea past the edge too');
+    assert.equal(b.water.length, a.water.length);
 });
