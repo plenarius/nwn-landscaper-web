@@ -11,7 +11,7 @@ import './browser.js';
 
 const { Area } = await import('../js/area.js');
 const { applyCommand } = await import('../js/commands.js');
-const { fallColumns, fallStrips, FLOW_ACROSS, MIN_DROP, ROWS } = await import('../js/falls.js');
+const { fallColumns, fallStrips, FLOW_ACROSS, MIN_DROP, ROWS, sheetColumns } = await import('../js/falls.js');
 
 const S = 0.625;
 /** A plateau at 8 m west of x = 20 with a pond in a notch (floor 7, a sill at x = 20), a cliff, and ground at 1 m east with a
@@ -140,4 +140,30 @@ test('a stream stepping down at a cliff (a section at its own level) falls there
         assert.deepEqual(c.dir, [1, 0]);
         assert.equal(c.foot[2], Math.fround(2.5));
     }
+});
+
+test('over a diagonal lip the view draws one sheet falling straight off it, not panes along the grid crossing at each step', () => {
+    // A pond on a plateau south-west of the line x + y = 30, its edge a staircase of samples; a pool under the cliff.
+    const a = Area.create('fd', 4, 'flat', 5);
+    a.created = 'test';
+    for (let j = 0; j < a.ny; j++)
+        for (let i = 0; i < a.nx; i++) {
+            const d = i * S + j * S,
+                inside = Math.abs(i * S - j * S) < 12;
+            a.heights[j * a.nx + i] = d < 30 ? (inside && d > 14 ? 7 : 8) : d < 30.7 ? (inside ? 7.52 : 8) : inside && d > 31.5 ? 0.3 : 1;
+        }
+    a.water = [
+        { i: Math.round(11 / S), j: Math.round(11 / S), level: 7.5, id: 1 },
+        { i: Math.round(18 / S), j: Math.round(18 / S), level: 0.8, id: 2 },
+    ];
+    a.floodWater();
+    const found = fallColumns(a),
+        cols = sheetColumns(a, found);
+    assert.ok(found.length > 20, `${found.length} found`);
+    assert.ok(cols.length < found.length * 0.75, `${cols.length} of ${found.length}: one a sample`);
+    const diagonal = cols.filter(c => Math.abs(c.dir[0] - Math.SQRT1_2) < 0.05 && Math.abs(c.dir[1] - Math.SQRT1_2) < 0.05);
+    assert.ok(diagonal.length > cols.length * 0.8, `${diagonal.length} of ${cols.length} fall straight off the lip`);
+    // One sheet: its two ends fade out, not every step's pane.
+    const { edge } = fallStrips(cols, a.sizeY);
+    assert.ok(edge.filter(e => e === 1).length <= 4 * (ROWS - 1) * 3, `${edge.filter(e => e === 1).length / ((ROWS - 1) * 3)} open sides`);
 });

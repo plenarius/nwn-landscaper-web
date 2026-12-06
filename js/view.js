@@ -14,7 +14,7 @@ import { KEEP_BUFFER } from './desktop.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { SPACING, TILE, VOID_BELOW, CHASM_DARK, SHALLOW, uprightFoot, uprightShift } from './area.js';
 import { waterMesh, WATER_FILM } from './watermesh.js';
-import { FLOW_SPEED, fallColumns, fallStrips, flowTexture } from './falls.js';
+import { FLOW_SPEED, fallStrips, flowTexture, sheetColumns } from './falls.js';
 import { REACH, groundNormals } from './normals.js';
 import { fogRange, waterView, workShare } from './atmosphere.js';
 import { BOUNCE, shadeArea, shadeChanged, SHADE_STEP } from './shade.js';
@@ -2337,7 +2337,7 @@ export class View {
             this.falls.material.dispose();
         }
         this.falls = null;
-        const { pos, v, edge, uv } = fallStrips(fallColumns(this.area), this.area.sizeY);
+        const { pos, v, edge, uv } = fallStrips(sheetColumns(this.area), this.area.sizeY);
         if (!pos.length) return;
         const geo = new THREE.BufferGeometry();
         geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));

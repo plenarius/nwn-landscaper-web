@@ -229,6 +229,60 @@ export function fallColumns(area) {
     return out;
 }
 
+/**
+ * The columns the view draws for `area`'s falls: `cols` (fallColumns'), but each sample's found falls that face about the same
+ * way as one, falling straight off the water's edge, not along the grid (the engine's falls.rs `sheet_columns`); along the grid
+ * a diagonal edge drew a pane a sample wide each way at every step, crossed at odd angles.
+ */
+export function sheetColumns(area, cols = fallColumns(area)) {
+    const t = terrainOf(area),
+        bySample = new Map(),
+        out = [];
+    for (const c of cols) {
+        // (a drawn fall's columns as they are)
+        if (!Number.isInteger(c.dir[0]) || !Number.isInteger(c.dir[1]) || c.start[0] % SPACING || c.start[1] % SPACING) {
+            out.push(c);
+            continue;
+        }
+        const k = `${Math.round(c.start[0] / SPACING)},${Math.round(c.start[1] / SPACING)}`;
+        if (!bySample.has(k)) bySample.set(k, []);
+        bySample.get(k).push(c);
+    }
+    for (const [k, axis] of bySample) {
+        const [i, j] = k.split(',').map(Number),
+            top = t.water(i * SPACING, j * SPACING);
+        // The way the edge faces out: away from the low ground and lower water within 2 samples (high banks don't count).
+        let nx = 0,
+            ny = 0;
+        for (let dj = -2; dj <= 2; dj++)
+            for (let di = -2; di <= 2; di++) {
+                if (!di && !dj) continue;
+                const x = (i + di) * SPACING,
+                    y = (j + dj) * SPACING,
+                    w = t.water(x, y),
+                    low = w === null ? t.ground(x, y) < top - BRINK : w < top - MIN_DROP;
+                if (low) {
+                    nx += di / (di * di + dj * dj);
+                    ny += dj / (di * di + dj * dj);
+                }
+            }
+        const l = Math.hypot(nx, ny);
+        if (top === null || l < 1e-3) {
+            out.push(...axis);
+            continue;
+        }
+        const n = [nx / l, ny / l],
+            dot = c => c.dir[0] * n[0] + c.dir[1] * n[1],
+            facing = axis.filter(c => dot(c) > 0.2);
+        out.push(...axis.filter(c => dot(c) <= 0.2));
+        if (!facing.length) continue;
+        const own = facing.reduce((a, b) => (dot(b) > dot(a) ? b : a));
+        const c = dot(own) > 0.995 ? null : march(t, [i * SPACING, j * SPACING], n, top);
+        out.push(c ? { ...c, dir: n } : own);
+    }
+    return out;
+}
+
 /** The flow texture's metres across a repeat, and how its coordinate runs down (repeats per square-root metre fallen), as the
  *  engine maps it; and the repeats a second it scrolls down by. */
 export const FLOW_ACROSS = 3,
@@ -277,17 +331,25 @@ export function fallStrips(cols, sizeY) {
         if (!cell.has(k)) cell.set(k, []);
         cell.get(k).push(c);
     }
-    /** The column whose start lies about a sample from `c`'s to side `side` (+1: right of the way it falls), falling alike. */
+    /** The nearest column among the 8 samples round `c`'s to side `side` (+1: right of the way it falls), falling alike: a
+     *  diagonal edge's neighbours lie a diagonal away. */
     const beside = (c, side) => {
-        const x = c.start[0] + c.dir[1] * side * SPACING,
-            y = c.start[1] - c.dir[0] * side * SPACING;
         let best = null,
-            near = SPACING * 0.6;
+            near = Infinity;
         for (let di = -1; di <= 1; di++)
             for (let dj = -1; dj <= 1; dj++)
-                for (const o of cell.get(key(x + di * SPACING, y + dj * SPACING)) ?? []) {
-                    const d = Math.hypot(o.start[0] - x, o.start[1] - y);
-                    if (o !== c && d < near && o.dir[0] * c.dir[0] + o.dir[1] * c.dir[1] > 0.7) {
+                for (const o of cell.get(key(c.start[0] + di * SPACING, c.start[1] + dj * SPACING)) ?? []) {
+                    const ox = o.start[0] - c.start[0],
+                        oy = o.start[1] - c.start[1],
+                        across = (ox * c.dir[1] - oy * c.dir[0]) * side,
+                        d = Math.hypot(ox, oy);
+                    if (
+                        o !== c &&
+                        across > 0.25 * SPACING &&
+                        d < SPACING * 1.5 &&
+                        d < near &&
+                        o.dir[0] * c.dir[0] + o.dir[1] * c.dir[1] > 0.6
+                    ) {
                         best = o;
                         near = d;
                     }
