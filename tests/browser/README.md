@@ -14,8 +14,10 @@ It works round what each first attempt ran into:
 - **Software GL:** Chromium runs on its own Xvfb display with Mesa's OpenGL (WebGL2 on llvmpipe, about 3 times faster than
   SwiftShader), or headless with SwiftShader where Xvfb isn't installed.
 - **A lost view:** on a loaded machine the software GL can lose its WebGL context, and every capture after is blank. Opening
-  the page and `screenshot()` check for it (a lost context, a shader that didn't compile, a blank view) and then load the page
-  again once (the area is autosaved; the camera put back) and try once more; a second failure fails the run, saying why.
+  the page and `screenshot()` check the view (a lost context, a shader that didn't compile, a blank view); when the context
+  was lost, they load the page again once (the area is autosaved; the camera put back) and try once more. A second loss
+  fails the run, as does a view that fails with its context alive (a real bug). The reload clears the page's undo history,
+  so an undo or redo after it (`press('Control+z')`, `apply({ type: 'undo' })`) fails saying so, instead of timing out.
   Chromium runs without its GPU watchdog, which lost the context when one slow frame outlasted it, and without its block on
   3D for a page that lost it a few times, which made the page's next load lose it again. `lost-view.js` checks it.
 - **Runs side by side:** Xvfb picks its own display (`-displayfd`), taking the first one whose socket it can bind, so two runs
@@ -78,7 +80,7 @@ node tests/browser/lost-view.js               # lost-view-*.png in tests/browser
 ```
 
 `lost-view.js` loses the view's WebGL context on purpose, twice, and checks each screenshot after comes back drawn from the
-camera where it was.
+camera where it was; then that a view hidden with its context alive fails, and an undo after the reloads fails saying why.
 
 ```sh
 node tests/browser/draw-waterfalls.js         # waterfalls-*.png in tests/browser/out/

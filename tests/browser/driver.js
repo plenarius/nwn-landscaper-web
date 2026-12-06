@@ -260,10 +260,25 @@ export class Editor {
         try {
             await this.drawing();
         } catch (err) {
-            if (!again || !err.view) throw err;
+            if (!again || !err.view || !(await this.contextLost())) throw err;
             this.lost(err, 'loading the page again');
             await this.load(query, { again: false });
         }
+    }
+
+    /** Whether the view's WebGL context was lost since the page last loaded: the context now, or Chrome's word of it. Only that
+     *  is tried again: a view that draws nothing with its context alive is a bug, and fails. */
+    async contextLost() {
+        const now = await this.eval(() => window.landscaper?.view?.renderer?.getContext().isContextLost() ?? false).catch(() => false);
+        return now || this.errors.slice(this.since ?? 0).some(e => e.includes('CONTEXT_LOST'));
+    }
+
+    /** Throws when the page was loaded again after a lost view, so its undo history (in the page) is gone: `what` needs it. */
+    history(what) {
+        if (this.historyGone)
+            throw new Error(
+                `${what} needs the undo history, but the page was loaded again after its view was lost (taking ${this.historyGone}), which cleared it: run again on a quieter machine`,
+            );
     }
 
     /** Notes view failure `err`, whose page errors the next check no longer reads, and what is done about it. */
@@ -481,6 +496,7 @@ export class Editor {
      * the command changed (`rect`, `curve`...). `window.landscaper.edit()` applies a command too, but leaves the view as it was.
      */
     async apply(cmd) {
+        if (cmd?.type === 'undo' || cmd?.type === 'redo') this.history(`applying ${cmd.type}`);
         let r;
         try {
             r = await this.eval(c => {
@@ -686,6 +702,7 @@ export class Editor {
     /** Presses `key` (Playwright's names: 'Enter', 'Escape', 'Control+z', 'n') as the editor's shortcuts see it: a field that
      *  has the focus is left first, as the editor passes over keys typed into one. */
     async press(key) {
+        if (/^(Control|Meta)\+(Shift\+)?[zy]$/i.test(key)) this.history(`pressing ${key}`);
         await this.eval(() => {
             const e = document.activeElement;
             if (e && e !== document.body && e.matches('input, select, textarea, button, [contenteditable]')) e.blur();
@@ -710,16 +727,19 @@ export class Editor {
     /**
      * A PNG of the page (`clip` { x, y, width, height } in CSS pixels, or `view: true` for the 3D view alone) written to `path`.
      * Through Chrome's own Page.captureScreenshot: Playwright's screenshot waits for steady frames, which the view never gives.
-     * When the view isn't drawing (its WebGL context lost) or comes back blank, the page is loaded again, the camera where it
-     * was, and the picture taken once more (a loaded machine's software GL can lose it); a second failure throws.
+     * When the view isn't drawing or comes back blank because its WebGL context was lost (a loaded machine's software GL can
+     * lose it), the page is loaded again, the camera where it was, and the picture taken once more; a second failure throws,
+     * as does any with the context alive. The page's undo history goes with the reload: undo and redo after it throw, saying
+     * so (history()).
      */
     async screenshot(path, opts = {}) {
         try {
             return await this.capture(path, opts);
         } catch (err) {
-            if (!err.view) throw err;
+            if (!err.view || !(await this.contextLost())) throw err;
             this.lost(err, `loading the page again for ${path}`);
             await this.recover();
+            this.historyGone = path;
             return this.capture(path, opts);
         }
     }
