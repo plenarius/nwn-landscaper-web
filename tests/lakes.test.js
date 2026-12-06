@@ -845,6 +845,10 @@ test("a canvas saved the old way whose pieces were recut since finds its area fr
         delete hd.curves[0].frame;
         // (how deep it cut each bed sample past the old edge, as the old format kept)
         hd.curves[0].carried = hd.curves[0].bed.filter(e => !inside(e[0])).map(e => [e[0], e[1] - e[2]]);
+        // (ground kept by hand past the edge was in the bed but not carried: out at the canvas's edge, and one sample past the area's)
+        const kept = [k(c, 139.375, 70), k(c, 90.625, 30)].map(key => [key, c.heights[key], c.heights[key], 0]);
+        hd.curves[0].carried = hd.curves[0].carried.filter(e => !kept.some(q => q[0] === e[0]));
+        hd.curves[0].bed = [...hd.curves[0].bed.filter(e => !kept.some(q => q[0] === e[0])), ...kept].sort((p, q) => p[0] - q[0]);
         const d = CanvasArea.fromHeader({ header: hd, version: 'v', blocks: {} }, {});
         d.heights.set(c.heights);
         d.materials.set(c.materials);
@@ -852,8 +856,9 @@ test("a canvas saved the old way whose pieces were recut since finds its area fr
         assert.deepEqual(d.curves[0].frame, frame, label);
         applyCommand(d, { ...eastSea({ level: 4.6, anchors: d.curves[0].anchors }), id: d.curves[0].id });
         let off = 0;
-        for (let i = 0; i < d.heights.length; i++) if (Math.abs(d.heights[i] - want.heights[i]) > 0.011) off++;
-        assert.equal(off, 0, `${label}: the same sea as the canvas as made`);
+        for (let i = 0; i < d.heights.length; i++)
+            if (!kept.some(q => q[0] === i) && Math.abs(d.heights[i] - want.heights[i]) > 0.011) off++;
+        assert.equal(off, 0, `${label}: the same sea as the canvas as made, but the ground kept by hand`);
     }
 });
 

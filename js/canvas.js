@@ -77,26 +77,26 @@ const HEADER_FIELDS = [
 /**
  * Coast record `r` as a canvas saved before kept it, how deep each sample past its old area's edge was cut (`carried`), with
  * where that area lies instead (`frame`, roads.js coastOnto). Make a canvas centres the area with the same room on every side,
- * and the coast's bed reaches that area's edge, its samples past it the carried ones: so the nearest the rest of its bed comes
- * to the canvas's edge is the room. (Piece 1 tells it too, but only until pieces are recut.) Others as they are.
+ * and every carried sample lies in that room, the sea crossing the edge carried from the first sample past it: so the room
+ * reaches one sample further in than the carried sample furthest from the canvas's edge, rounded up to whole tiles. (Its bed
+ * isn't a guide: ground kept by hand past the edge was in it too. Piece 1 tells it only until pieces are recut.)
  */
 function carriedToFrame(r, c) {
     if (r?.carried === undefined) return r;
     const { carried, ...out } = r,
         t = TILE / SPACING,
-        { nx, ny } = c,
-        past = new Set(carried.map(e => e[0]));
-    let near = Infinity;
-    for (const [k] of r.bed) {
-        if (past.has(k)) continue;
+        { nx, ny } = c;
+    let far = -1;
+    for (const [k] of carried) {
         const i = k % nx,
             j = (k / nx) | 0;
-        near = Math.min(near, i, nx - 1 - i, j, ny - 1 - j);
+        far = Math.max(far, Math.min(i, nx - 1 - i, j, ny - 1 - j));
     }
-    let room = near === Infinity ? null : Math.floor(near / t) * t;
+    let room = far < 0 ? null : Math.ceil((far + 1) / t) * t;
     if (room === null) {
-        const p = c.canvas.pieces.find(q => q.id === 1);
-        if (p && Number.isInteger(p.x) && p.x === p.y && 2 * p.x + p.w === c.tiles) room = p.x * t;
+        const p = c.canvas.pieces.find(q => q.id === 1),
+            ph = p?.h ?? p?.w;
+        if (p && Number.isInteger(p.x) && p.x === p.y && 2 * p.x + p.w === c.tiles && 2 * p.y + ph === c.tilesY) room = p.x * t;
     }
     if (room !== null && nx - 2 * room >= 2 && ny - 2 * room >= 2) out.frame = [room, room, nx - 2 * room, ny - 2 * room];
     return out;
