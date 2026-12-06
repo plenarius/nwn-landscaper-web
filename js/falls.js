@@ -440,8 +440,8 @@ export function flowTexture(w = 128, h = 256) {
         return column(xi) + (column(xi + 1) - column(xi)) * ease(x - xi);
     };
     const out = new Uint8Array(w * h * 4),
-        base = [0.66, 0.77, 0.76],
-        top = [0.93, 0.97, 0.96];
+        base = [0.78, 0.86, 0.86],
+        top = [0.97, 0.99, 0.99];
     for (let y = 0; y < h; y++)
         for (let x = 0; x < w; x++) {
             const u = x / w,
@@ -449,10 +449,11 @@ export function flowTexture(w = 128, h = 256) {
                 streak =
                     0.45 * noise(u, v, 18, 2, 1) + 0.3 * noise(u, v, 36, 4, 2) + 0.15 * noise(u, v, 72, 6, 3) + 0.1 * noise(u, v, 9, 1, 4),
                 f0 = Math.min(1, Math.max(0, streak * 0.75 + noise(u, v, 3, 3, 5) * 0.25 + (noise(u, v, 96, 48, 6) - 0.5) * 0.12)),
-                f = Math.min(1, Math.max(0, (f0 - 0.3) / 0.45)),
+                // (heavier and lighter bands across the sheet, as the game's, so the streaks aren't even)
+                f = Math.min(1, Math.max(0, ((f0 - 0.3) / 0.45) * (0.45 + 0.9 * noise(u, v, 5, 1, 12)))),
                 k = (y * w + x) * 4;
             for (let c = 0; c < 3; c++) out[k + c] = Math.round((base[c] + (top[c] - base[c]) * f) * 255);
-            out[k + 3] = Math.round((0.3 + 0.62 * f ** 1.3) * 255);
+            out[k + 3] = Math.round((0.42 + 0.55 * f ** 1.2) * 255);
         }
     return out;
 }
