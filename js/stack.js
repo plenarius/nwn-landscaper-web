@@ -32,10 +32,10 @@ import {
     SHOULDER_MAX,
 } from './roads.js';
 import { SPACING } from './area.js';
-import { cutStream, streamBodies, streamReach, bedPath, streamBandOf, bedSamplesOf, FLOOD_WORK_MAX } from './streams.js';
+import { cutStream, streamBodies, streamReach, bedPath, streamBandOf, streamBandBanks, bedSamplesOf, FLOOD_WORK_MAX } from './streams.js';
 import { widest } from './sections.js';
 import { cliffPlan } from './cliffs.js';
-import { coastBandOf, coastBanksOf, frameBandOf, bandBanks } from './lakes.js';
+import { coastBandOf, coastBanksOf, frameBandOf } from './lakes.js';
 import { waterNow, plannedWater, mouthsOf, withMouths, solveWater, pondsOf } from './joins.js';
 
 /** The heights curve `c` owns as Maps, sample to [beneath, its own]: `{ area, band }` (a stream's: its bed, but what the builder
@@ -181,7 +181,7 @@ function layStack(area, before, after, id, fixed, retry) {
     if (inPlace && N.featureKind === 'stream' && !N.shape && area.band) {
         const b = streamBandOf(area, N);
         for (const k of b.keys()) reached.band.add(k);
-        if (N.level != null && b.size) for (const k of bandBanks(area, b, new Map()).keys()) reached.band.add(k);
+        if (N.level != null && b.size) for (const k of streamBandBanks(area, N, b).keys()) reached.band.add(k);
     }
     const nx = area.nx,
         bx = area.band?.nx ?? 0;

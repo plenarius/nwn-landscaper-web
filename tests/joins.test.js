@@ -117,6 +117,24 @@ test('a stream a metre or more over the water it runs into steps down as a water
     assert.ok(propose(a, 'waterfall', { rand: seeded(2) }).length, 'spray at its foot');
 });
 
+test("down a steep hillside to the lake, a stream's mouth cuts no groove over its own water: it falls over its lip", () => {
+    // The ground falls 3 m a metre from x 22 down to the lake's shore ground at 10.
+    const a = ground(x => Math.max(10, Math.min(16, 10 + (27 - x) * 3)));
+    applyCommand(a, lake());
+    applyCommand(a, stream({ level: 14.5 }));
+    a.floodWater();
+    const s = a.curves[1];
+    assert.ok(s.mouths?.length, 'a mouth');
+    assert.equal(wet(a, 12, 30), 14.5);
+    const lip = along(a, 6, 40).findIndex(([, l]) => Number.isNaN(l));
+    for (let x = along(a, 6, 40)[lip][0]; x < 30; x += S)
+        if (Number.isNaN(wet(a, x, 30))) assert.ok(h(a, x, 30) <= 14.52 + 1e-6, `no groove over the lip at ${x}: ${h(a, x, 30)}`);
+    assert.ok(
+        fallColumns(a).some(c => Math.abs(c.start[1] - 30) < 2 && c.wet && Math.abs(c.foot[2] - 7) < 0.05),
+        'it falls into the lake',
+    );
+});
+
 test("higher water backs up a stream that reaches it, until the stream's bed rises over its level", () => {
     // A wet stream lower than the lake: the lake's water fills its bed.
     const a = ground();
@@ -372,7 +390,7 @@ export function joinsArea() {
         ],
         level: 7,
     });
-    // Into it from the north 0.6 m higher (rapids), and from the south 2.5 m higher (a fall).
+    // Into it from the south 0.6 m higher (rapids), and from the north 2.5 m higher (a fall).
     applyCommand(a, {
         ...L(),
         anchors: [
@@ -402,9 +420,9 @@ test('the joins area: every kind of join in one area, as the engine checks it an
     const cols = fallColumns(a);
     assert.ok(
         cols.some(c => c.wet && Math.abs(c.start[0] - 58) < 3),
-        'a fall from the south',
+        'a fall from the north',
     );
-    assert.ok(!cols.some(c => Math.abs(c.start[0] - 60) < 3 && c.start[1] < 45), 'no fall from the north');
+    assert.ok(!cols.some(c => Math.abs(c.start[0] - 60) < 3 && c.start[1] < 45), 'no fall from the south');
     const { writeFileSync } = await import('node:fs');
     if (process.env.WATER_JOINS_AREA) writeFileSync(process.env.WATER_JOINS_AREA, JSON.stringify(a.toJSON()));
     if (process.env.WATER_JOINS_FIXTURE) {

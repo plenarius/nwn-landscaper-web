@@ -37,7 +37,17 @@ import {
     curveNoun,
 } from './roads.js';
 import { checkSections, profileReach, widest, gentlest } from './sections.js';
-import { checkShape, validShape, shapeReach, shapeBed, shapePath, coastBandOf, coastBanksOf, frameBandOf, bandBanks } from './lakes.js';
+import {
+    checkShape,
+    validShape,
+    shapeReach,
+    shapeBed,
+    shapePath,
+    coastBandOf,
+    coastBanksOf,
+    frameBandOf,
+    BAND_BANK_REACH,
+} from './lakes.js';
 
 /** How far a step's lip stands over the higher water, so it holds that water (m). */
 export const SILL = 0.02;
@@ -192,7 +202,8 @@ export function levelsOf(grid, s, path = curvePath(s.anchors), prof = curveProfi
     const along = [0];
     for (let k = 1; k < path.length; k++) along.push(along[k - 1] + Math.hypot(path[k].x - path[k - 1].x, path[k].y - path[k - 1].y));
     const seen = new Map(),
-        mouths = new Map();
+        mouths = new Map(),
+        own = new Map();
     const levelAt = k => {
         let v = seen.get(k);
         if (v !== undefined) return v;
@@ -212,15 +223,22 @@ export function levelsOf(grid, s, path = curvePath(s.anchors), prof = curveProfi
                 at = along[q] + t * (along[q + 1] - along[q]);
             }
         }
-        const m = mouthAt(s, at);
-        v = Math.fround(m >= 0 ? s.mouths[m][2] : prof ? prof.at(at).level : s.level);
+        const m = mouthAt(s, at),
+            mine = Math.fround(prof ? prof.at(at).level : s.level);
+        v = m >= 0 ? Math.fround(s.mouths[m][2]) : mine;
         seen.set(k, v);
         mouths.set(k, m);
+        own.set(k, mine);
         return v;
     };
     levelAt.mouth = k => {
         levelAt(k);
         return mouths.get(k);
+    };
+    // (its own water's level there, a mouth's past: no ground its mouth cuts stands over it)
+    levelAt.own = k => {
+        levelAt(k);
+        return own.get(k);
     };
     return levelAt;
 }
@@ -248,8 +266,7 @@ export function streamBandOf(area, s) {
     const path = curvePath(s.anchors),
         prof = curveProfile(s),
         off = band.offset,
-        total = pathLength(path),
-        at = a => (prof ? prof.at(a) : { depth: s.depth, level: s.level, r: s.width / 2 }),
+        at = a => (prof ? prof.at(a) : { depth: s.depth, level: s.level }),
         put = (k, depth, level) => {
             const i = k % band.nx;
             if (depth > 0 && !band.inArea(i, (k - i) / band.nx, area) && !(out.get(k)?.depth >= depth)) out.set(k, { depth, level });
@@ -259,24 +276,61 @@ export function streamBandOf(area, s) {
         const v = at(f.s[n]);
         put(f.keys[n], bedDepth(f.d[n], 2 * f.r[n], v.depth), v.level ?? s.level);
     }
+    for (const e of outEnds(area, s, path, prof)) {
+        const g = pathReach(band, e.line(Math.hypot(off, off) + e.r + OUT_PAST), e.r, off);
+        for (let n = 0; n < g.keys.length; n++) put(g.keys[n], bedDepth(g.d[n], 2 * e.r, e.depth), e.level);
+    }
+    return new Map([...out].sort((x, y) => x[0] - y[0]));
+}
+
+/** Where stream `s` (its `path` and `prof`) runs out through the area's edge: each end whose bed reaches the edge from inside,
+ *  heading out that way, as `{ r, depth, bank, level, line(L) }`, `line` the straight run on from that end `L` metres. */
+function outEnds(area, s, path, prof) {
     const W = (area.nx - 1) * SPACING,
-        H = (area.ny - 1) * SPACING;
+        H = (area.ny - 1) * SPACING,
+        total = pathLength(path),
+        out = [];
     for (const [p, q, a] of [
         [path[0], path[1], 0],
         [path.at(-1), path.at(-2), total],
     ]) {
         const l = Math.hypot(p.x - q.x, p.y - q.y);
         if (!(l > 0) || p.x < 0 || p.y < 0 || p.x > W || p.y > H) continue;
-        const v = at(a),
-            r = prof ? (prof.at(a).r ?? s.width / 2) : s.width / 2,
+        const v = prof ? prof.at(a) : null,
+            r = v?.r ?? s.width / 2,
             dx = (p.x - q.x) / l,
             dy = (p.y - q.y) / l;
-        // (out through the edge its bed reaches, heading that way)
-        const out_ = [p.x - r <= 0 && dx < -0.3, p.x + r >= W && dx > 0.3, p.y - r <= 0 && dy < -0.3, p.y + r >= H && dy > 0.3];
-        if (!out_.some(Boolean)) continue;
-        const L = Math.hypot(off, off) + r + OUT_PAST,
-            g = pathReach(band, [p, { x: p.x + dx * L, y: p.y + dy * L }], r, off);
-        for (let n = 0; n < g.keys.length; n++) put(g.keys[n], bedDepth(g.d[n], 2 * r, v.depth), v.level ?? s.level);
+        if (![p.x - r <= 0 && dx < -0.3, p.x + r >= W && dx > 0.3, p.y - r <= 0 && dy < -0.3, p.y + r >= H && dy > 0.3].some(Boolean))
+            continue;
+        out.push({
+            r,
+            depth: v?.depth ?? s.depth,
+            bank: v?.bank ?? BANK_SLOPE,
+            level: v?.level ?? s.level,
+            line: L => [p, { x: p.x + dx * L, y: p.y + dy * L }],
+        });
+    }
+    return out;
+}
+
+/** Stream `s`'s banks past the area's edge: the band samples beside its bed there, out to BAND_BANK_REACH, as a Map to how far
+ *  past its bed's edge each lies (m), measured as the area's banks are, from its line and the straight run on past its ends. */
+export function streamBandBanks(area, s, bed) {
+    const band = area.band,
+        out = new Map();
+    if (!band || s.shape || !bed.size) return out;
+    const path = curvePath(s.anchors),
+        prof = curveProfile(s),
+        off = band.offset,
+        put = (k, e) => {
+            const i = k % band.nx;
+            if (e > 0 && !bed.has(k) && !band.inArea(i, (k - i) / band.nx, area) && !(out.get(k) <= e)) out.set(k, e);
+        };
+    const f = curveReach(band, path, s, prof, BAND_BANK_REACH, off);
+    for (let n = 0; n < f.keys.length; n++) put(f.keys[n], f.d[n] - f.r[n]);
+    for (const e of outEnds(area, s, path, prof)) {
+        const g = pathReach(band, e.line(Math.hypot(off, off) + e.r + OUT_PAST), e.r + BAND_BANK_REACH, off);
+        for (let n = 0; n < g.keys.length; n++) put(g.keys[n], g.d[n] - e.r);
     }
     return new Map([...out].sort((x, y) => x[0] - y[0]));
 }
@@ -310,7 +364,7 @@ function bedOf(ground, s) {
         path,
         prof,
         band: () => new Map([...bandOf()].map(([k, v]) => [k, v.depth])),
-        banks: () => bandBanks(ground, bandOf(), depth),
+        banks: () => streamBandBanks(ground, s, bandOf()),
         bandLevel: k => bandOf().get(k)?.level,
         at: k => foot.get(k),
         slope: prof ? prof.bankMin : BANK_SLOPE,
@@ -329,9 +383,18 @@ export const bedSamplesOf = (ground, s) => bedOf(ground, s).depth.keys();
  */
 function footOf(ground, path, s, prof, extra) {
     const out = new Map();
+    // (an end running out through the edge runs straight on to it, so the bed and banks there are the band's, without a seam)
+    if (ground.band)
+        for (const e of outEnds(ground, s, path, prof)) {
+            const g = pathReach(ground, e.line(e.r + extra + OUT_PAST), e.r + extra);
+            for (let n = 0; n < g.keys.length; n++) out.set(g.keys[n], { d: g.d[n], r: e.r, depth: e.depth, bank: e.bank });
+        }
+    const add = (k, v) => {
+        if (!(out.get(k)?.d <= v.d)) out.set(k, v);
+    };
     if (!prof) {
         const r = s.width / 2;
-        for (const [k, d] of streamFootprint(ground, path, s.width + 2 * extra)) out.set(k, { d, r, depth: s.depth, bank: BANK_SLOPE });
+        for (const [k, d] of streamFootprint(ground, path, s.width + 2 * extra)) add(k, { d, r, depth: s.depth, bank: BANK_SLOPE });
         return out;
     }
     const f = profileReach(ground, path, prof, extra, 0, work => {
@@ -340,7 +403,7 @@ function footOf(ground, path, s, prof, extra) {
     if (f.keys.length > STREAM_SAMPLES_MAX) throw new Error('the stream is too long or wide: draw it in shorter pieces');
     for (let n = 0; n < f.keys.length; n++) {
         const v = prof.at(f.s[n]);
-        out.set(f.keys[n], { d: f.d[n], r: f.r[n], depth: v.depth, bank: v.bank });
+        add(f.keys[n], { d: f.d[n], r: f.r[n], depth: v.depth, bank: v.bank });
     }
     return out;
 }
@@ -395,7 +458,10 @@ export function cutStream(
     for (const [k, want] of foot) {
         if (past(k) || !cuts(k, 'bed lies')) continue;
         const under = ground.heights[k],
-            owned = Math.fround(Math.min(under, (wet && !face(k, shaped.at(k), under) ? levelAt(k) : under) - want));
+            faced = face(k, shaped.at(k), under),
+            // (down a mouth's face, its groove never higher than the lip over the stream's own water: it falls over it)
+            lip = faced && levelAt.mouth(k) >= 0 ? levelAt.own(k) + SILL : Infinity,
+            owned = Math.fround(Math.min(under, lip, (wet && !faced ? levelAt(k) : under) - want));
         bed.push([k, under, owned]);
         cut.set(k, under - owned);
         ground.heights[k] = owned;

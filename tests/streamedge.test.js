@@ -141,3 +141,25 @@ test("a stream's bed past the edge goes with the area onto a canvas made from it
     applyCommand(c, { type: 'curveRemove', id: c.curves[0].id });
     assert.deepEqual([...c.heights], [...ref.heights]);
 });
+
+test('a stream ending inside the edge runs straight on to it: its bed and banks the same either side of the edge, no seam', () => {
+    // Ends 1 m in from the west edge, wet, and dry.
+    for (const level of [4.5, undefined]) {
+        const a = ground();
+        applyCommand(
+            a,
+            east({
+                anchors: [
+                    { x: 20, y: 20 },
+                    { x: 1, y: 20 },
+                ],
+                level,
+            }),
+        );
+        const at = (x, y) => (x < 0 ? bandAt(a, x, y) : a.heights[Math.round(y / S) * a.nx + Math.round(x / S)]);
+        for (let y = 14; y <= 26; y += S) {
+            const row = [-1.25, -0.625, 0, 0.625, 1.25, 2.5].map(x => at(x, y));
+            assert.ok(Math.max(...row) - Math.min(...row) < 0.011, `level ${level}, y ${y}: ${row}`);
+        }
+    }
+});

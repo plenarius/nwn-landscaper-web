@@ -44,6 +44,7 @@ const streams = () => ed.eval(() => window.landscaper.area().curves.filter(c => 
 async function stream(points, level, what) {
     const before = await state(),
         n = await streams();
+    await ed.frameAll({ top: true });
     await ed.clickElement('#drawStream');
     await ed.setInput('#drawWidth', 3);
     await ed.setInput('#drawDepth', 1);
@@ -139,7 +140,14 @@ try {
     await ed.screenshot(join(out, 'joins-3-tributary.png'), { view: true });
 
     // 4. Into the lake from the south 2.5 m higher, cut into a hill: it steps down at its mouth, over a sill, as a fall.
-    await ed.apply({ type: 'stroke', tool: 'raise', radius: 8, strength: 4, points: [{ x: 46, y: 56, dt: 3 }] });
+    for (let n = 0; n < 3; n++)
+        await ed.apply({
+            type: 'stroke',
+            tool: 'raise',
+            radius: 10,
+            strength: 6,
+            points: [50, 54, 58].map(y => ({ x: 46, y, dt: 3 })),
+        });
     const high = await stream(
         [
             [46, 56],
