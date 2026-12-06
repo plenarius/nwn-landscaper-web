@@ -542,11 +542,11 @@ const HANDLERS = {
                 if (cmd.level) curve.level = true;
                 if (cmd.ford) curve.ford = true;
             }
-            // (a stream or a cliff changed keeps its place in the stack: it is the ground; a road changed, or any new curve,
-            // goes on top; but a stream goes under the fords it crosses, so they dip through it whichever was drawn first, and a
+            // (a stream or a cliff changed keeps its place in the stack: it is the ground; so does a road whose paint alone
+            // changed; a road changed otherwise, or any new curve, goes on top; but a stream goes under the fords it crosses, so they dip through it whichever was drawn first, and a
             // lake or a coast under the levelled roads beside it)
             let after =
-                old && (cmd.featureKind === 'stream' || cmd.featureKind === 'cliff')
+                old && (cmd.featureKind === 'stream' || cmd.featureKind === 'cliff' || sameLine(old, curve))
                     ? area.curves.map(c => (c === old ? curve : c))
                     : [...area.curves.filter(c => c !== old), curve];
             if (curve.featureKind === 'stream') after = underRoads(area, after, curve, old);
@@ -1047,14 +1047,15 @@ function stacked(area, { old, plan }, id) {
     };
 }
 
-/** The curves drawn over curve `old` (one of area.curves, or null) whose paint meets its own, or, for a stream changed in its
- *  place or drawn under a road, its new record's `next` reach (painted or not: a causeway paints its faces in the bed), in
+/** The curves drawn over curve `old` (one of area.curves, or null) whose paint meets its own, or, for a stream changed,
+ *  removed or drawn under a road, its reach before or after (painted or not: a causeway paints its faces in the bed), in
  *  the list's order (`after`: the curves as they will be). */
 function paintedOver(area, old, next, after) {
     const keys = new Set(old ? paintKeys(old) : []),
         bandKeys = new Set(old ? paintKeys(old, true) : []);
-    if (next?.featureKind === 'stream')
-        for (const k of pathReach(area, bedPath(next), next.shape ? shapeReach(next) : widest(next) / 2).keys) keys.add(k);
+    for (const s of [old, next])
+        if (s?.featureKind === 'stream')
+            for (const k of pathReach(area, bedPath(s), s.shape ? shapeReach(s) : widest(s) / 2).keys) keys.add(k);
     if (!keys.size && !bandKeys.size) return [];
     const over = new Set(old ? area.curves.slice(area.curves.indexOf(old) + 1) : []);
     if (next) {
@@ -1068,14 +1069,14 @@ function paintedOver(area, old, next, after) {
 /** `after` (the curves, stream `s` among them; `old` its record before, if changed) with `s` moved down under the lowest road
  *  over it that the stack lays above it whichever was drawn first: a levelled road with `ford` whose heights reach its bed,
  *  and for a lake or a coast a levelled road whose bank may reach it but whose middle its bed doesn't (so the road's bank
- *  keeps off its water: roads.js waterApart), above any causeway it crosses (one it crosses is cut). A lake or a coast
+ *  keeps off its water: roads.js waterApart), unless it crosses a causeway (which it cuts). A lake or a coast
  *  changed to cross a causeway drawn before it, that it was under by that rule, goes back over it (ids follow drawing). */
 function underRoads(area, after, s, old) {
     const near = c => {
         const reach = new Set(pathReach(area, bedPath(c), streamReach(c)).keys),
             bed = c.shape ? new Set(bedSamplesOf(area, c)) : null;
         return r => {
-            if (!r.level) return null;
+            if (r.featureKind !== 'road' || !r.level) return null;
             if (r.ford && (roadHeightsOf(r).area?.keys ?? []).some(q => reach.has(q))) return 'under';
             if (!bed) return null;
             if (pathReach(area, curvePath(r.anchors), SPACING).keys.some(q => bed.has(q))) return r.ford ? null : 'across';
@@ -1095,11 +1096,23 @@ function underRoads(area, after, s, old) {
         }
     }
     const floor = s.shape ? out.findLastIndex((c, k) => k < at && now(c) === 'across') : -1;
-    const k = out.findIndex((c, k) => k < at && now(c) === 'under' && (k > floor || c.ford));
+    const k = out.findIndex((c, k) => k < at && now(c) === 'under' && (floor < 0 || c.ford));
     if (k < 0) return out;
     out = out.filter(c => c !== s);
     out.splice(k, 0, s);
     return out;
+}
+
+/** Whether road `b` lies as road `a` does (its line, width and levels), only its paint changed. */
+function sameLine(a, b) {
+    return (
+        a.featureKind === 'road' &&
+        b.featureKind === 'road' &&
+        a.width === b.width &&
+        !!a.level === !!b.level &&
+        !!a.ford === !!b.ford &&
+        JSON.stringify(a.anchors) === JSON.stringify(b.anchors)
+    );
 }
 
 /** Rectangles `a` and `b` (either may be null) as one. */
