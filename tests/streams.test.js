@@ -288,10 +288,12 @@ test('streams save and open with the area, and the same commands make the same a
     assert.equal(json(o), json(a));
     assert.deepEqual(o.curves, a.curves);
     assert.equal(o.nextCurveId, 3);
-    // A damaged record isn't taken.
+    // A damaged record isn't taken; the others are, and the open says so.
     const bad = JSON.parse(json(a));
     bad.curves[0].bed[0][0] = -1;
-    assert.deepEqual(Area.fromJSON(bad).curves, []);
+    const opened = Area.fromJSON(bad);
+    assert.deepEqual(opened.curves, a.curves.slice(1));
+    assert.match(opened.openNotes[0], /^1 of its Draw curves couldn't be read/);
 });
 
 test("a live session's undo of a stream gives the area back, and its redo the stream again", async () => {
@@ -548,11 +550,11 @@ test('a painted stream saves and opens again; a stream or road saved before bed 
     const back = Area.fromJSON(JSON.parse(text));
     assert.equal(json(back), text);
     assert.ok(back.curves[1].runs.every(r => r.length === 5));
-    // A damaged one isn't taken (nor the rest, as before): paint runs without paint, or a bad soft edge.
+    // A damaged one isn't taken, the rest are: paint runs without paint, or a bad soft edge.
     for (const spoil of [c => (c.runs = [[1, 2, 0, 0, 0]]), c => (c.fade = -1)]) {
         const bad = JSON.parse(text);
         spoil(bad.curves[0]);
-        assert.deepEqual(Area.fromJSON(bad).curves, []);
+        assert.deepEqual(Area.fromJSON(bad).curves, back.curves.slice(1));
     }
 });
 

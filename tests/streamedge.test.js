@@ -142,6 +142,45 @@ test("a stream's bed past the edge goes with the area onto a canvas made from it
     assert.deepEqual([...c.heights], [...ref.heights]);
 });
 
+test('on a canvas made from its area, a stream running out of the edge keeps its channel past the old edge as it changes', async () => {
+    const { CanvasArea } = await import('../js/canvas.js');
+    const a = ground();
+    applyCommand(a, east());
+    const c = CanvasArea.fromArea(a, 'secv', 5),
+        m = 50,
+        at = (x, y = 20) => Math.round((y + m) / S) * c.nx + Math.round((x + m) / S);
+    c.floodWater();
+    // A levelled road across it inside the old area: the stream keeps its water, out to the canvas's edge.
+    applyCommand(c, {
+        type: 'curve',
+        featureKind: 'road',
+        anchors: [
+            { x: 20 + m, y: 10 + m },
+            { x: 20 + m, y: 30 + m },
+        ],
+        width: 4,
+        texture: 'grassMedium',
+        level: true,
+    });
+    c.floodWater();
+    assert.equal(c.waterLevel[at(70)], 4.5, 'its water past the old edge');
+    // Deeper there: its channel past the old edge follows, as the band would.
+    const s = c.curves.find(x => x.featureKind === 'stream');
+    applyCommand(c, { ...east({ depth: 1.2 }), anchors: s.anchors, id: s.id });
+    c.floodWater();
+    for (const x of [45, 70, 85]) {
+        assert.ok(Math.abs(c.heights[at(x)] - 3.3) < 0.02, `its bed past the old edge at ${x}: ${c.heights[at(x)]}`);
+        assert.equal(c.waterLevel[at(x)], 4.5, `its water at ${x}`);
+    }
+    assert.equal(c.heights[at(70, 26)], 5, 'its banks past the old edge as in the area');
+    // Removed, the canvas's ground as it was without it.
+    const ref = CanvasArea.fromArea(ground(), 'secv', 5);
+    applyCommand(c, { type: 'curveRemove', id: s.id });
+    const road = c.curves[0].heights;
+    assert.ok(road);
+    for (const x of [45, 70, 85]) assert.equal(c.heights[at(x)], ref.heights[at(x)], `ground again at ${x}`);
+});
+
 test('a stream ending inside the edge runs straight on to it: its bed and banks the same either side of the edge, no seam', () => {
     // Ends 1 m in from the west edge, wet, and dry.
     for (const level of [4.5, undefined]) {

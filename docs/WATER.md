@@ -34,9 +34,13 @@ The same change on the same area always makes the same water, so a live session'
 - **At one level** they are one surface: each is still its own curve's bodies, and neither counts the other as a spill.
 - **A stream over lower water steps down.** The part of its line in and beside that water is a *mouth* (`mouths`:
   `[from, to, level]`, metres along its line): its water there is the lower water's, and its bed rises in a sill 2 cm over
-  its own water right above it, the lip it falls over. Under a metre that is rapids, from a metre a fall (`falls.js`, Ambience
-  Fill's rapids and waterfall). Mouths are found when the stream is drawn or changed, and for a stream already there when
-  lower water is drawn beside it.
+  its own water right above it (never over the ground it was), the lip it falls over. A mouth reaches along the line until
+  the ground across the bed stands over the stream's own water, so a stream that holds its water keeps it up to there. Under
+  a metre that is rapids, from a metre a fall (`falls.js`, Ambience Fill's rapids and waterfall). Mouths are found when the
+  stream is drawn or changed, and for a stream already there when lower water is drawn beside it: that water then goes under
+  the stream in the stack, as if drawn first, and the stream is laid again over it, so the same pieces make the same ground
+  whichever was drawn first. A stream keeps 16 mouths at most (a saved area holds no more): a change that would give it
+  more is refused.
 - **Higher water backs up a stream** that reaches it (a lake, a coast, a pond, or the main stream a side stream ends in):
   its bed holds that water as far as it lies under its level, an estuary. A lake or a coast is never backed up.
 - **Tributaries and crossings** are the cases above: one level joins, a higher one steps down into the lower on each side.
@@ -50,5 +54,18 @@ The same change on the same area always makes the same water, so a live session'
   levelled road's heights are (`bandHeights`), the water seeded past the edge. A band sample changed by hand since stays
   the builder's (`bandKept`). A lake may not reach the edge.
 - **A canvas** has no band. Made from an area, each curve's band heights land on the canvas's own ground round the old
-  area (roads.js `coastOnto`, `bandOnto`; a coast keeps that frame as `frame`). Cut into areas again, water that crosses a
-  cut is seeded on both sides at the same level, so it lines up, and each area's band gets the piece past its edge.
+  area (roads.js `coastOnto`, `bandOnto`). A coast, and a stream that ran out into the band, keep where that area was as
+  `frame`: the canvas round it is their band, so their sea or channel there is cut again from them as they are then
+  (lakes.js `frameBandOf`, streams.js `frameStreamOf`), and their water may reach the canvas's edge there. Cut into areas
+  again, water that crosses a cut is seeded on both sides at the same level, so it lines up, and each area's band gets the
+  piece past its edge.
+
+## Opening an area
+
+A curve the area file holds that this editor can't keep (validCurves) is left out alone, and the status line says how many:
+its ground and water stay as they were. The others open as saved.
+
+## Work
+
+Every Draw change floods the water there is once (joins.js `waterNow`, `floodEach`): one grid for every body, so the work is
+the samples the water covers, not the area's times the bodies'. A change is refused only past FLOOD_WORK_MAX samples flooded.

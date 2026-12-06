@@ -336,6 +336,44 @@ export function streamBandBanks(area, s, bed) {
 }
 
 /**
+ * Line stream `s` on a canvas made from its area, `s.frame` ([i0, j0, nx, ny]) that area's samples on canvas `grid` (roads.js
+ * curvesOnto): the canvas round the old area is its band, so its bed and banks there are worked out from the stream as it is
+ * now, as that area's band would hold them (streamBandOf, streamBandBanks, over a band reaching the canvas's edge). As
+ * lakes.js frameBandOf for a coast: `{ bed, banks, level(k), outside(k) }`, `bed` a Map from the canvas's samples past the old
+ * area's edge to how deep, `banks` to how far past the bed, `level(k)` its water's level there, and whether a sample lies past.
+ */
+export function frameStreamOf(grid, s) {
+    const [i0, j0, nx, ny] = s.frame,
+        outside = k => {
+            const i = k % grid.nx,
+                j = (k - i) / grid.nx;
+            return i < i0 || j < j0 || i >= i0 + nx || j >= j0 + ny;
+        },
+        bed = new Map(),
+        banks = new Map(),
+        levels = new Map();
+    const n = Math.max(0, i0, j0, grid.nx - i0 - nx, grid.ny - j0 - ny),
+        bnx = nx + 2 * n,
+        band = { n, nx: bnx, ny: ny + 2 * n, offset: n * SPACING, inArea: (i, j) => i >= n && j >= n && i < n + nx && j < n + ny },
+        area = { nx, ny, band },
+        t = { ...s, anchors: s.anchors.map(p => ({ ...p, x: p.x - i0 * SPACING, y: p.y - j0 * SPACING })) };
+    const onto = (from, put) => {
+        for (const [k, v] of from) {
+            const i = (k % bnx) - n + i0,
+                j = Math.floor(k / bnx) - n + j0;
+            if (i >= 0 && j >= 0 && i < grid.nx && j < grid.ny) put(j * grid.nx + i, v);
+        }
+    };
+    const b = streamBandOf(area, t);
+    onto(b, (k, v) => {
+        bed.set(k, v.depth);
+        levels.set(k, v.level);
+    });
+    onto(streamBandBanks(area, t, b), (k, e) => banks.set(k, e));
+    return { bed, banks, level: k => levels.get(k), outside };
+}
+
+/**
  * Stream `s`'s bed over `ground`: `{ depth, past(extra), slope }`, `depth` a Map (ascending) from each sample it cuts to how
  * deep, `past` the samples within `extra` metres beyond its edge, a Map to `{ e, bank }` (how far past, the bank's slope
  * there), and `slope` its gentlest bank. A lake or a coast's from lakes.js.
@@ -437,7 +475,7 @@ export function cutStream(
     const bed = [];
     // (on a canvas made from its area, a coast's sea past that area's old edge is the band's there, worked out from the coast as
     // it is now: lakes.js frameBandOf)
-    const framed = s.frame && !ground.band ? frameBandOf(ground, s) : null,
+    const framed = s.frame && !ground.band ? (s.shape ? frameBandOf(ground, s) : frameStreamOf(ground, s)) : null,
         past = framed ? framed.outside : () => false;
     /** Whether it cuts sample `k` (`what`: its bed's or its banks'), refusing one it can't. */
     const cuts = (k, what) => {
@@ -468,6 +506,9 @@ export function cutStream(
     }
     // (there, its sea bed and, with water, its banks: less than nothing below the water)
     const carried = new Set();
+    // (a stream's water there at its end's level, its banks rising from the highest it carries out, as in the band)
+    const framedLevel = k => framed.level?.(k) ?? level,
+        framedTop = framed?.level && wet ? Math.max(level, ...new Set([...framed.bed.keys()].map(framedLevel))) : level;
     if (framed)
         for (const [m, sign] of [
             [framed.bed, 1],
@@ -477,7 +518,8 @@ export function cutStream(
                 if (carried.has(k) || !cuts(k, 'bed lies')) continue;
                 const want = v * sign,
                     under = ground.heights[k],
-                    owned = Math.fround(Math.round(Math.min(under, (wet ? level : under) - want) * 100) / 100);
+                    top = sign > 0 ? framedLevel(k) : framedTop,
+                    owned = Math.fround(Math.round(Math.min(under, (wet ? top : under) - want) * 100) / 100);
                 if (!(owned < under)) continue;
                 carried.add(k);
                 bed.push([k, under, owned]);
@@ -600,8 +642,8 @@ export function streamBodies(ground, s, roadAt = () => null, joins = null) {
     // may not, nor any on a canvas, which has no band to run on into)
     const sea = s.shape !== 'lake' && !!ground.band,
         // (and on a canvas made from its area, a coast's past that area's old edge, which is its band there: lakes.js frameBandOf)
-        framed = !ground.band && s.shape === 'coast' && !!s.frame,
-        past = framed ? frameBandOf(ground, s).outside : () => false;
+        framed = !ground.band && s.shape !== 'lake' && !!s.frame,
+        past = framed ? frameStreamOf(ground, s).outside : () => false;
     for (const k of below) {
         const level = levelAt(k);
         const i = k % n,
@@ -774,11 +816,12 @@ export function validStream(c, samples, nx = 0) {
         return false;
     if (c.level !== undefined && !finite(c.level)) return false;
     if (!Array.isArray(c.water) || !c.water.every(Number.isInteger)) return false;
-    // (a coast on a canvas made from an area holds its sea past the edge as bed too, and where that area was: roads.js coastOnto)
+    // (a coast or a stream on a canvas made from an area holds its sea or channel past the edge as bed too, and where that area
+    // was: roads.js curvesOnto)
     if (!Array.isArray(c.bed) || c.bed.length > (c.frame || c.carried ? samples : STREAM_SAMPLES_MAX)) return false;
     if (c.frame !== undefined) {
         const f = c.frame;
-        if (c.shape !== 'coast' || !Array.isArray(f) || f.length !== 4 || !f.every(v => Number.isInteger(v) && v >= 0)) return false;
+        if (c.shape === 'lake' || !Array.isArray(f) || f.length !== 4 || !f.every(v => Number.isInteger(v) && v >= 0)) return false;
         const ny = nx ? samples / nx : 0;
         if (f[2] < 2 || f[3] < 2 || !nx || f[0] + f[2] > nx || f[1] + f[3] > ny) return false;
     }

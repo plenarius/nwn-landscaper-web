@@ -194,7 +194,7 @@ test('a lake drawn beside a stream higher than it: the stream steps down into it
     );
     applyCommand(a, lake());
     a.floodWater();
-    assert.ok(a.curves[0].mouths?.length, 'a mouth');
+    assert.ok(a.curves.find(c => !c.shape).mouths?.length, 'a mouth');
     assert.equal(wet(a, 15, 30), 9.5);
     assert.equal(wet(a, 40, 30), 7, "the lake's own water");
     assert.ok(
@@ -255,7 +255,7 @@ test("a side stream ending on another's line joins it: at one level one surface,
     applyCommand(d, side({ level: 9.5 }));
     applyCommand(d, main({ level: 8 }));
     d.floodWater();
-    assert.ok(d.curves[0].mouths?.length);
+    assert.ok(d.curves.find(s => s.anchors[0].x === 30).mouths?.length);
     assert.equal(wet(d, 30, 15), 9.5);
     assert.equal(wet(d, 30, 30), 8);
 });
@@ -464,4 +464,143 @@ test("a saved stream's mouths are read only as the editor makes them", async () 
         assert.ok(!validStream({ ...s, mouths }, n, a.nx), JSON.stringify(mouths));
     assert.ok(!validStream({ ...s, level: undefined }, n, a.nx), 'a dry stream has none');
     assert.ok(!validStream({ ...s, mouths: Array.from({ length: 17 }, (_, q) => [q, q, 7]) }, n, a.nx), 'at most 16');
+});
+
+test('a stream may step down into other water in 16 places at most: one more is refused, and the area opens whole', () => {
+    const a = Area.create('jn', 20, 'flat', 10, 5);
+    a.created = 'test';
+    a.undoStack = [];
+    applyCommand(
+        a,
+        stream({
+            level: 9.8,
+            anchors: [
+                { x: 2, y: 25 },
+                { x: 198, y: 25 },
+            ],
+        }),
+    );
+    const pond = x =>
+        lake({
+            anchors: [
+                { x: x - 2, y: 21 },
+                { x: x + 2, y: 21 },
+                { x: x + 2, y: 29 },
+                { x: x - 2, y: 29 },
+            ],
+            depth: 1,
+            bank: 1,
+            level: 9,
+        });
+    for (let q = 0; q < 16; q++) applyCommand(a, pond(8 + 11 * q));
+    const s = () => a.curves.find(c => !c.shape);
+    assert.equal(s().mouths.length, 16);
+    assert.throws(() => applyCommand(a, pond(8 + 11 * 16)), /more than 16 places/);
+    assert.equal(a.curves.length, 17, 'the 17th lake refused');
+    const b = Area.fromJSON(JSON.parse(JSON.stringify(a.toJSON())));
+    assert.equal(b.curves.length, 17, 'opened again, every curve');
+    assert.deepEqual(b.openNotes, []);
+});
+
+test("a curve an area file holds that the editor can't read is left out alone, and said so", () => {
+    const a = ground();
+    applyCommand(a, lake());
+    applyCommand(a, stream({ level: 9.5 }));
+    const o = JSON.parse(JSON.stringify(a.toJSON()));
+    o.curves[1].mouths = Array.from({ length: 17 }, (_, q) => [q, q, 7]);
+    const b = Area.fromJSON(o);
+    assert.deepEqual(
+        b.curves.map(c => c.id),
+        [a.curves[0].id],
+        'the lake kept',
+    );
+    assert.match(b.openNotes.join(' '), /1 of its Draw curves couldn't be read/);
+    assert.deepEqual(b.heights, a.heights, 'its ground as it was');
+});
+
+test("a shallow canal that holds its own water keeps it where it reaches a lake: only the part that can't hold steps down", () => {
+    for (const lakeFirst of [true, false]) {
+        const a = ground();
+        if (lakeFirst) applyCommand(a, lake());
+        applyCommand(a, stream({ level: 9.97 }));
+        if (!lakeFirst) applyCommand(a, lake());
+        a.floodWater();
+        const s = a.curves.find(c => !c.shape),
+            [m] = s.mouths;
+        assert.ok(m[0] > 15, `${lakeFirst ? 'drawn after' : 'drawn before'} the lake: its mouth only near it, ${JSON.stringify(s.mouths)}`);
+        for (const x of [8, 12, 20]) assert.equal(wet(a, x, 30), Math.fround(9.97), `its own water at ${x}`);
+        assert.equal(wet(a, 40, 30), 7);
+    }
+});
+
+test('the same stream and lake make the same ground and water whichever was drawn first', () => {
+    for (const level of [7.5, 9.5]) {
+        const a = ground(),
+            b = ground();
+        applyCommand(a, lake());
+        applyCommand(a, stream({ level }));
+        applyCommand(b, stream({ level }));
+        applyCommand(b, lake());
+        a.floodWater();
+        b.floodWater();
+        const off = [];
+        for (let q = 0; q < a.heights.length; q++) if (a.heights[q] !== b.heights[q]) off.push(q);
+        assert.deepEqual(off, [], `${level}: the same ground`);
+        assert.deepEqual([...b.waterLevel], [...a.waterLevel], `${level}: the same water`);
+        assert.deepEqual(
+            b.curves.map(c => c.mouths),
+            a.curves.map(c => c.mouths),
+            `${level}: the same mouths`,
+        );
+        const feet = x => fallColumns(x).map(c => c.foot.map(v => Math.round(v * 100) / 100));
+        assert.deepEqual(feet(b), feet(a), `${level}: the same falls`);
+    }
+});
+
+test('many Water-brush ponds never stop an ordinary Draw change: only the water a change floods counts', () => {
+    const a = Area.create('jn', 32, 'flat', 10);
+    a.created = 'test';
+    a.undoStack = [];
+    applyCommand(a, stream({ level: 9.5 }));
+    // 260 small ponds away from it: (bodies times samples) past the old 64 million.
+    let n = 0;
+    for (let j = 8; j < a.ny - 8 && n < 260; j += 16)
+        for (let i = 8; i < a.nx - 8 && n < 260; i += 16) {
+            if (Math.abs(j * S - 30) < 12) continue;
+            for (const d of [0, -1, 1, -a.nx, a.nx]) a.heights[j * a.nx + i + d] = 9.5;
+            a.water.push({ i, j, level: 9.8, id: a.newWaterId() });
+            n++;
+        }
+    a.floodWater();
+    assert.equal(n, 260);
+    applyCommand(a, {
+        type: 'curve',
+        featureKind: 'road',
+        anchors: [
+            { x: 20, y: 20 },
+            { x: 20, y: 40 },
+        ],
+        width: 4,
+        texture: 'grassMedium',
+        level: true,
+    });
+    applyCommand(a, lake());
+    assert.equal(a.curves.length, 3);
+});
+
+test('mouths widened over the same one are kept as one, so the saved stream opens again', async () => {
+    const { withMouths } = await import('../js/joins.js');
+    assert.deepEqual(
+        withMouths(
+            [[20, 25, 6]],
+            [
+                [1, 6, 7],
+                [4, 9, 7.5],
+            ],
+        ),
+        [
+            [1, 9, 7],
+            [20, 25, 6],
+        ],
+    );
 });

@@ -1167,7 +1167,12 @@ export function curvesOnto(area, nx, ny, off) {
         if (c.bed) {
             out.bed = c.bed.map(([k, ...rest]) => [onto(area.nx, off, k), ...rest]);
             if (c.shape === 'coast' && area.band) coastOnto(area, c, out, nx, ny, off);
-            else if (area.band) bandOnto(area, c, out, nx, ny, off);
+            else if (area.band) {
+                bandOnto(area, c, out, nx, ny, off);
+                // (a stream that ran out into the band keeps where its area was, as a coast does: its channel past there is cut
+                // again from it as it is then, streams.js frameStreamOf)
+                if (c.bandHeights !== undefined && !c.shape) out.frame = [off, off, area.nx, area.ny];
+            }
             out.bed.sort((p, q) => p[0] - q[0]);
         }
         if (c.lip) out.lip = c.lip.map(([x, y]) => [x + metres, y + metres]);

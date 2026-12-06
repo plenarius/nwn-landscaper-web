@@ -32,7 +32,17 @@ import {
     SHOULDER_MAX,
 } from './roads.js';
 import { SPACING } from './area.js';
-import { cutStream, streamBodies, streamReach, bedPath, streamBandOf, streamBandBanks, bedSamplesOf, FLOOD_WORK_MAX } from './streams.js';
+import {
+    cutStream,
+    streamBodies,
+    streamReach,
+    bedPath,
+    streamBandOf,
+    streamBandBanks,
+    bedSamplesOf,
+    MOUTHS_MAX,
+    frameStreamOf,
+} from './streams.js';
 import { widest } from './sections.js';
 import { cliffPlan } from './cliffs.js';
 import { coastBandOf, coastBanksOf, frameBandOf } from './lakes.js';
@@ -100,19 +110,20 @@ export function planStack(area, before, after, id) {
     // (a stream stepping down into water drawn beside it is laid before that water, whose banks may cut its sill: laid again
     // with its mouths found over the ground as that water left it)
     let fixed = new Map();
+    // (the water there is now, but the changed curve's: the same every round)
+    const now = waterNow(area, id);
     for (let round = 0; ; round++) {
-        const plan = layStack(area, before, after, id, fixed, round < 3);
+        const plan = layStack(area, before, after, id, fixed, round < 3, now);
         if (!plan.retry) return plan;
         fixed = plan.retry;
     }
 }
 
-function layStack(area, before, after, id, fixed, retry) {
+function layStack(area, before, after, id, fixed, retry, now) {
     const O = before.find(c => c.id === id) ?? null;
     // The water there is now, but the changed curve's (joins.js); and the wet streams the changed one's water would drain:
     // each steps down into it at a mouth, laid again in its place.
-    const now = waterNow(area, id),
-        byId = new Map(before.map(c => [c.id, c])),
+    const byId = new Map(before.map(c => [c.id, c])),
         stepping = new Set();
     {
         const M = after.find(c => c.id === id);
@@ -127,10 +138,23 @@ function layStack(area, before, after, id, fixed, retry) {
                 if (!fresh.length) return t;
                 const mouths = withMouths(t.mouths, fresh);
                 if (JSON.stringify(mouths) === JSON.stringify(t.mouths ?? [])) return t;
+                // (a saved area keeps MOUTHS_MAX a stream at most: validStream)
+                if (mouths.length > MOUTHS_MAX)
+                    throw new Error(
+                        `${curveName(t)} would step down into other water in more than ${MOUTHS_MAX} places: draw it in shorter pieces first`,
+                    );
                 stepping.add(t.id);
                 return { ...t, mouths };
             });
         }
+    }
+    // (new water a stream steps down into goes under that stream, as if drawn first: the stream is laid over its banks, and the
+    // same pieces make the same ground whichever was drawn first)
+    if (!O && stepping.size) {
+        const M = after.find(c => c.id === id),
+            first = after.findIndex(c => stepping.has(c.id));
+        after = after.filter(c => c !== M);
+        after.splice(first, 0, M);
     }
     const N = after.find(c => c.id === id) ?? null;
     const ground = Object.create(area);
@@ -172,9 +196,9 @@ function layStack(area, before, after, id, fixed, retry) {
     if (inPlace && N.shape === 'coast' && area.band)
         for (const m of [coastBandOf(area, N), coastBanksOf(area, N)]) for (const k of m.keys()) reached.band.add(k);
     // (and on a canvas, past its old area's edge)
-    const frame = N?.shape === 'coast' ? (O?.frame ?? N.frame) : undefined;
+    const frame = N?.featureKind === 'stream' && N.shape !== 'lake' ? (O?.frame ?? N.frame) : undefined;
     if (inPlace && frame && !area.band) {
-        const f = frameBandOf(area, { ...N, frame });
+        const f = (N.shape ? frameBandOf : frameStreamOf)(area, { ...N, frame });
         for (const m of [f.bed, f.banks]) for (const k of m.keys()) reached.area.add(k);
     }
     // (and a stream whose bed runs on out past it, its banks there too)
@@ -256,9 +280,21 @@ function layStack(area, before, after, id, fixed, retry) {
                 kept = (c === N ? O : c)?.shape === c.shape ? ((c === N ? O : c)?.bandKept ?? []) : [],
                 keep = new Set(kept),
                 // (on a canvas made from its area, the coast keeps where that area was: its sea past there is the band's)
-                frame = c.shape === 'coast' ? (c === N ? O : c)?.frame : undefined,
-                // (drawn or changed, where it meets lower water it steps down into it: joins.js)
-                mouths = c === N ? mouthsOf(ground, c, now, k => ground.heights[k], byId) : c.mouths,
+                frame = c.shape !== 'lake' ? (c === N ? O : c)?.frame : undefined,
+                // (drawn or changed, where it meets lower water it steps down into it: joins.js; over water laid under it now,
+                // its mouths found over the ground as that water left it)
+                mouths =
+                    c === N
+                        ? mouthsOf(ground, c, now, k => ground.heights[k], byId)
+                        : stepping.has(c.id) && N && out.findIndex(x => x.id === id) < q
+                          ? mouthsOver(
+                                ground,
+                                byId.get(c.id),
+                                now,
+                                out.find(x => x.id === id),
+                                byId,
+                            )
+                          : c.mouths,
                 s = frame ? { ...c, frame } : { ...c };
             if (mouths?.length) s.mouths = mouths;
             else delete s.mouths;
@@ -272,7 +308,7 @@ function layStack(area, before, after, id, fixed, retry) {
             // (a stream cut again over changed ground keeps what the builder changed by hand; a coast changed on a canvas too,
             // past its old area's edge, as the band keeps it)
             const has = new Set(bed.map(b => b[0])),
-                past = c === N && frame ? frameBandOf(ground, s).outside : null;
+                past = c === N && frame ? (s.shape ? frameBandOf : frameStreamOf)(ground, s).outside : null;
             for (const e of old) if (e[3] === 0 && !has.has(e[0]) && (c !== N || past?.(e[0]))) bed.push(e);
             const band = bed.band;
             delete bed.band;
@@ -338,8 +374,10 @@ function layStack(area, before, after, id, fixed, retry) {
         out[q] = next;
     }
 
-    // (each stream stepping down into the changed one: its mouths again, over the ground as that one left it)
-    if (retry && N && stepping.size) {
+    // (each stream stepping down into the changed one laid under it, a lake changed in its place: its mouths again, over the
+    // ground as that one left it)
+    const under = [...stepping].filter(t => out.findIndex(c => c.id === t) < out.findIndex(c => c.id === id));
+    if (retry && N && under.length) {
         const M = out.find(c => c.id === id),
             water = new Map();
         for (const [k, v] of plannedWater(
@@ -349,7 +387,7 @@ function layStack(area, before, after, id, fixed, retry) {
         ))
             if (ground.heights[k] < v.level) water.set(k, v);
         const again = new Map();
-        for (const tid of stepping) {
+        for (const tid of under) {
             const t = out.find(c => c.id === tid),
                 was = before.find(c => c.id === tid),
                 bed = new Map(t.bed.map(e => [e[0], e])),
@@ -377,7 +415,6 @@ function layStack(area, before, after, id, fixed, retry) {
     let water = area.water.filter(b => !(O?.water ?? []).includes(b.id));
     const ponds = pondsOf(water, before),
         all = out.filter(c => c.featureKind === 'stream');
-    if (ponds.length * area.heights.length > FLOOD_WORK_MAX) throw new Error('the area has too much water to check a stream against');
     const solved = solveWater(ground, all, ponds),
         // (a stream that opens into other water or is backed up by it: that water may have changed)
         joined = new Set(all.filter(s => s.mouths?.length || solved.get(s.id).eff.size).map(s => s.id));
@@ -423,6 +460,29 @@ function layStack(area, before, after, id, fixed, retry) {
     water = [...water, ...fresh];
     const bandChanged = !!area.band && !!changed(area.band.heights, ground.band.heights, bx);
     return { heights: ground.heights, band: area.band ? ground.band.heights : null, curves: out, water, rect, bandChanged };
+}
+
+/**
+ * Stream `t`'s mouths (its record before the change) laid over `ground` after water `M` (the changed curve, laid under it):
+ * where it meets `M`'s water or the other water there is (`now`), with the mouths it had elsewhere. Throws past MOUTHS_MAX.
+ */
+function mouthsOver(ground, t, now, M, byId) {
+    const water = new Map(now);
+    if (M?.level != null)
+        for (const [k, v] of plannedWater(
+            ground,
+            M,
+            M.bed.map(e => e[0]),
+        ))
+            if (ground.heights[k] < v.level && !(water.get(k)?.level >= v.level)) water.set(k, v);
+    const fresh = mouthsOf(ground, t, water, k => ground.heights[k], new Map([...byId, [M.id, M]])),
+        mouths = withMouths(t.mouths, fresh);
+    // (a saved area keeps MOUTHS_MAX a stream at most: validStream)
+    if (mouths.length > MOUTHS_MAX)
+        throw new Error(
+            `${curveName(t)} would step down into other water in more than ${MOUTHS_MAX} places: draw it in shorter pieces first`,
+        );
+    return mouths;
 }
 
 /** The rectangle of samples where `b` differs from `a` (grids `nx` a row), or null. */

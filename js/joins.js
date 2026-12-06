@@ -13,10 +13,7 @@
 
 import { SPACING } from './area.js';
 import { curvePath, pathLength, curveReach, curveProfile } from './roads.js';
-import { stepped, levelsOf, JOIN_EPS, SILL, MOUTHS_MAX, bedPath } from './streams.js';
-
-/** How far a mouth's sill stands over the higher water at least, past SILL, so its ground holds it once cut (m). */
-const SILL_ROOM = 0.05;
+import { stepped, levelsOf, JOIN_EPS, MOUTHS_MAX, FLOOD_WORK_MAX, bedPath } from './streams.js';
 
 /** The samples next to sample `k` of a grid `nx` by `ny` (4 ways). */
 function* beside(k, nx, ny) {
@@ -42,6 +39,27 @@ export const pondsOf = (water, curves) => {
 };
 
 /**
+ * Floods each of `bodies` over `grid` (Area.flood), calling `fn(k, body)` for each sample it floods: one grid for them all, and
+ * only the samples each flooded cleared after it, so the work is the water's, not the area's times the bodies'. Throws past
+ * FLOOD_WORK_MAX samples flooded.
+ */
+export function floodEach(grid, bodies, fn) {
+    const wet = new Uint8Array(grid.nx * grid.ny),
+        seen = [];
+    let work = 0;
+    for (const b of bodies) {
+        grid.flood(b, wet, k => seen.push(k));
+        work += seen.length;
+        if (work > FLOOD_WORK_MAX) throw new Error('the area has too much water to check a stream against');
+        for (const k of seen) {
+            wet[k] = 0;
+            fn(k, b);
+        }
+        seen.length = 0;
+    }
+}
+
+/**
  * The water over `area` now, but curve `except`'s (an id): a Map from each wet sample to `{ level, id, line }`, the highest
  * water there, `id` the stream holding it (0: a pond) and `line` whether that stream is drawn along a line (it steps down,
  * not a lake or a coast).
@@ -49,13 +67,15 @@ export const pondsOf = (water, curves) => {
 export function waterNow(area, except) {
     const held = holders(area.curves),
         out = new Map();
-    for (const b of area.water) {
-        const c = held.get(b.id);
-        if (c?.id === except) continue;
-        const wet = area.flood(b);
-        for (let k = 0; k < wet.length; k++)
-            if (wet[k] && !(out.get(k)?.level >= b.level)) out.set(k, { level: b.level, id: c?.id ?? 0, line: !!c && !c.shape });
-    }
+    floodEach(
+        area,
+        area.water.filter(b => held.get(b.id)?.id !== except),
+        (k, b) => {
+            if (out.get(k)?.level >= b.level) return;
+            const c = held.get(b.id);
+            out.set(k, { level: b.level, id: c?.id ?? 0, line: !!c && !c.shape });
+        },
+    );
     return out;
 }
 
@@ -136,7 +156,8 @@ export function mouthsOf(ground, s, water, under, curves) {
         }
         return lo;
     };
-    /** Whether the ground across the bed `a` metres along stands a sill over its own water there, and no lower water lies there. */
+    /** Whether the ground across the bed `a` metres along stands over its own water there, so a sill can hold it (streams.js
+     *  sills: up to SILL over it, never over the ground), and no lower water lies there. */
     const holds = a => {
         const l = own(a),
             w = 1.5 * SPACING;
@@ -147,7 +168,7 @@ export function mouthsOf(ground, s, water, under, curves) {
             if (f.d[n] > f.r[n]) continue;
             any = true;
             const o = water.get(k);
-            if ((o && o.id !== s.id && o.level < l - JOIN_EPS) || !(under(k) >= l + SILL + SILL_ROOM)) return false;
+            if ((o && o.id !== s.id && o.level < l - JOIN_EPS) || !(under(k) > l)) return false;
         }
         return any;
     };
@@ -183,10 +204,19 @@ export function mouthsOf(ground, s, water, under, curves) {
     return out.map(([a0, a1, l]) => [Math.round(a0 * 100) / 100, Math.round(a1 * 100) / 100, l]);
 }
 
-/** Mouths `old` with `fresh` in their place where they overlap, ascending. */
+/** Mouths `old` with `fresh` in their place where they overlap, ascending; fresh ones that overlap each other (widened over the
+ *  same mouth, stack.js) as one, at the lower water, so a saved area always holds them (validStream). */
 export function withMouths(old, fresh) {
-    const kept = (old ?? []).filter(([a0, a1]) => !fresh.some(([b0, b1]) => a0 <= b1 && b0 <= a1));
-    return [...kept, ...fresh].sort((p, q) => p[0] - q[0]);
+    const kept = (old ?? []).filter(([a0, a1]) => !fresh.some(([b0, b1]) => a0 <= b1 && b0 <= a1)),
+        out = [];
+    for (const m of [...kept, ...fresh].sort((p, q) => p[0] - q[0])) {
+        const last = out.at(-1);
+        if (last && m[0] < last[1]) {
+            last[1] = Math.max(last[1], m[1]);
+            last[2] = Math.min(last[2], m[2]);
+        } else out.push([...m]);
+    }
+    return out;
 }
 
 /**
@@ -209,10 +239,9 @@ export function solveWater(ground, streams, ponds) {
         dead: new Set(),
     }));
     const pondW = new Map();
-    for (const b of ponds) {
-        const wet = ground.flood(b);
-        for (let k = 0; k < wet.length; k++) if (wet[k] && !(pondW.get(k) >= b.level)) pondW.set(k, b.level);
-    }
+    floodEach(ground, ponds, (k, b) => {
+        if (!(pondW.get(k) >= b.level)) pondW.set(k, b.level);
+    });
     const byId = new Map(streams.map(c => [c.id, c])),
         sides = new Map();
     /** Whether water `by` (a stream's id, 0 a pond's) backs up stream `s`: a pond, a lake or a coast does; a line stream only
