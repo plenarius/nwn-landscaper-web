@@ -238,10 +238,30 @@ export const FLOW_ACROSS = 3,
 /** How wide (m) the edge a fall's open side fades out over is, as the game's fringe (generator/falls.rs FRINGE). */
 export const FRINGE = 0.9;
 
+/** Smooth value noise, 0 to 1, one lattice cell a unit (the engine's falls.rs `wave`). */
+function wave(x, y) {
+    const h = (a, b) => {
+        let n = Math.imul(a, 374761393) ^ Math.imul(b, 668265263);
+        n = Math.imul(n ^ (n >>> 13), 1274126177);
+        return ((n ^ (n >>> 16)) & 0xffff) / 65535;
+    };
+    const xi = Math.floor(x),
+        yi = Math.floor(y),
+        fx = smooth(x - xi),
+        fy = smooth(y - yi),
+        row = b => h(xi, b) + (h(xi + 1, b) - h(xi, b)) * fx;
+    return row(yi) + (row(yi + 1) - row(yi)) * fy;
+}
+
+function smooth(t) {
+    const c = Math.min(1, Math.max(0, t));
+    return c * c * (3 - 2 * c);
+}
+
 /**
  * The view's sheets for `cols` (fallColumns'): triangles in three.js's frame (x east, y up, z = `sizeY` - y), joining each
  * column to its neighbour a sample to its side falling the same way, so a wide fall is one sheet; a side with no neighbour
- * ends half a sample out, then fades out over FRINGE m. For each vertex `v`: 0 at the lip to 1 at the foot; `edge`: 1 where
+ * ends half a sample out, wavering in and out down the fall, then fades out over FRINGE m. For each vertex `v`: 0 at the lip to 1 at the foot; `edge`: 1 where
  * the fringe fades to nothing, else 0; and `uv`, the flow texture's coordinates as the engine gives them (across: metres along
  * the lip; down: faster the further it has fallen).
  */
@@ -274,15 +294,26 @@ export function fallStrips(cols, sizeY) {
                 }
         return best;
     };
-    /** Column `c`'s line `side` half samples to its right (0: its own), with each point's texture coordinates. */
-    const line = (c, side = 0) => {
-        const lateral = c.dir[0] * c.start[1] - c.dir[1] * c.start[0] - side * SPACING * 0.5,
-            pts = c.points.map(p => [p[0] + c.dir[1] * side * SPACING * 0.5, p[1] - c.dir[0] * side * SPACING * 0.5, p[2]]),
+    /** Column `c`'s line `side` half samples to its right (0: its own), with each point's texture coordinates; `open` (+1 right,
+     *  -1 left): an open side, wavering in and out down the fall and drawn in at the lip, as the game's (falls.rs `emit`). */
+    const line = (c, side = 0, open = 0) => {
+        const across = c.dir[0] * c.start[1] - c.dir[1] * c.start[0],
+            lateral = across - side * SPACING * 0.5,
+            pts = [],
             down = [];
         let along = -OVERLAP;
         for (let r = 0; r < ROWS; r++) {
             if (r) along += Math.hypot(...[0, 1, 2].map(q => c.points[r][q] - c.points[r - 1][q]));
             down.push(-Math.sqrt(Math.max(0, along) + 0.25) * FLOW_DOWN);
+            const sway = open
+                    ? (0.9 * wave(across + open * 17, along / 3.5) +
+                          0.35 * wave(across + open * 3, along / 1.6) +
+                          0.2 * wave(across - open * 5, along / 0.9)) *
+                      (1 - 0.45 * (1 - smooth((along - 0.2) / 1.6)))
+                    : 0,
+                w = side * SPACING * 0.5 + open * sway,
+                p = c.points[r];
+            pts.push([p[0] + c.dir[1] * w, p[1] - c.dir[0] * w, p[2]]);
         }
         return { pts, u: lateral / FLOW_ACROSS, down };
     };
@@ -309,11 +340,11 @@ export function fallStrips(cols, sizeY) {
     const fringe = 1 + (2 * FRINGE) / SPACING;
     for (const c of cols) {
         const right = beside(c, 1);
-        sheet(line(c), right ? line(right) : line(c, 1));
-        if (!right) sheet(line(c, 1), line(c, fringe), 0, 1);
+        sheet(line(c), right ? line(right) : line(c, 1, 1));
+        if (!right) sheet(line(c, 1, 1), line(c, fringe, 1), 0, 1);
         if (!beside(c, -1)) {
-            sheet(line(c, -1), line(c));
-            sheet(line(c, -fringe), line(c, -1), 1, 0);
+            sheet(line(c, -1, -1), line(c));
+            sheet(line(c, -fringe, -1), line(c, -1, -1), 1, 0);
         }
     }
     return { pos, v, edge, uv };

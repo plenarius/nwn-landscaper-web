@@ -2342,7 +2342,7 @@ export class View {
         const geo = new THREE.BufferGeometry();
         geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
         // (as the game's: the water's colour lightened, a little paler at the foot; thin and glassy over the lip, thickening
-        // into streaks lower down, its open sides fading out)
+        // into streaks lower down, its open sides fading out, and fading out at its foot)
         const tint = new THREE.Color(waterView(this.area.atmosphere).color).lerp(new THREE.Color(0xffffff), 0.4),
             white = new THREE.Color(0xffffff),
             colors = new Float32Array(v.length * 4),
@@ -2351,7 +2351,8 @@ export class View {
             c.copy(tint)
                 .lerp(white, 0.3 * v[k] ** 2)
                 .toArray(colors, k * 4);
-            colors[k * 4 + 3] = (0.35 + 0.65 * Math.min(1, v[k] / 0.12)) * (1 - edge[k]);
+            const foot = Math.min(1, Math.max(0, (1 - v[k]) / 0.1));
+            colors[k * 4 + 3] = 0.8 * (0.35 + 0.65 * Math.min(1, v[k] / 0.12)) * (1 - edge[k]) * foot * foot * (3 - 2 * foot);
         }
         geo.setAttribute('color', new THREE.BufferAttribute(colors, 4));
         geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));

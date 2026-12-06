@@ -68,8 +68,9 @@ test('a pond spilling over a cliff into a pool below falls: a column a sample al
             t = [uv[k * 2], uv[k * 2 + 1]];
         if (at.has(p)) assert.ok(Math.hypot(at.get(p)[0] - t[0], at.get(p)[1] - t[1]) < 1e-4, `${at.get(p)} and ${t} at ${p}`);
         else at.set(p, t);
-        // (a fall east: the lip runs north, u its y over the repeat; z in the view is sizeY - y)
-        assert.ok(Math.abs(t[0] - (a.sizeY - pos[k * 3 + 2]) / FLOW_ACROSS) < 1e-4);
+        // (a fall east: the lip runs north, u its y over the repeat; z in the view is sizeY - y; an open side wavers up to
+        // 1.45 m off its own)
+        assert.ok(Math.abs(t[0] - (a.sizeY - pos[k * 3 + 2]) / FLOW_ACROSS) < 1.5 / FLOW_ACROSS);
     }
     assert.ok(uv[uv.length - 1] < uv[1] - 1, 'further down the texture at the foot');
 });
