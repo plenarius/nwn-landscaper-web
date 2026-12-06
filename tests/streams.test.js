@@ -160,45 +160,7 @@ test("a stream is refused, changing nothing and taking no undo step, where it ca
     const c = valley();
     applyCommand(c, { type: 'stroke', tool: 'chasm', radius: 2, fill: false, points: [{ x: 20, y: 20 }] });
     refused(c, across(), /chasm/);
-    // Into a pond.
-    const p = valley();
-    applyCommand(p, { type: 'waterAdd', i: Math.round(30 / S), j: Math.round(20 / S), level: 5 });
-    assert.ok(p.water.length && !Number.isNaN(p.waterLevel[k(p, 30, 20)]));
-    refused(
-        p,
-        across({
-            anchors: [
-                { x: 25, y: 10 },
-                { x: 25, y: 30 },
-            ],
-        }),
-        /other water/,
-    );
-    // Dry beside it, but cut so deep it would drain into the bed.
-    refused(
-        p,
-        across({
-            anchors: [
-                { x: 10, y: 20 },
-                { x: 18, y: 20 },
-            ],
-            depth: 3,
-        }),
-        /other water/,
-    );
-    // Through another stream.
-    const s = valley();
-    applyCommand(s, across());
-    refused(
-        s,
-        across({
-            anchors: [
-                { x: 20, y: 10 },
-                { x: 20, y: 34 },
-            ],
-        }),
-        /crosses stream 1/,
-    );
+    // (into a pond, or through another stream: they join, joins.test.js)
     // Indoors.
     const cave = Area.create('cv', 4, 'cave', 0);
     assert.throws(() => applyCommand(cave, across()), /outdoors/);

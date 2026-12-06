@@ -1,0 +1,449 @@
+// SPDX-FileCopyrightText: Copyright (C) 2026 plenarius
+// SPDX-License-Identifier: MIT
+
+// Water that meets other water (joins.js): a stream's mouth into a lake, a pond or another stream at one level, stepping down
+// into lower water (rapids, a fall), backed up by higher water, tributaries and crossings, and what removing either leaves.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import './browser.js';
+
+const { Area, WET_DEPTH } = await import('../js/area.js');
+const { applyCommand } = await import('../js/commands.js');
+const { fallColumns } = await import('../js/falls.js');
+const { propose, seeded } = await import('../js/ambience.js');
+
+const S = 0.625;
+/** A 6-tile area (60 m), flat at 10 m, or `f(x, y)`, as saved and opened again. */
+const ground = (f = () => 10) => {
+    const a = Area.create('jn', 6, 'flat', 10);
+    a.created = 'test';
+    for (let j = 0; j < a.ny; j++) for (let i = 0; i < a.nx; i++) a.heights[j * a.nx + i] = f(i * S, j * S);
+    a.floodWater();
+    a.undoStack = [];
+    a.redoStack = [];
+    return Area.fromJSON(JSON.parse(JSON.stringify(a.toJSON())));
+};
+const k = (a, x, y) => Math.round(y / S) * a.nx + Math.round(x / S);
+const h = (a, x, y) => a.heights[k(a, x, y)];
+const wet = (a, x, y) => a.waterLevel[k(a, x, y)];
+/** The area as saved, but for the next curve id (an undone curve's isn't given again). */
+const json = a => {
+    const o = a.toJSON();
+    delete o.nextCurveId;
+    return JSON.stringify(o);
+};
+/** A lake at level 7 inside x 30 to 50, y 20 to 40. */
+const lake = (more = {}) => ({
+    type: 'curve',
+    featureKind: 'stream',
+    shape: 'lake',
+    anchors: [
+        { x: 30, y: 20 },
+        { x: 50, y: 20 },
+        { x: 50, y: 40 },
+        { x: 30, y: 40 },
+    ],
+    depth: 3,
+    bank: 4,
+    level: 7,
+    ...more,
+});
+/** A stream east along y = 30 from x = 5 into the lake. */
+const stream = (more = {}) => ({
+    type: 'curve',
+    featureKind: 'stream',
+    anchors: [
+        { x: 5, y: 30 },
+        { x: 35, y: 30 },
+    ],
+    width: 3,
+    depth: 1,
+    level: 7,
+    ...more,
+});
+/** The stream's water along y = 30 from x0 to x1: [x, level] each sample. */
+const along = (a, x0, x1, y = 30) => {
+    const out = [];
+    for (let x = x0; x <= x1; x += S) out.push([x, wet(a, x, y)]);
+    return out;
+};
+
+test('a stream into a lake at its level opens into it: one surface, no seam', () => {
+    const a = ground();
+    applyCommand(a, lake());
+    applyCommand(a, stream());
+    a.floodWater();
+    for (const [x, l] of along(a, 6, 40)) assert.equal(l, 7, `water at ${x}`);
+    assert.equal(a.curves[1].mouths, undefined, 'no step');
+});
+
+test('a stream into lower water steps down at its mouth: a sill holds its water, rapids under a metre', () => {
+    const a = ground();
+    applyCommand(a, lake());
+    applyCommand(a, stream({ level: 7.5 }));
+    a.floodWater();
+    const [m] = a.curves[1].mouths;
+    assert.equal(m[2], 7, "the mouth at the lake's level");
+    // Its own water to the sill, then the lake's.
+    const lip = along(a, 6, 40).findIndex(([, l]) => Number.isNaN(l));
+    const water = along(a, 6, 40);
+    assert.ok(lip > 0, 'a dry sill');
+    for (const [, l] of water.slice(0, lip)) assert.equal(l, 7.5);
+    for (const [, l] of water.slice(lip + 1)) assert.equal(l, 7);
+    assert.ok(h(a, water[lip][0], 30) >= 7.52 - 1e-6, 'the sill stands over the higher water');
+    // Ambience Fill finds rapids there, no fall.
+    const rapids = propose(a, 'rapids', { rand: seeded(2) });
+    assert.ok(
+        rapids.some(p => Math.abs(p.y - 30) < 4 && Math.abs(p.x - water[lip][0]) < 4),
+        `rapids at the step: ${JSON.stringify(rapids.slice(0, 4))}`,
+    );
+    assert.ok(!fallColumns(a).some(c => Math.abs(c.start[1] - 30) < 2), 'no fall');
+});
+
+test('a stream a metre or more over the water it runs into steps down as a waterfall', () => {
+    const a = ground();
+    applyCommand(a, lake());
+    applyCommand(a, stream({ level: 9.5 }));
+    a.floodWater();
+    assert.equal(wet(a, 15, 30), 9.5);
+    assert.equal(wet(a, 32, 30), 7);
+    const falls = fallColumns(a).filter(c => Math.abs(c.start[1] - 30) < 2);
+    assert.ok(falls.length, 'a fall at the mouth');
+    assert.ok(
+        falls.every(c => c.wet && Math.abs(c.foot[2] - 7) < 0.05),
+        'into the lake',
+    );
+    assert.ok(propose(a, 'waterfall', { rand: seeded(2) }).length, 'spray at its foot');
+});
+
+test("higher water backs up a stream that reaches it, until the stream's bed rises over its level", () => {
+    // A wet stream lower than the lake: the lake's water fills its bed.
+    const a = ground();
+    applyCommand(a, lake());
+    applyCommand(a, stream({ level: 6 }));
+    a.floodWater();
+    for (const [x, l] of along(a, 6, 40)) assert.equal(l, 7, `backed up at ${x}`);
+    // A dry ditch climbing away from it: water as far as its bed lies under the lake's level.
+    const b = ground(x => 10 + Math.max(0, 25 - x) * 0.2);
+    applyCommand(b, lake());
+    applyCommand(b, stream({ level: undefined, depth: 4 }));
+    b.floodWater();
+    // (the ditch's bed: 4 m under the ground, which rises 0.2 m a metre west of x 25)
+    assert.equal(wet(b, 25, 30), 7);
+    assert.ok(Number.isNaN(wet(b, 7, 30)), 'dry where the bed is higher');
+    // (water under WET_DEPTH deep shows dry: area.js)
+    const end = along(b, 6, 30).findLastIndex(([, l]) => Number.isNaN(l));
+    const x = along(b, 6, 30)[end][0];
+    assert.ok(h(b, x, 30) >= 7 - WET_DEPTH, `its water ends where the bed rises over the level (${x}, ${h(b, x, 30)})`);
+    assert.ok(b.surfaceLevel[k(b, x + S, 30)] === 7 && h(b, x + S, 30) < 7 - WET_DEPTH, 'and runs on from there');
+});
+
+test('removing the lake leaves the stream its own water and a dry mouth; removing the stream gives the lake back its banks', () => {
+    const a = ground(),
+        flat = a.heights.slice();
+    applyCommand(a, lake());
+    const lakeOnly = a.heights.slice();
+    applyCommand(a, stream({ level: 9.5 }));
+    const both = json(a);
+    applyCommand(a, { type: 'curveRemove', id: a.curves[0].id });
+    a.floodWater();
+    assert.equal(wet(a, 15, 30), 9.5, 'the stream keeps its water');
+    for (let x = 25; x <= 35; x += S) assert.ok(Number.isNaN(wet(a, x, 30)), `its mouth dry at ${x}`);
+    assert.ok(
+        [...a.heights].every((v, q) => v === flat[q] || a.curves[0].bed.some(e => e[0] === q)),
+        "the lake's ground given back",
+    );
+    a.undo();
+    assert.equal(json(a), both);
+    applyCommand(a, { type: 'curveRemove', id: a.curves[1].id });
+    assert.deepEqual([...a.heights], [...lakeOnly]);
+    a.floodWater();
+    assert.equal(wet(a, 40, 30), 7, 'the lake keeps its water');
+});
+
+test('a lake drawn beside a stream higher than it: the stream steps down into it, its sill clear of the lake banks', () => {
+    const a = ground();
+    applyCommand(
+        a,
+        stream({
+            level: 9.5,
+            anchors: [
+                { x: 5, y: 30 },
+                { x: 40, y: 30 },
+            ],
+        }),
+    );
+    applyCommand(a, lake());
+    a.floodWater();
+    assert.ok(a.curves[0].mouths?.length, 'a mouth');
+    assert.equal(wet(a, 15, 30), 9.5);
+    assert.equal(wet(a, 40, 30), 7, "the lake's own water");
+    assert.ok(
+        fallColumns(a).some(c => Math.abs(c.start[1] - 30) < 2 && c.wet),
+        'a fall into it',
+    );
+});
+
+const main = (more = {}) =>
+    stream({
+        anchors: [
+            { x: 5, y: 30 },
+            { x: 55, y: 30 },
+        ],
+        width: 4,
+        ...more,
+    });
+const side = (more = {}) =>
+    stream({
+        anchors: [
+            { x: 30, y: 5 },
+            { x: 30, y: 30 },
+        ],
+        ...more,
+    });
+const down = (a, y0, y1, x = 30) => {
+    const out = [];
+    for (let y = y0; y <= y1; y += S) out.push([y, wet(a, x, y)]);
+    return out;
+};
+
+test("a side stream ending on another's line joins it: at one level one surface, higher stepping down, lower backed up", () => {
+    const a = ground();
+    applyCommand(a, main({ level: 9 }));
+    applyCommand(a, side({ level: 9 }));
+    a.floodWater();
+    for (const [y, l] of down(a, 6, 30)) assert.equal(l, 9, `one surface at ${y}`);
+    // Higher: a sill, then the main stream's water.
+    const b = ground();
+    applyCommand(b, main({ level: 8 }));
+    applyCommand(b, side({ level: 9.5 }));
+    b.floodWater();
+    assert.ok(b.curves[1].mouths?.length && !b.curves[0].mouths, 'the side stream steps, the main one not');
+    assert.equal(wet(b, 30, 15), 9.5);
+    assert.equal(wet(b, 30, 30), 8);
+    assert.ok(
+        fallColumns(b).some(c => Math.abs(c.start[0] - 30) < 2 && c.wet),
+        'a fall into the main stream',
+    );
+    // Lower: the main stream's water backs up into it.
+    const c = ground();
+    applyCommand(c, main({ level: 9 }));
+    applyCommand(c, side({ level: 8.5 }));
+    c.floodWater();
+    for (const [y, l] of down(c, 6, 30)) assert.equal(l, 9, `backed up at ${y}`);
+    // Drawn the other way round, the same.
+    const d = ground();
+    applyCommand(d, side({ level: 9.5 }));
+    applyCommand(d, main({ level: 8 }));
+    d.floodWater();
+    assert.ok(d.curves[0].mouths?.length);
+    assert.equal(wet(d, 30, 15), 9.5);
+    assert.equal(wet(d, 30, 30), 8);
+});
+
+test('crossing streams join: at one level one surface, the higher stepping down into the lower on both sides', () => {
+    const across = (more = {}) =>
+        stream({
+            anchors: [
+                { x: 30, y: 5 },
+                { x: 30, y: 55 },
+            ],
+            ...more,
+        });
+    const a = ground();
+    applyCommand(a, main({ level: 9 }));
+    applyCommand(a, across({ level: 9 }));
+    a.floodWater();
+    assert.equal(wet(a, 30, 30), 9);
+    for (const [order, name] of [
+        [[main({ level: 9.5 }), across({ level: 8 })], 'higher first'],
+        [[across({ level: 8 }), main({ level: 9.5 })], 'lower first'],
+    ]) {
+        const b = ground();
+        for (const c of order) applyCommand(b, c);
+        b.floodWater();
+        const hi = b.curves.find(c => c.level === 9.5);
+        assert.equal(hi.mouths?.length, 1, name);
+        assert.equal(wet(b, 15, 30), 9.5, name);
+        assert.equal(wet(b, 45, 30), 9.5, `${name}: past the crossing too`);
+        assert.equal(wet(b, 30, 30), 8, name);
+        assert.equal(wet(b, 30, 10), 8, name);
+    }
+});
+
+test("a pond the Water brush floods in a hollow touching a stream's water takes the stream's level: one surface", () => {
+    const a = ground();
+    applyCommand(
+        a,
+        stream({
+            level: 9.5,
+            anchors: [
+                { x: 5, y: 30 },
+                { x: 25, y: 30 },
+            ],
+        }),
+    );
+    // A hollow cut into its bank.
+    applyCommand(a, { type: 'stroke', tool: 'lower', radius: 4, strength: 3, points: [{ x: 15, y: 33.5, dt: 1 }] });
+    const before = a.water.length,
+        was = json(a);
+    applyCommand(a, { type: 'waterAdd', i: Math.round(15 / S), j: Math.round(34.5 / S), level: 9.2 });
+    assert.equal(a.water.length, before + 1);
+    assert.equal(a.water.at(-1).level, 9.5, "the stream's level");
+    a.floodWater();
+    assert.equal(wet(a, 15, 30), 9.5);
+    assert.equal(wet(a, 15, 34.5), 9.5);
+    // (a pond that doesn't reach it keeps its own level)
+    const b = ground();
+    applyCommand(
+        b,
+        stream({
+            level: 9.5,
+            anchors: [
+                { x: 5, y: 30 },
+                { x: 25, y: 30 },
+            ],
+        }),
+    );
+    applyCommand(b, { type: 'stroke', tool: 'lower', radius: 4, strength: 3, points: [{ x: 15, y: 40, dt: 1 }] });
+    applyCommand(b, { type: 'waterAdd', i: Math.round(15 / S), j: Math.round(40 / S), level: 9.2 });
+    assert.equal(b.water.at(-1).level, 9.2);
+    a.undo();
+    assert.ok(json(a) === was, 'undone');
+});
+
+test('the same change makes the same water, and undo gives back exactly what was', () => {
+    const make = () => {
+        const a = ground();
+        applyCommand(a, lake());
+        const was = json(a);
+        applyCommand(a, main({ level: 9.5 }));
+        applyCommand(a, side({ level: 9.5 }));
+        return [a, was];
+    };
+    const [a, was] = make(),
+        [b] = make();
+    assert.ok(json(a) === json(b), 'the same');
+    a.undo();
+    a.undo();
+    assert.ok(json(a) === was, 'undone');
+});
+
+/**
+ * One area with every kind of join, as the engine's agreement test reads it (nwn-landscaper `src/serve/export.rs`
+ * `the_editor_s_joins_flood_and_fall_as_the_engine_s`) and as the in-game film shows it: a stream from the west edge into a lake
+ * at its level with a side stream into it, one stepping down 0.6 m (rapids) and one 2.5 m (a fall). With WATER_JOINS_FIXTURE
+ * set it writes the area and the editor's water and falls there; with WATER_JOINS_AREA, the area file alone.
+ */
+export function joinsArea() {
+    const a = Area.create('joins', 8, 'flat', 10);
+    a.created = 'test';
+    a.undoStack = [];
+    const L = (more = {}) => ({ type: 'curve', featureKind: 'stream', depth: 1, width: 3, ...more });
+    // The lake: level 7, x 45 to 70, y 40 to 70.
+    applyCommand(a, {
+        ...L(),
+        shape: 'lake',
+        anchors: [
+            { x: 45, y: 40 },
+            { x: 70, y: 40 },
+            { x: 70, y: 70 },
+            { x: 45, y: 70 },
+        ],
+        depth: 3,
+        bank: 4,
+        level: 7,
+    });
+    // From past the west edge into the lake at its level, and a side stream into it at the same level.
+    applyCommand(a, {
+        ...L({ width: 4 }),
+        anchors: [
+            { x: 1, y: 55 },
+            { x: 50, y: 55 },
+        ],
+        level: 7,
+    });
+    applyCommand(a, {
+        ...L(),
+        anchors: [
+            { x: 22, y: 25 },
+            { x: 22, y: 55 },
+        ],
+        level: 7,
+    });
+    // Into it from the north 0.6 m higher (rapids), and from the south 2.5 m higher (a fall).
+    applyCommand(a, {
+        ...L(),
+        anchors: [
+            { x: 60, y: 12 },
+            { x: 60, y: 45 },
+        ],
+        level: 7.6,
+    });
+    applyCommand(a, {
+        ...L(),
+        anchors: [
+            { x: 58, y: 77 },
+            { x: 58, y: 66 },
+        ],
+        level: 9.5,
+    });
+    a.floodWater();
+    return a;
+}
+
+test('the joins area: every kind of join in one area, as the engine checks it and the film shows it', async () => {
+    const a = joinsArea();
+    const [, edge, side, rapids, fall] = a.curves;
+    assert.ok(edge.bandHeights, 'the edge stream runs on into the band');
+    assert.ok(!edge.mouths && !side.mouths, 'at one level, no steps');
+    assert.ok(rapids.mouths?.length && fall.mouths?.length, 'the higher ones step down');
+    const cols = fallColumns(a);
+    assert.ok(
+        cols.some(c => c.wet && Math.abs(c.start[0] - 58) < 3),
+        'a fall from the south',
+    );
+    assert.ok(!cols.some(c => Math.abs(c.start[0] - 60) < 3 && c.start[1] < 45), 'no fall from the north');
+    const { writeFileSync } = await import('node:fs');
+    if (process.env.WATER_JOINS_AREA) writeFileSync(process.env.WATER_JOINS_AREA, JSON.stringify(a.toJSON()));
+    if (process.env.WATER_JOINS_FIXTURE) {
+        const b = a.band,
+            surface = [];
+        for (let k = 0; k < b.surfaceLevel.length; k++) if (!Number.isNaN(b.surfaceLevel[k])) surface.push([k, b.surfaceLevel[k]]);
+        const falls = cols.map(c => [
+            Math.round(c.start[0] / S),
+            Math.round(c.start[1] / S),
+            ...c.dir,
+            ...c.foot.map(v => Math.round(v * 1000) / 1000),
+            c.wet,
+        ]);
+        // (without its curves, which the export leaves out)
+        const area = { ...a.toJSON(), curves: undefined };
+        writeFileSync(process.env.WATER_JOINS_FIXTURE, JSON.stringify({ area, band: b.n, surface, falls }));
+    }
+});
+
+test("a saved stream's mouths are read only as the editor makes them", async () => {
+    const { validStream } = await import('../js/streams.js');
+    const a = ground();
+    applyCommand(a, lake());
+    applyCommand(a, stream({ level: 9.5 }));
+    const s = a.curves[1],
+        n = a.nx * a.ny;
+    assert.ok(validStream(s, n, a.nx));
+    for (const mouths of [
+        [],
+        [[30, 20, 7]],
+        [
+            [10, 20, 7],
+            [15, 25, 7],
+        ],
+        [[10, 20]],
+        [[10, 20, 'x']],
+        'x',
+    ])
+        assert.ok(!validStream({ ...s, mouths }, n, a.nx), JSON.stringify(mouths));
+    assert.ok(!validStream({ ...s, level: undefined }, n, a.nx), 'a dry stream has none');
+    assert.ok(!validStream({ ...s, mouths: Array.from({ length: 17 }, (_, q) => [q, q, 7]) }, n, a.nx), 'at most 16');
+});

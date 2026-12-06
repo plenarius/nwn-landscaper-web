@@ -12,8 +12,8 @@
 // rather than standing as walls the height of the cut. The water is the area's own bodies (Area.flood), each held to a rectangle
 // within one tile, so it can't run outside the bed; a road levelled across it above the water stops it as a bank does, and one
 // below it (a road with `ford` dips so) is a ford, under water within the bed. Water that reaches the area's edge runs on out: its bed goes on
-// into the band, as a coast's sea does (streamBandOf). A stream that would spill, cross another stream or a chasm, or change
-// other water is refused, not guessed at.
+// into the band, as a coast's sea does (streamBandOf). Where it meets other water it joins it, steps down into it or is backed
+// up by it (joins.js). A stream that would spill or cross a chasm is refused, not guessed at. docs/WATER.md has the whole model.
 //
 // A stream owns the samples it cut: each of its `bed` is [sample, height beneath it, height it cut to], and a fourth 0 once the
 // builder changed that sample's height (releaseStreams). Changing or removing a stream puts back the heights it still owns and
@@ -37,20 +37,14 @@ import {
     curveNoun,
 } from './roads.js';
 import { checkSections, profileReach, widest, gentlest } from './sections.js';
-import {
-    checkShape,
-    validShape,
-    shapeReach,
-    shapeBed,
-    shapePath,
-    coastBandOf,
-    coastBanksOf,
-    frameBandOf,
-    bandBanks,
-} from './lakes.js';
+import { checkShape, validShape, shapeReach, shapeBed, shapePath, coastBandOf, coastBanksOf, frameBandOf, bandBanks } from './lakes.js';
 
 /** How far a step's lip stands over the higher water, so it holds that water (m). */
-const SILL = 0.02;
+export const SILL = 0.02;
+/** Two waters this close in level (m) are one surface where they meet (joins.js). */
+export const JOIN_EPS = 0.01;
+/** A stream's mouths at most: where it meets lower water (joins.js). */
+export const MOUTHS_MAX = 16;
 /** A stream's width and depth (m), at least and at most. */
 export const STREAM_WIDTH_MIN = 1.25;
 export const STREAM_WIDTH_MAX = 30;
@@ -181,18 +175,25 @@ export function checkStream(area, spec) {
     return anchors;
 }
 
-/** Whether stream `s` steps: a section of it holds its water at a level of its own, so it falls from one to the next. */
-export const stepped = s => s.level != null && s.anchors.some(p => p.section?.level != null && p.section.level !== Math.fround(s.level));
+/** Whether stream `s` steps: a section of it holds its water at a level of its own, or a mouth at the level of the water it
+ *  runs into (joins.js), so it falls from one to the next. */
+export const stepped = s =>
+    s.level != null && (s.mouths?.length > 0 || s.anchors.some(p => p.section?.level != null && p.section.level !== Math.fround(s.level)));
+
+/** Stream `s`'s mouth (its index in `s.mouths`) `at` metres along its line, or -1. */
+export const mouthAt = (s, at) => (s.mouths ?? []).findIndex(([a0, a1]) => at >= a0 && at <= a1);
 
 /**
- * The water level of stepped stream `s` at each sample of `grid` asked: its section's where the line is nearest the sample.
- * A function of the sample, remembering what it found. (`path`, `prof`: the stream's, when known.)
+ * The water level of stepped stream `s` at each sample of `grid` asked: its section's (or its mouth's) where the line is nearest
+ * the sample. A function of the sample, remembering what it found; its `mouth(k)` the mouth that sample lies in, or -1.
+ * (`path`, `prof`: the stream's, when known.)
  */
 export function levelsOf(grid, s, path = curvePath(s.anchors), prof = curveProfile(s)) {
     const along = [0];
     for (let k = 1; k < path.length; k++) along.push(along[k - 1] + Math.hypot(path[k].x - path[k - 1].x, path[k].y - path[k - 1].y));
-    const seen = new Map();
-    return k => {
+    const seen = new Map(),
+        mouths = new Map();
+    const levelAt = k => {
         let v = seen.get(k);
         if (v !== undefined) return v;
         const x = (k % grid.nx) * SPACING,
@@ -211,10 +212,17 @@ export function levelsOf(grid, s, path = curvePath(s.anchors), prof = curveProfi
                 at = along[q] + t * (along[q + 1] - along[q]);
             }
         }
-        v = Math.fround(prof.at(at).level);
+        const m = mouthAt(s, at);
+        v = Math.fround(m >= 0 ? s.mouths[m][2] : prof ? prof.at(at).level : s.level);
         seen.set(k, v);
+        mouths.set(k, m);
         return v;
     };
+    levelAt.mouth = k => {
+        levelAt(k);
+        return mouths.get(k);
+    };
+    return levelAt;
 }
 
 /** The most metres from its line stream `s` cuts: half its widest, and with water its gentlest banks' furthest reach. */
@@ -311,6 +319,9 @@ function bedOf(ground, s) {
     };
 }
 
+/** The samples stream `s` cuts its bed into over `ground` (not its banks). */
+export const bedSamplesOf = (ground, s) => bedOf(ground, s).depth.keys();
+
 /**
  * The samples within `extra` metres past the edge of stream `s` along `path` (`prof`: its sections, curveProfile's, or null),
  * ascending: a Map, sample to `{ d, r, depth, bank }`, its distance from the line, and the half width, depth and bank slope
@@ -338,13 +349,14 @@ function footOf(ground, path, s, prof, extra) {
  * Cuts stream `s` (its `anchors`, `width`, `depth` and `level`; checkStream's) into `ground` (an area, or a copy of one: its
  * `heights` written), over the ground as it is, and returns its `bed` ([sample, height before, height cut to], ascending).
  * `take(k)`: whether it may cut sample `k` (else it leaves it). `released`: samples of its old bed the builder changed by hand,
- * refused when `strict` (a stream drawn or changed), else left. `others`: the other streams' samples, sample to id. `old`: its
+ * refused when `strict` (a stream drawn or changed), else left. Where it meets other water or another bed it cuts as
+ * anywhere (only ever lower), so beds that meet merge (joins.js). `old`: its
  * old bed's samples, where a stream cut again (not `strict`) isn't checked again. Throws when it can't be cut.
  */
 export function cutStream(
     ground,
     s,
-    { take = () => true, takeBand = () => true, released = new Set(), others = new Map(), old = new Set(), strict = true } = {},
+    { take = () => true, takeBand = () => true, released = new Set(), old = new Set(), strict = true } = {},
 ) {
     const wet = s.level != null,
         level = wet ? Math.fround(s.level) : null,
@@ -356,7 +368,9 @@ export function cutStream(
     // groove as a dry bed does rather than a canyon down to the water)
     const step = stepped(s),
         levelAt = step ? levelsOf(ground, s, shaped.path, shaped.prof) : () => level,
-        face = (k, v, under) => step && under > levelAt(k) + v.depth;
+        // (a stream stepped only at its mouths keeps its canal elsewhere: joins.js)
+        sectioned = step && s.anchors.some(p => p.section?.level != null && p.section.level !== Math.fround(s.level)),
+        face = (k, v, under) => step && (sectioned || levelAt.mouth(k) >= 0) && under > levelAt(k) + v.depth;
     const bed = [];
     // (on a canvas made from its area, a coast's sea past that area's old edge is the band's there, worked out from the coast as
     // it is now: lakes.js frameBandOf)
@@ -375,12 +389,6 @@ export function cutStream(
         if (!take(k)) return false;
         if (!strict && old.has(k)) return true;
         if (ground.chasm?.[k]) throw new Error(`the ${noun} crosses a chasm: take it round`);
-        if (others.has(k))
-            throw new Error(
-                what === 'bed lies'
-                    ? `the ${noun} crosses ${others.get(k)}: keep it short of the other (they don't join)`
-                    : `the ${noun}'s banks meet ${others.get(k)}: keep them further apart (they don't join)`,
-            );
         return true;
     };
     const cut = new Map();
@@ -510,13 +518,18 @@ function sills(ground, bed, levelAt) {
  * Throws when the water would reach the area's edge or run out of its bed (`roadAt(k)`: the curve whose heights show at `k`, a
  * levelled road or a cliff, named in the message and as the error's `curve`).
  */
-export function streamBodies(ground, s, roadAt = () => null) {
-    if (s.level == null) return [];
+export function streamBodies(ground, s, roadAt = () => null, joins = null) {
+    const eff = joins?.eff ?? new Map();
+    if (s.level == null && !eff.size) return [];
     const noun = s.shape ?? 'stream',
         n = ground.nx,
-        levelAt = stepped(s) ? levelsOf(ground, s) : () => s.level,
+        own = s.level == null ? () => -Infinity : stepped(s) ? levelsOf(ground, s) : () => s.level,
+        // (where other water backs up into it, that water's level: joins.js)
+        levelAt = k => eff.get(k) ?? own(k),
+        dead = joins?.dead ?? new Set(),
         keys = new Set(s.bed.map(e => e[0])),
-        below = new Set([...keys].filter(k => ground.heights[k] < levelAt(k)));
+        below = new Set([...keys].filter(k => ground.heights[k] < levelAt(k) && !dead.has(k))),
+        other = joins?.other ?? (() => undefined);
     // (a coast's sea and a stream's water may reach the edge: they run on into the band round the area, checked below; a lake's
     // may not, nor any on a canvas, which has no band to run on into)
     const sea = s.shape !== 'lake' && !!ground.band,
@@ -533,6 +546,8 @@ export function streamBodies(ground, s, roadAt = () => null) {
             );
         for (const m of [i > 0 ? k - 1 : -1, i < n - 1 ? k + 1 : -1, j > 0 ? k - n : -1, j < ground.ny - 1 ? k + n : -1]) {
             if (m < 0 || !(ground.heights[m] < level)) continue;
+            // (other water as high: they join, one surface)
+            if (other(m) >= level - JOIN_EPS) continue;
             if (keys.has(m)) {
                 if (levelAt(m) < level)
                     throw new Error(
@@ -709,6 +724,16 @@ export function validStream(c, samples, nx = 0) {
             if (!Array.isArray(e) || e.length !== 2 || !Number.isInteger(e[0]) || e[0] <= at || e[0] >= samples || !finite(e[1]))
                 return false;
             at = e[0];
+        }
+    }
+    // (where it steps down into lower water: [from, to, level], metres along its line, in order, joins.js)
+    if (c.mouths !== undefined) {
+        if (c.shape !== undefined || c.level == null || !Array.isArray(c.mouths) || !c.mouths.length || c.mouths.length > MOUTHS_MAX)
+            return false;
+        let end = -Infinity;
+        for (const m of c.mouths) {
+            if (!Array.isArray(m) || m.length !== 3 || !m.every(finite) || !(m[0] >= end && m[0] <= m[1])) return false;
+            end = m[1];
         }
     }
     const painted = typeof c.texture === 'string' || Array.isArray(c.mix?.textures);
