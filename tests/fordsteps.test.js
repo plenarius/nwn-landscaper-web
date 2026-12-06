@@ -1,0 +1,166 @@
+// SPDX-FileCopyrightText: Copyright (C) 2026 plenarius
+// SPDX-License-Identifier: MIT
+
+// A levelled road across a stepped stream (roads.js fordProfile and roadLevelPlan, stack.js, commands.js `curve`): a ford dips
+// to the water of the section it crosses, not the first section's; a ford over a bed standing above its water there (a fall's
+// groove) dips onto it instead of standing over it; and a road's bank cut back into the ground beside it keeps the banks of a
+// section up the step, so its water stays in, whichever of the two was drawn first. A step that can't hold its water is
+// refused naming the step.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import './browser.js';
+
+const { Area } = await import('../js/area.js');
+const { applyCommand } = await import('../js/commands.js');
+const { FORD_WATER } = await import('../js/roads.js');
+
+const S = 0.625;
+const area = f => {
+    const a = Area.create('fs', 4, 'flat', 5);
+    a.created = 'test';
+    for (let j = 0; j < a.ny; j++) for (let i = 0; i < a.nx; i++) a.heights[j * a.nx + i] = f(i * S, j * S);
+    a.floodWater();
+    a.undoStack = [];
+    a.redoStack = [];
+    return Area.fromJSON(JSON.parse(JSON.stringify(a.toJSON())));
+};
+const k = (a, x, y) => Math.round(y / S) * a.nx + Math.round(x / S);
+const named = a =>
+    JSON.stringify([
+        Array.from(a.heights),
+        Array.from(a.materials, m => a.palette[m]),
+        Array.from(a.blend, b => (b >> 8 ? `${a.palette[b & 255]} ${b >> 8}` : 0)),
+        Array.from(a.surfaceLevel),
+    ]);
+/** A valley along y = 20, its sides rising 0.5 m a metre, with a cliff across it: 10 m west of x = 20, 3 m east of x = 22. */
+const cliff = x => (x < 20 ? 10 : x < 22 ? 10 - 3.5 * (x - 20) : 3);
+const canyon = () => area((x, y) => cliff(x) + 0.5 * Math.abs(y - 20));
+/** A stream down the valley stepping at the cliff: water at 9.5 m above it, 2.5 m below. */
+const stepped = (more = {}) => ({
+    type: 'curve',
+    featureKind: 'stream',
+    anchors: [
+        { x: 5, y: 20 },
+        { x: 20, y: 20, section: { level: 2.5 } },
+        { x: 35, y: 20 },
+    ],
+    width: 3,
+    depth: 1,
+    level: 9.5,
+    texture: 'sand',
+    ...more,
+});
+/** A levelled road north to south across the valley at `x`, a ford by default. */
+const road = (x, more = {}) => ({
+    type: 'curve',
+    featureKind: 'road',
+    anchors: [
+        { x, y: 5 },
+        { x, y: 35 },
+    ],
+    width: 4,
+    texture: 'cobble',
+    fade: 1,
+    level: true,
+    ford: true,
+    ...more,
+});
+/** Both orders: the stream, then the road; the road, then the stream. */
+const both = (make, s, r) => {
+    const a = make();
+    applyCommand(a, s);
+    applyCommand(a, r);
+    const b = make();
+    applyCommand(b, r);
+    applyCommand(b, s);
+    return [a, b];
+};
+const wetAlong = (a, x0, x1, level) => {
+    for (let x = x0; x <= x1; x += S) if (a.surfaceLevel[k(a, x, 20)] !== Math.fround(level)) return false;
+    return true;
+};
+
+test("a ford across a stepped stream's lower section dips under that section's water, and its water runs on over it", () => {
+    for (const a of both(canyon, stepped(), road(28))) {
+        const mid = a.heights[k(a, 28, 20)];
+        assert.ok(Math.abs(mid - (2.5 - FORD_WATER)) < 0.02, `the road ${FORD_WATER} m under the lower water: ${mid}`);
+        assert.ok(wetAlong(a, 23, 34, 2.5), 'the lower water runs on over the road');
+        assert.equal(a.surfaceLevel[k(a, 10, 20)], 9.5, 'the upper water as it was');
+        assert.equal(a.textureAt(28, 20), 'cobble');
+    }
+    const [a, b] = both(canyon, stepped(), road(28));
+    assert.equal(named(a), named(b), 'the same whichever was drawn first');
+});
+
+test("a levelled road across a stepped stream's lower section keeps the banks up the step, or says why it can't", () => {
+    const alone = canyon();
+    applyCommand(alone, stepped());
+    const upper = x => [...x.surfaceLevel.keys()].filter(q => x.surfaceLevel[q] === 9.5).join();
+    // Drawn over the stream, as a causeway or a ford, its bank cut back into the cliff beside it keeps the upper section's
+    // banks holding its water: the same water up the step as without the road.
+    for (const r of [road(28, { ford: undefined }), road(28)]) {
+        const a = canyon();
+        applyCommand(a, stepped());
+        applyCommand(a, r);
+        assert.equal(upper(a), upper(alone), `the upper water as it was (${r.ford ? 'ford' : 'causeway'})`);
+        assert.equal(a.surfaceLevel[k(a, 34, 20)], 2.5, 'the lower water past the road');
+    }
+    // A ford drawn first: the stream goes under it, the same as drawn the other way.
+    const [a, b] = both(canyon, stepped(), road(28));
+    assert.equal(named(a), named(b), 'a ford the same whichever was drawn first');
+    // A causeway drawn first cut its bank into the cliff before the stream was there; the stream, drawn over it, is refused
+    // naming the road's bank and where, not where the two cross.
+    const c = canyon();
+    applyCommand(c, road(28, { ford: undefined }));
+    assert.throws(
+        () => applyCommand(c, stepped()),
+        /road 1's bank, cut into the ground beside it, lies below stream 2's 9\.50 m water at \(1\d\.\d, \d+\.\d\)/,
+    );
+    assert.equal(c.curves.length, 1);
+});
+
+test("a ford over a stepped stream's dry groove dips onto the bed, its banks at the ground, not a causeway over them", () => {
+    // A valley falling east: the stream's sections lie under its bed here, so the bed is a dry groove where the road crosses.
+    const valley = () => area((x, y) => 6 - 0.05 * x + 0.5 * Math.abs(y - 20));
+    const s = stepped({
+            anchors: [
+                { x: 5, y: 20 },
+                { x: 20, y: 20, section: { level: 3 } },
+                { x: 35, y: 20 },
+            ],
+            level: 3.4,
+            depth: 0.6,
+        }),
+        under = valley();
+    applyCommand(under, s);
+    const bed = under.heights[k(under, 28, 20)];
+    assert.ok(bed > 3.4, `a dry groove where the road crosses: ${bed}`);
+    for (const a of both(valley, s, road(28))) {
+        assert.ok(Math.abs(a.heights[k(a, 28, 20)] - bed) < 0.05, `on the bed: ${a.heights[k(a, 28, 20)]} vs ${bed}`);
+        // Down into the groove and up out of it: nowhere along its middle above the ground as it was.
+        for (let y = 12; y <= 28; y += S)
+            assert.ok(a.heights[k(a, 28, y)] <= under.heights[k(a, 28, y)] + 0.01, `at y ${y}: ${a.heights[k(a, 28, y)]}`);
+    }
+});
+
+test('a stepped stream whose step holds nothing is refused naming the step: its point, where it lies, the levels and ground', () => {
+    const a = area((x, y) => 6 - 0.05 * x + 0.5 * Math.abs(y - 20));
+    assert.throws(
+        () =>
+            applyCommand(
+                a,
+                stepped({
+                    level: 5.6,
+                    depth: 0.6,
+                    anchors: [
+                        { x: 5, y: 20 },
+                        { x: 20, y: 20, section: { level: 3 } },
+                        { x: 35, y: 20 },
+                    ],
+                }),
+            ),
+        /water runs over its step at point 2 \(20\.0, 20\.0\): the ground at \([\d.]+, [\d.]+\) is [\d.]+ m, under the 5\.60 m water above the step, so nothing there holds it over the 3\.00 m water below/,
+    );
+    assert.equal(a.curves.length, 0);
+});

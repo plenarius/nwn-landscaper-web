@@ -10,7 +10,8 @@
 // and fills the bed under it wherever the stream runs now, giving the bed back when it goes; a stream gone, the road lies on
 // the ground again. A road with `ford` dips through the streams under it instead (roads.js fordProfile), its dip laid again
 // wherever it reaches; a stream drawn or changed goes under the fords it crosses (commands.js), so it is forded whichever came
-// first, and the curves over its new place are taken off and laid again as over a stream changed in its place.
+// first, and the curves over its new place are taken off and laid again as over a stream changed in its place. A road's bank
+// cut back into the ground beside it keeps what holds the water of the streams under it (a section up a step keeps its banks).
 //
 // Each curve keeps, for every sample it owns, the height beneath it and the height it made. Taking it off puts back the one
 // below's height (or the one beneath it, when none below owns the sample), and only where its own still shows. Laid again, a
@@ -330,10 +331,12 @@ function layStack(area, before, after, id, fixed, retry, now) {
             const parts = { area: { keys: [], under: [], own: [] }, band: { keys: [], under: [], own: [] } };
             // (its level read from the ground without the streams under it, where they show: it crosses them flat)
             let bare = ground;
-            const beds = new Map();
+            const beds = new Map(),
+                streams = [];
             for (let b = 0; b < q; b++) {
                 const s = out[b];
                 if (s.featureKind !== 'stream') continue;
+                streams.push(s);
                 if (bare === ground) {
                     bare = Object.create(ground);
                     bare.heights = ground.heights.slice();
@@ -344,7 +347,7 @@ function layStack(area, before, after, id, fixed, retry, now) {
                         beds.set(e[0], s);
                     }
             }
-            for (const p of c.featureKind === 'cliff' ? cliffPlan(ground, c) : roadLevelPlan(ground, c, bare, beds)) {
+            for (const p of c.featureKind === 'cliff' ? cliffPlan(ground, c) : roadLevelPlan(ground, c, bare, beds, streams)) {
                 // (a ford's dip is laid again wherever it reaches, as the streams under it may have moved it)
                 const g = p.band ? 'band' : 'area',
                     t = take(g),
