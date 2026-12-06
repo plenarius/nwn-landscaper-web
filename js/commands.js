@@ -549,7 +549,7 @@ const HANDLERS = {
                 old && (cmd.featureKind === 'stream' || cmd.featureKind === 'cliff')
                     ? area.curves.map(c => (c === old ? curve : c))
                     : [...area.curves.filter(c => c !== old), curve];
-            if (curve.featureKind === 'stream') after = underRoads(area, after, curve);
+            if (curve.featureKind === 'stream') after = underRoads(area, after, curve, old);
             Object.assign(state, { old, id, plan: planStack(area, area.curves, after, id) });
         },
         apply(area, cmd, state) {
@@ -1048,11 +1048,12 @@ function stacked(area, { old, plan }, id) {
 }
 
 /** The curves drawn over curve `old` (one of area.curves, or null) whose paint meets its own, or, for a stream changed in its
- *  place or drawn under a ford, its new record `next`'s, in the list's order (`after`: the curves as they will be). */
+ *  place or drawn under a road, its new record's `next` reach (painted or not: a causeway paints its faces in the bed), in
+ *  the list's order (`after`: the curves as they will be). */
 function paintedOver(area, old, next, after) {
     const keys = new Set(old ? paintKeys(old) : []),
         bandKeys = new Set(old ? paintKeys(old, true) : []);
-    if (next?.runs && next.featureKind === 'stream')
+    if (next?.featureKind === 'stream')
         for (const k of pathReach(area, bedPath(next), next.shape ? shapeReach(next) : widest(next) / 2).keys) keys.add(k);
     if (!keys.size && !bandKeys.size) return [];
     const over = new Set(old ? area.curves.slice(area.curves.indexOf(old) + 1) : []);
@@ -1064,22 +1065,40 @@ function paintedOver(area, old, next, after) {
     return area.curves.filter(c => over.has(c) && (paintKeys(c).some(k => keys.has(k)) || paintKeys(c, true).some(k => bandKeys.has(k))));
 }
 
-/** `after` (the curves, stream `s` among them) with `s` moved down under the lowest road over it that it crosses: a levelled
- *  road with `ford` whose heights reach its bed; for a lake or a coast, a levelled road whose bank may reach it but whose
- *  middle its bed doesn't, so the road's bank keeps off its water either way (roads.js waterApart). One across it is cut. */
-function underRoads(area, after, s) {
-    const at = after.indexOf(s),
-        reach = new Set(pathReach(area, bedPath(s), streamReach(s)).keys),
-        bed = s.shape ? new Set(bedSamplesOf(area, s)) : null,
-        beside = c =>
-            !pathReach(area, curvePath(c.anchors), SPACING).keys.some(q => bed.has(q)) &&
-            pathReach(area, curvePath(c.anchors), widest(c) / 2 + SHOULDER_MAX).keys.some(q => reach.has(q));
-    const ford = after.findIndex(
-        (c, k) => k < at && c.level && (s.shape ? beside(c) : c.ford && (roadHeightsOf(c).area?.keys ?? []).some(q => reach.has(q))),
-    );
-    if (ford < 0) return after;
-    const out = after.filter(c => c !== s);
-    out.splice(ford, 0, s);
+/** `after` (the curves, stream `s` among them; `old` its record before, if changed) with `s` moved down under the lowest road
+ *  over it that the stack lays above it whichever was drawn first: a levelled road with `ford` whose heights reach its bed,
+ *  and for a lake or a coast a levelled road whose bank may reach it but whose middle its bed doesn't (so the road's bank
+ *  keeps off its water: roads.js waterApart), above any causeway it crosses (one it crosses is cut). A lake or a coast
+ *  changed to cross a causeway drawn before it, that it was under by that rule, goes back over it (ids follow drawing). */
+function underRoads(area, after, s, old) {
+    const near = c => {
+        const reach = new Set(pathReach(area, bedPath(c), streamReach(c)).keys),
+            bed = c.shape ? new Set(bedSamplesOf(area, c)) : null;
+        return r => {
+            if (!r.level) return null;
+            if (r.ford && (roadHeightsOf(r).area?.keys ?? []).some(q => reach.has(q))) return 'under';
+            if (!bed) return null;
+            if (pathReach(area, curvePath(r.anchors), SPACING).keys.some(q => bed.has(q))) return r.ford ? null : 'across';
+            return pathReach(area, curvePath(r.anchors), widest(r) / 2 + SHOULDER_MAX).keys.some(q => reach.has(q)) ? 'under' : null;
+        };
+    };
+    const now = near(s),
+        was = old?.shape ? near(old) : null;
+    let out = after,
+        at = out.indexOf(s);
+    if (was) {
+        const up = out.findLastIndex((c, k) => k > at && c.id < s.id && now(c) === 'across' && was(c) === 'under');
+        if (up > at) {
+            out = out.filter(c => c !== s);
+            out.splice(up, 0, s);
+            at = up;
+        }
+    }
+    const floor = s.shape ? out.findLastIndex((c, k) => k < at && now(c) === 'across') : -1;
+    const k = out.findIndex((c, k) => k < at && now(c) === 'under' && (k > floor || c.ford));
+    if (k < 0) return out;
+    out = out.filter(c => c !== s);
+    out.splice(k, 0, s);
     return out;
 }
 
