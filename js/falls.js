@@ -251,19 +251,21 @@ export function sheetColumns(area, cols = fallColumns(area)) {
     for (const [k, axis] of bySample) {
         const [i, j] = k.split(',').map(Number),
             top = t.water(i * SPACING, j * SPACING);
-        // The way the edge faces out: away from the low ground and lower water within 2 samples (high banks don't count).
+        // The way the edge faces out: away from the low ground and lower water within 4 samples (high banks don't count); that
+        // far, a narrow stream's step falls on down the stream, not fanned out round its lip's curve.
         let nx = 0,
             ny = 0;
-        for (let dj = -2; dj <= 2; dj++)
-            for (let di = -2; di <= 2; di++) {
-                if (!di && !dj) continue;
+        for (let dj = -4; dj <= 4; dj++)
+            for (let di = -4; di <= 4; di++) {
+                const d2 = di * di + dj * dj;
+                if (!d2 || d2 > 16) continue;
                 const x = (i + di) * SPACING,
                     y = (j + dj) * SPACING,
                     w = t.water(x, y),
                     low = w === null ? t.ground(x, y) < top - BRINK : w < top - MIN_DROP;
                 if (low) {
-                    nx += di / (di * di + dj * dj);
-                    ny += dj / (di * di + dj * dj);
+                    nx += di / Math.sqrt(d2);
+                    ny += dj / Math.sqrt(d2);
                 }
             }
         const l = Math.hypot(nx, ny);
@@ -278,7 +280,9 @@ export function sheetColumns(area, cols = fallColumns(area)) {
         if (!facing.length) continue;
         const own = facing.reduce((a, b) => (dot(b) > dot(a) ? b : a));
         const c = dot(own) > 0.995 ? null : march(t, [i * SPACING, j * SPACING], n, top);
-        out.push(c ? { ...c, dir: n } : own);
+        // (where it can't fall that way, the found column nearest that way, if near enough)
+        if (c) out.push({ ...c, dir: n });
+        else if (dot(own) > 0.7) out.push(own);
     }
     return out;
 }
