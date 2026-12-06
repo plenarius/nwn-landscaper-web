@@ -1073,13 +1073,13 @@ const validKeys = (v, n) =>
     Array.isArray(v) && v.length <= n && v.every((k, i) => Number.isInteger(k) && k >= 0 && k < n && (!i || k > v[i - 1]));
 
 /** Whether `v` is the list of curves as an area file keeps them (anything else is left out when the file opens): `samples`
- *  the area's, `bandSamples` its band's. */
-export function validCurves(v, samples, bandSamples = 0) {
+ *  the area's, `bandSamples` its band's, `nx` its samples across (a coast's `frame` must lie within them). */
+export function validCurves(v, samples, bandSamples = 0, nx = 0) {
     if (!Array.isArray(v) || v.length > CURVES_MAX) return false;
     return v.every(
         c =>
             (c?.featureKind === 'stream' &&
-                validStream(c, samples) &&
+                validStream(c, samples, nx) &&
                 (c.bandHeights === undefined || (c.shape === 'coast' && validHeights(c.bandHeights, bandSamples))) &&
                 (c.bandKept === undefined || (c.shape === 'coast' && validKeys(c.bandKept, bandSamples)))) ||
             (c?.featureKind === 'cliff' && validCliff(c, samples, bandSamples)) ||

@@ -485,7 +485,7 @@ test('a coast on a canvas made from its area keeps its sea past the edge as its 
     const [c] = curvesOnto(a, a.band.nx, a.band.ny, a.band.n);
     assert.equal(c.bandHeights, undefined);
     assert.ok(c.bed.length > a.curves[0].bed.length);
-    assert.ok(validCurves([c], a.band.nx * a.band.ny));
+    assert.ok(validCurves([c], a.band.nx * a.band.ny, 0, a.band.nx));
 });
 
 test("falls at the area's edge as the engine finds them: from its tiles' samples, and out into water past the edge, in the band", () => {
@@ -808,10 +808,71 @@ test('a canvas saved when a coast kept how deep it cut past the edge opens with 
     const c = CanvasArea.fromArea(a, 'lkcv', 5),
         hd = JSON.parse(JSON.stringify(c.header()));
     delete hd.curves[0].frame;
-    hd.curves[0].carried = [[k(c, 100, 70), 2]];
+    // (how deep it cut each bed sample past the old edge, as the old format kept)
+    const [x0, y0] = [50 / S, 50 / S],
+        inside = key => key % c.nx >= x0 && key % c.nx < x0 + a.nx && ((key / c.nx) | 0) >= y0 && ((key / c.nx) | 0) < y0 + a.ny;
+    hd.curves[0].carried = hd.curves[0].bed.filter(e => !inside(e[0])).map(e => [e[0], e[1] - e[2]]);
+    assert.ok(hd.curves[0].carried.length > 1000);
     const d = CanvasArea.fromHeader({ header: hd, version: 'v', blocks: {} }, {});
-    assert.deepEqual(d.curves[0].frame, [50 / S, 50 / S, a.nx, a.ny]);
+    assert.deepEqual(d.curves[0].frame, [x0, y0, a.nx, a.ny]);
     assert.equal(d.curves[0].carried, undefined);
+});
+
+test("a canvas saved the old way whose pieces were recut since finds its area from the coast's own bed", async () => {
+    const { CanvasArea } = await import('../js/canvas.js');
+    const P = await import('../js/pieces.js');
+    const a = ground();
+    applyCommand(a, eastSea({ level: 4.5 }));
+    const c = CanvasArea.fromArea(a, 'lkcv', 5),
+        frame = c.curves[0].frame,
+        inside = k => {
+            const i = k % c.nx,
+                j = (k / c.nx) | 0;
+            return i >= frame[0] && i < frame[0] + frame[2] && j >= frame[1] && j < frame[1] + frame[3];
+        };
+    // The same change on the canvas as made, to compare with.
+    const want = CanvasArea.fromArea(a, 'lkcv', 5);
+    applyCommand(want, { ...eastSea({ level: 4.6, anchors: want.curves[0].anchors }), id: want.curves[0].id });
+    for (const [label, recut] of [
+        ['one piece', st => P.grid(st, 1, 1, c.tiles, c.tilesY)],
+        ['four pieces', st => P.grid(st, 2, 2, c.tiles, c.tilesY)],
+    ]) {
+        const r = recut({ canvas: 'lkcv', pieces: c.canvas.pieces, nextId: c.canvas.pieceNextId });
+        assert.equal(r.error, undefined, label);
+        const hd = JSON.parse(JSON.stringify(c.header()));
+        hd.pieces = r.pieces;
+        hd.pieceNextId = r.nextId;
+        delete hd.curves[0].frame;
+        // (how deep it cut each bed sample past the old edge, as the old format kept)
+        hd.curves[0].carried = hd.curves[0].bed.filter(e => !inside(e[0])).map(e => [e[0], e[1] - e[2]]);
+        const d = CanvasArea.fromHeader({ header: hd, version: 'v', blocks: {} }, {});
+        d.heights.set(c.heights);
+        d.materials.set(c.materials);
+        d.floodWater();
+        assert.deepEqual(d.curves[0].frame, frame, label);
+        applyCommand(d, { ...eastSea({ level: 4.6, anchors: d.curves[0].anchors }), id: d.curves[0].id });
+        let off = 0;
+        for (let i = 0; i < d.heights.length; i++) if (Math.abs(d.heights[i] - want.heights[i]) > 0.011) off++;
+        assert.equal(off, 0, `${label}: the same sea as the canvas as made`);
+    }
+});
+
+test("a coast whose area frame isn't within the canvas is left out when the canvas opens", async () => {
+    const { CanvasArea } = await import('../js/canvas.js');
+    const a = ground();
+    applyCommand(a, eastSea({ level: 4.5 }));
+    const c = CanvasArea.fromArea(a, 'lkcv', 5);
+    for (const frame of [
+        [20000, 0, 65, 2],
+        [200, 0, 65, 65],
+        [0, 200, 65, 65],
+    ]) {
+        const hd = JSON.parse(JSON.stringify(c.header()));
+        hd.curves[0].frame = frame;
+        assert.deepEqual(CanvasArea.fromHeader({ header: hd, version: 'v', blocks: {} }, {}).curves, [], JSON.stringify(frame));
+    }
+    const ok = JSON.parse(JSON.stringify(c.header()));
+    assert.equal(CanvasArea.fromHeader({ header: ok, version: 'v', blocks: {} }, {}).curves.length, 1, 'its own frame opens');
 });
 
 test('a coast changed on a canvas made from its area can be undone while sharing: what it carries is under the limit', async () => {

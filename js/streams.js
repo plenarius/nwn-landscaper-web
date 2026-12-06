@@ -580,7 +580,7 @@ export function releaseStreams(area) {
 export const streamWater = (area, body) => !!body && streamsOf(area).some(c => c.water.includes(body.id));
 
 /** Whether `c` is a stream record an area of `samples` samples can keep (as a saved area holds it). */
-export function validStream(c, samples) {
+export function validStream(c, samples, nx = 0) {
     if (c?.featureKind !== 'stream' || !Number.isInteger(c.id) || c.id < 1) return false;
     try {
         checkSections(checkAnchors(c.anchors), 'stream');
@@ -600,7 +600,8 @@ export function validStream(c, samples) {
     if (c.frame !== undefined) {
         const f = c.frame;
         if (c.shape !== 'coast' || !Array.isArray(f) || f.length !== 4 || !f.every(v => Number.isInteger(v) && v >= 0)) return false;
-        if (f[2] < 2 || f[3] < 2 || (f[1] + f[3] - 1) * (f[0] + f[2]) > samples) return false;
+        const ny = nx ? samples / nx : 0;
+        if (f[2] < 2 || f[3] < 2 || !nx || f[0] + f[2] > nx || f[1] + f[3] > ny) return false;
     }
     // (what a canvas saved before kept instead: how deep each sample past the edge was cut, read as its old area's place, canvas.js)
     if (c.carried !== undefined) {

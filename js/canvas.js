@@ -76,15 +76,29 @@ const HEADER_FIELDS = [
  *  last save. */
 /**
  * Coast record `r` as a canvas saved before kept it, how deep each sample past its old area's edge was cut (`carried`), with
- * where that area lies instead (`frame`, roads.js coastOnto): piece 1's place, the area the canvas was made from. Others as
- * they are.
+ * where that area lies instead (`frame`, roads.js coastOnto). Make a canvas centres the area with the same room on every side,
+ * and the coast's bed reaches that area's edge, its samples past it the carried ones: so the nearest the rest of its bed comes
+ * to the canvas's edge is the room. (Piece 1 tells it too, but only until pieces are recut.) Others as they are.
  */
-function carriedToFrame(r, pieces) {
+function carriedToFrame(r, c) {
     if (r?.carried === undefined) return r;
-    const { carried: _, ...out } = r,
-        p = pieces.find(q => q.id === 1),
-        t = TILE / SPACING;
-    if (p && [p.x, p.y, p.w, p.h].every(Number.isInteger)) out.frame = [p.x * t, p.y * t, p.w * t + 1, (p.h ?? p.w) * t + 1];
+    const { carried, ...out } = r,
+        t = TILE / SPACING,
+        { nx, ny } = c,
+        past = new Set(carried.map(e => e[0]));
+    let near = Infinity;
+    for (const [k] of r.bed) {
+        if (past.has(k)) continue;
+        const i = k % nx,
+            j = (k / nx) | 0;
+        near = Math.min(near, i, nx - 1 - i, j, ny - 1 - j);
+    }
+    let room = near === Infinity ? null : Math.floor(near / t) * t;
+    if (room === null) {
+        const p = c.canvas.pieces.find(q => q.id === 1);
+        if (p && Number.isInteger(p.x) && p.x === p.y && 2 * p.x + p.w === c.tiles) room = p.x * t;
+    }
+    if (room !== null && nx - 2 * room >= 2 && ny - 2 * room >= 2) out.frame = [room, room, nx - 2 * room, ny - 2 * room];
     return out;
 }
 
@@ -461,7 +475,7 @@ export class CanvasArea extends Area {
         c.canvas.tagPrefix = typeof h.tagPrefix === 'string' && h.tagPrefix ? h.tagPrefix : null;
         c.water = Array.isArray(h.water) ? h.water : [];
         // (read against the canvas's own samples: the area read above was 3 tiles)
-        c.curves = validCurves(h.curves, c.nx * c.ny) ? h.curves.map(r => carriedToFrame(r, c.canvas.pieces)) : [];
+        c.curves = validCurves(h.curves, c.nx * c.ny, 0, c.nx) ? h.curves.map(r => carriedToFrame(r, c)) : [];
         c.nextCurveId = Math.max(Number.isInteger(h.nextCurveId) ? h.nextCurveId : 1, ...c.curves.map(r => r.id + 1));
         dropEmpty(c);
         c.floodWater();
