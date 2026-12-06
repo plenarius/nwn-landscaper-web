@@ -95,3 +95,41 @@ test("a capture of a view that drew nothing is told from a drawn one, whatever e
         );
     }
 });
+
+/** An Editor over a page that does nothing, its view checks `fails` (each true a view failure, an Error another failure). */
+const editor = async fails => {
+    const { Editor } = await import(driver);
+    const ed = new Editor({ on() {}, goto: async () => {}, url: () => 'http://x/?debug' }, 'http://x', null, async () => {});
+    ed.recovered = 0;
+    ed.recover = async () => {
+        ed.recovered++;
+    };
+    ed.waitFor = async () => true;
+    ed.settle = async () => {};
+    ed.capture = async path => {
+        const f = fails.shift();
+        if (f === true) throw Object.assign(new Error("the view isn't drawing: the view's WebGL context was lost"), { view: true });
+        if (f) throw f;
+        return path;
+    };
+    ed.drawing = ed.capture;
+    return ed;
+};
+
+test("a view lost or blank is loaded again and taken once more; a second loss fails, and other failures aren't tried again", async t => {
+    t.mock.method(console, 'error', () => {});
+    let ed = await editor([true, false]);
+    assert.equal(await ed.screenshot('a.png', { view: true }), 'a.png');
+    assert.equal(ed.recovered, 1, 'loaded again once');
+    ed = await editor([true, true]);
+    await assert.rejects(ed.screenshot('b.png', { view: true }), /WebGL context was lost/);
+    assert.equal(ed.recovered, 1, 'not a third time');
+    ed = await editor([new Error('no such element')]);
+    await assert.rejects(ed.screenshot('c.png'), /no such element/);
+    assert.equal(ed.recovered, 0, 'another failure is not tried again');
+    // Opening the page: once more when its view isn't drawing, then fails.
+    ed = await editor([true, false]);
+    await ed.load();
+    ed = await editor([true, true]);
+    await assert.rejects(ed.load(), /WebGL context was lost/);
+});
