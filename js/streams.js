@@ -282,6 +282,30 @@ export function levelsOf(grid, s, path = curvePath(s.anchors), prof = curveProfi
         levelAt(k);
         return own.get(k);
     };
+    // (where its sections' water steps: metres along its line, and the higher water's level there)
+    const steps = [];
+    if (prof) {
+        const ats = anchorsAlong(s.anchors);
+        let prev = Math.fround(s.level);
+        for (let q = 1; q < s.anchors.length - 1; q++) {
+            const l = s.anchors[q].section?.level;
+            if (l == null || Math.fround(l) === prev) continue;
+            steps.push([ats[q], Math.max(prev, Math.fround(l))]);
+            prev = Math.fround(l);
+        }
+    }
+    // (the higher water at the step nearest the sample along its line, when its own is the lower: the water it falls from)
+    levelAt.over = k => {
+        const a = levelAt.along(k);
+        let near = Infinity,
+            hi = null;
+        for (const [at, l] of steps)
+            if (Math.abs(a - at) < near) {
+                near = Math.abs(a - at);
+                hi = l;
+            }
+        return hi !== null && hi > own.get(k) ? hi : null;
+    };
     return levelAt;
 }
 
@@ -545,8 +569,10 @@ export function cutStream(
         if (past(k) || !cuts(k, 'bed lies')) continue;
         const under = ground.heights[k],
             faced = face(k, shaped.at(k), under),
-            // (down a mouth's face, its groove never higher than the lip over the stream's own water: it falls over it)
-            lip = faced && levelAt.mouth(k) >= 0 ? levelAt.own(k) + SILL : Infinity,
+            // (down a mouth's face, or a section's below a step, its groove never higher than the lip over the water above: it
+            // falls over it)
+            over = !faced ? null : levelAt.mouth(k) >= 0 ? levelAt.own(k) : sectioned ? levelAt.over(k) : null,
+            lip = over !== null ? over + SILL : Infinity,
             owned = Math.fround(Math.min(under, lip, (wet && !faced ? levelAt(k) : under) - want));
         bed.push([k, under, owned]);
         cut.set(k, under - owned);
