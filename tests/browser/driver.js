@@ -682,14 +682,37 @@ export class Editor {
         const png = Buffer.from(data, 'base64');
         writeFileSync(path, png);
         await this.drawing();
-        // (a drawn view has no colour over half of it; a blank one is its background but for the panels over it)
-        if (view && flat(png) > 0.5) throw await this.explain(new Error(`the view drew nothing: ${path} is mostly one colour`));
+        if (view) {
+            // (the colour the view clears to, as the capture shows it: linear in three.js, sRGB on the page)
+            const back = await this.eval(() => {
+                const c = {
+                    r: 0,
+                    g: 0,
+                    b: 0,
+                    copy(o) {
+                        Object.assign(this, { r: o.r, g: o.g, b: o.b });
+                        return this;
+                    },
+                };
+                window.landscaper.view.renderer.getClearColor(c);
+                const srgb = v => Math.round(255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055));
+                return [srgb(c.r), srgb(c.g), srgb(c.b)];
+            });
+            const { other, backdrop } = blankness(png, back);
+            // (a drawn view has no colour but its backdrop over half of it, and some ground or objects; a blank one is the page
+            // behind it, or its backdrop alone, but for the panels over it)
+            if (other > 0.5 || backdrop > 0.97)
+                throw await this.explain(
+                    new Error(`the view drew nothing: ${path} is mostly ${other > 0.5 ? 'one colour' : 'its backdrop'}`),
+                );
+        }
         return path;
     }
 }
 
-/** The share of PNG `png` (8-bit, not interlaced, as Chrome writes them) its commonest colour covers. */
-export function flat(png) {
+/** Of PNG `png` (8-bit, not interlaced, as Chrome writes them): the share `backdrop` colour ([r, g, b], within 2 a channel)
+ *  covers, and the share the commonest other colour covers. */
+export function blankness(png, backdrop = null) {
     let at = 8,
         w = 0,
         h = 0,
@@ -702,15 +725,16 @@ export function flat(png) {
         if (type === 'IHDR') {
             w = body.readUInt32BE(0);
             h = body.readUInt32BE(4);
-            if (body[8] !== 8 || body[12] !== 0) throw new Error('flat(): only 8-bit, non-interlaced PNGs');
+            if (body[8] !== 8 || body[12] !== 0) throw new Error('blankness(): only 8-bit, non-interlaced PNGs');
             bpp = { 0: 1, 2: 3, 4: 2, 6: 4 }[body[9]];
-            if (!bpp) throw new Error('flat(): a palette PNG');
+            if (!bpp) throw new Error('blankness(): a palette PNG');
         } else if (type === 'IDAT') idat.push(body);
         at += 12 + len;
     }
     const raw = inflateSync(Buffer.concat(idat)),
         row = w * bpp;
-    let prev = new Uint8Array(row);
+    let prev = new Uint8Array(row),
+        back = 0;
     const count = new Map();
     for (let y = 0; y < h; y++) {
         const f = raw[y * (row + 1)],
@@ -728,11 +752,16 @@ export function flat(png) {
             cur[x] = (src[x] + add) & 255;
         }
         for (let x = 0; x < row; x += bpp) {
-            let key = 0;
-            for (let q = 0; q < bpp; q++) key = key * 256 + cur[x + q];
+            // (grey PNGs: one channel for all three)
+            const c = bpp < 3 ? [cur[x], cur[x], cur[x]] : [cur[x], cur[x + 1], cur[x + 2]];
+            if (backdrop && c.every((v, q) => Math.abs(v - backdrop[q]) <= 2)) {
+                back++;
+                continue;
+            }
+            const key = (c[0] << 16) | (c[1] << 8) | c[2];
             count.set(key, (count.get(key) ?? 0) + 1);
         }
         prev = cur;
     }
-    return Math.max(...count.values()) / (w * h);
+    return { other: count.size ? Math.max(...count.values()) / (w * h) : 0, backdrop: back / (w * h) };
 }

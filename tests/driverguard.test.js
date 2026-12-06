@@ -76,14 +76,22 @@ const png = (w, h, px, f = () => 0) => {
 };
 
 test("a capture of a view that drew nothing is told from a drawn one, whatever each row's PNG filter", async () => {
-    const { flat } = await import(driver);
+    const { blankness } = await import(driver);
+    const back = [29, 34, 40];
     // A white page with a dark panel over its left fifth, as a view whose WebGL failed is captured.
-    const blank = (x, y) => (x < 8 ? [40, 44, 52] : [255, 255, 255]);
-    // A drawn view: ground whose colour changes every pixel.
-    const drawn = (x, y) => [(x * 7 + y * 3) & 255, (x * 5 + y * 11) & 255, (x * y) & 255];
+    const blank = x => (x < 8 ? [40, 44, 52] : [255, 255, 255]);
+    // A drawn view: ground whose colour changes every pixel, on the backdrop over its top two thirds (beyond the area).
+    const drawn = (x, y) => (y < 20 ? [30, 34, 41] : [(x * 7 + y * 3) & 255, (x * 5 + y * 11) & 255, (x * y) & 255]);
     for (const f of [() => 0, y => y % 5]) {
-        assert.ok(flat(png(40, 30, blank, f)) > 0.5);
-        assert.ok(flat(png(40, 30, drawn, f)) < 0.1);
-        assert.equal(flat(png(40, 30, () => [9, 9, 9], f)), 1);
+        assert.ok(blankness(png(40, 30, blank, f), back).other > 0.5);
+        const d = blankness(png(40, 30, drawn, f), back);
+        assert.ok(d.other < 0.1 && d.backdrop > 0.6 && d.backdrop < 0.97, JSON.stringify(d));
+        assert.equal(
+            blankness(
+                png(40, 30, () => back, f),
+                back,
+            ).backdrop,
+            1,
+        );
     }
 });

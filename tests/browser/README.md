@@ -217,7 +217,8 @@ The `Editor` it returns:
   out says what the page asks, its status line and its errors.
 - **Pictures:** `screenshot(path, { view, clip })`: the whole page, the 3D view alone, or a box. It fails when the view
   isn't drawing (no WebGL, its context lost, a shader that didn't compile), and a capture of the view alone fails when one
-  colour covers over half of it: on a loaded machine software GL can fail so, and every capture after comes out blank.
+  colour other than the view's backdrop covers over half of it, or the backdrop almost all of it: on a loaded machine
+  software GL can fail so, and every capture after comes out blank.
 - **The engine:** `engine.log` (its log file) and `engine.data` (its data folder), when the driver started it.
 
 An error from a click names the area point, where on the page it fell and why it can't be clicked, and says what to frame.
