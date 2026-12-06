@@ -368,9 +368,9 @@ export function fallStrips(cols, sizeY) {
             if (r) along += Math.hypot(...[0, 1, 2].map(q => c.points[r][q] - c.points[r - 1][q]));
             down.push(-Math.sqrt(Math.max(0, along) + 0.25) * FLOW_DOWN);
             const sway = open
-                    ? (0.9 * wave(across + open * 17, along / 3.5) +
-                          0.35 * wave(across + open * 3, along / 1.6) +
-                          0.2 * wave(across - open * 5, along / 0.9)) *
+                    ? (0.5 * wave(across + open * 17, along / 4.5) +
+                          0.18 * wave(across + open * 3, along / 1.8) +
+                          0.08 * wave(across - open * 5, along / 0.9)) *
                       (1 - 0.45 * (1 - smooth((along - 0.2) / 1.6)))
                     : 0,
                 w = side * SPACING * 0.5 + open * sway,
