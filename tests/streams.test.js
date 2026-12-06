@@ -127,9 +127,11 @@ test("a stream is refused, changing nothing and taking no undo step, where it ca
     refused(valley(), across({ level: 7, width: 3 }), /spill/);
     // Water too low to show anywhere.
     refused(valley(), across({ level: -20, width: 3 }), /canyon/);
-    // Water running off the area's edge.
+    // Water running off a canvas's edge: it has no band to run on into (in an area it runs on out: streamedge.test.js).
+    const canvas = valley();
+    canvas.band = null;
     refused(
-        valley(),
+        canvas,
         across({
             level: 4,
             width: 3,

@@ -32,10 +32,10 @@ import {
     SHOULDER_MAX,
 } from './roads.js';
 import { SPACING } from './area.js';
-import { cutStream, streamBodies, streamReach, bedPath, FLOOD_WORK_MAX } from './streams.js';
+import { cutStream, streamBodies, streamReach, bedPath, streamBandOf, FLOOD_WORK_MAX } from './streams.js';
 import { widest } from './sections.js';
 import { cliffPlan } from './cliffs.js';
-import { coastBandOf, coastBanksOf, frameBandOf } from './lakes.js';
+import { coastBandOf, coastBanksOf, frameBandOf, bandBanks } from './lakes.js';
 
 /** The heights curve `c` owns as Maps, sample to [beneath, its own]: `{ area, band }` (a stream's: its bed, but what the builder
  *  changed by hand). */
@@ -142,6 +142,12 @@ export function planStack(area, before, after, id) {
         const f = frameBandOf(area, { ...N, frame });
         for (const m of [f.bed, f.banks]) for (const k of m.keys()) reached.area.add(k);
     }
+    // (and a stream whose bed runs on out past it, its banks there too)
+    if (inPlace && N.featureKind === 'stream' && !N.shape && area.band) {
+        const b = streamBandOf(area, N);
+        for (const k of b.keys()) reached.band.add(k);
+        if (N.level != null && b.size) for (const k of bandBanks(area, b, new Map()).keys()) reached.band.add(k);
+    }
     const nx = area.nx,
         bx = area.band?.nx ?? 0;
     const touches = c => {
@@ -207,7 +213,7 @@ export function planStack(area, before, after, id) {
             for (const s of streams) if (s.id !== c.id) for (const [k] of s.bed) others.set(k, curveName(s));
             const old = (c === N ? O : c)?.bed ?? [],
                 // (the band ground the builder changed by hand stays theirs, as the released bed samples do)
-                kept = (c === N ? O : c)?.shape === 'coast' && c.shape === 'coast' ? ((c === N ? O : c).bandKept ?? []) : [],
+                kept = (c === N ? O : c)?.shape === c.shape ? ((c === N ? O : c)?.bandKept ?? []) : [],
                 keep = new Set(kept),
                 // (on a canvas made from its area, the coast keeps where that area was: its sea past there is the band's)
                 frame = c.shape === 'coast' ? (c === N ? O : c)?.frame : undefined,
