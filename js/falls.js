@@ -251,14 +251,14 @@ export function sheetColumns(area, cols = fallColumns(area)) {
     for (const [k, axis] of bySample) {
         const [i, j] = k.split(',').map(Number),
             top = t.water(i * SPACING, j * SPACING);
-        // The way the edge faces out: away from the low ground and lower water within 4 samples (high banks don't count); that
+        // The way the edge faces out: away from the low ground and lower water within 6 samples (high banks don't count); that
         // far, a narrow stream's step falls on down the stream, not fanned out round its lip's curve.
         let nx = 0,
             ny = 0;
-        for (let dj = -4; dj <= 4; dj++)
-            for (let di = -4; di <= 4; di++) {
+        for (let dj = -6; dj <= 6; dj++)
+            for (let di = -6; di <= 6; di++) {
                 const d2 = di * di + dj * dj;
-                if (!d2 || d2 > 16) continue;
+                if (!d2 || d2 > 36) continue;
                 const x = (i + di) * SPACING,
                     y = (j + dj) * SPACING,
                     w = t.water(x, y),
