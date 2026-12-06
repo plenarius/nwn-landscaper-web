@@ -20,7 +20,7 @@
 import { SPACING, toBase64, fromBase64 } from './area.js';
 import { mixPlan, patchShares } from './mix.js';
 import { paintPartsOver } from './blend.js';
-import { validStream, bedPath, stepped, levelsOf } from './streams.js';
+import { validStream, bedPath, stepped, levelsOf, bedSamplesOf } from './streams.js';
 import { shapeFoot } from './lakes.js';
 import { checkSections, profileOf, profileReach } from './sections.js';
 import { validCliff, paintCliff } from './cliffs.js';
@@ -763,8 +763,8 @@ export function grids(area, curve) {
  * causeway's faces (FACE_GRADE) rather than eased out. A road with `ford` dips through them instead (fordProfile), its sides
  * easing out in a bed it can wade, and keeps ground that was dry at or above the water, so the water keeps the stream's own
  * outline across it and can't run out along it; `ford` is then the keys its
- * dip reaches (laid again whenever the streams under it change). `streams`: those streams; its bank, cut back into the ground
- * beside it, keeps what holds their water above it (a section up a step keeps its banks). None for a road not levelled, or a
+ * dip reaches (laid again whenever the streams under it change). `streams`: the wet streams under and over it; its bank, cut
+ * back into the ground beside it, keeps what holds their water above it (a section up a step keeps its banks). None for a road not levelled, or a
  * stream (streams.js cuts its own). The stack (stack.js) lays them.
  */
 export function roadLevelPlan(area, curve, bare = area, beds = new Map(), streams = []) {
@@ -842,16 +842,15 @@ export function roadLevelPlan(area, curve, bare = area, beds = new Map(), stream
 }
 
 /** The area's samples holding the water of wet streams `streams` (their beds, and the ground round them), each to the highest
- *  water it holds there: a Map. */
-function waterHolds(area, streams) {
+ *  water it holds there: a Map. A stream not cut yet (no `bed`) by the samples it will cut. */
+export function waterHolds(area, streams) {
     const out = new Map(),
         n = area.nx;
     for (const s of streams) {
-        if (s.featureKind !== 'stream' || s.level == null || !s.bed) continue;
+        if (s.featureKind !== 'stream' || s.level == null) continue;
         const level = waterLevels(area, s);
-        for (const e of s.bed) {
-            const k = e[0],
-                l = level(k),
+        for (const k of s.bed ? s.bed.map(e => e[0]) : bedSamplesOf(area, s)) {
+            const l = level(k),
                 i = k % n;
             for (const m of [k, i > 0 ? k - 1 : -1, i < n - 1 ? k + 1 : -1, k - n, k + n])
                 if (m >= 0 && m < area.heights.length && !(out.get(m) >= l)) out.set(m, l);

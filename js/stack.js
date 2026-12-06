@@ -27,6 +27,7 @@ import {
     withRoadHeights,
     roadLevelPlan,
     roadLevelAt,
+    waterHolds,
     curveName,
     curveNoun,
     BAND_NEAR,
@@ -233,6 +234,27 @@ function layStack(area, before, after, id, fixed, retry, now) {
     };
     const peel = new Set(O && levels(O) ? [O] : []);
     let from = Math.min(lo + 1, above);
+    // (a wet stream drawn or changed over a levelled road whose bank cut below its water, where the ground held it: that road
+    // is laid again, keeping the stream's banks, as when drawn over the stream)
+    if (N?.featureKind === 'stream' && !N.shape && N.level != null) {
+        const holds = waterHolds(area, [{ ...N, bed: undefined }]);
+        for (const t of before) {
+            if (t.featureKind !== 'road' || !t.level || !(after.findIndex(c => c.id === t.id) < at)) continue;
+            const o = ownedBy(t).area;
+            let low = false;
+            for (const [k, [under, own]] of o) {
+                const l = holds.get(k);
+                if (l !== undefined && own < l && !(under < l)) {
+                    low = true;
+                    break;
+                }
+            }
+            if (!low) continue;
+            peel.add(t);
+            reach(t);
+            from = Math.min(from, before.indexOf(t) + 1);
+        }
+    }
     for (const t of before)
         if (stepping.has(t.id)) {
             peel.add(t);
@@ -309,7 +331,14 @@ function layStack(area, before, after, id, fixed, retry, now) {
                 s = frame ? { ...c, frame } : { ...c };
             if (mouths?.length) s.mouths = mouths;
             else delete s.mouths;
+            // (the ground beneath the levelled roads under it, where theirs still shows)
+            const beneath = new Map();
+            for (let b = q - 1; b >= 0; b--)
+                if (out[b].featureKind === 'road' && out[b].level)
+                    for (const [k, [under, own]] of ownedBy(out[b]).area)
+                        if (ground.heights[k] === own && !beneath.has(k)) beneath.set(k, under);
             const bed = cutStream(ground, s, {
+                beneath: k => beneath.get(k),
                 take: take('area'),
                 takeBand: k => !keep.has(k) && take('band')(k),
                 released: new Set(old.filter(e => e[3] === 0).map(e => e[0])),
@@ -332,7 +361,11 @@ function layStack(area, before, after, id, fixed, retry, now) {
             // (its level read from the ground without the streams under it, where they show: it crosses them flat)
             let bare = ground;
             const beds = new Map(),
-                streams = [];
+                // (and the wet streams over it: its bank keeps their water too, whichever was drawn first; the changed one by
+                // the bed it will cut)
+                streams = out
+                    .slice(q + 1)
+                    .flatMap(s => (s.featureKind !== 'stream' || s.level == null ? [] : [s === N ? { ...s, bed: undefined } : s]));
             for (let b = 0; b < q; b++) {
                 const s = out[b];
                 if (s.featureKind !== 'stream') continue;

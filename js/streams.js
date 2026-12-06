@@ -499,7 +499,7 @@ function footOf(ground, path, s, prof, extra) {
 export function cutStream(
     ground,
     s,
-    { take = () => true, takeBand = () => true, released = new Set(), old = new Set(), strict = true } = {},
+    { take = () => true, takeBand = () => true, released = new Set(), old = new Set(), strict = true, beneath = null } = {},
 ) {
     const wet = s.level != null,
         level = wet ? Math.fround(s.level) : null,
@@ -513,7 +513,10 @@ export function cutStream(
         levelAt = step ? levelsOf(ground, s, shaped.path, shaped.prof) : () => level,
         // (a stream stepped only at its mouths keeps its canal elsewhere: joins.js)
         sectioned = step && s.anchors.some(p => p.section?.level != null && p.section.level !== Math.fround(s.level)),
-        face = (k, v, under) => step && (sectioned || levelAt.mouth(k) >= 0) && under > levelAt(k) + v.depth;
+        // (judged on the ground beneath a levelled road it cuts through (`beneath(k)`, or undefined): a road standing over the
+        // water is no fall, and the stream cuts through it as an unstepped one does)
+        face = (k, v, under) =>
+            step && (sectioned || levelAt.mouth(k) >= 0) && Math.min(under, beneath?.(k) ?? Infinity) > levelAt(k) + v.depth;
     const bed = [];
     // (on a canvas made from its area, a coast's sea past that area's old edge is the band's there, worked out from the coast as
     // it is now: lakes.js frameBandOf)
@@ -662,22 +665,6 @@ function sills(ground, bed, levelAt) {
     }
 }
 
-const f2 = v => v.toFixed(2);
-
-/** The distance from (x, y) to the nearest point of `path`, metres. */
-function pathDistance(path, x, y) {
-    let best = Infinity;
-    for (let q = 0; q + 1 < path.length; q++) {
-        const a = path[q],
-            dx = path[q + 1].x - a.x,
-            dy = path[q + 1].y - a.y,
-            len = dx * dx + dy * dy,
-            t = len > 0 ? Math.min(1, Math.max(0, ((x - a.x) * dx + (y - a.y) * dy) / len)) : 0;
-        best = Math.min(best, Math.hypot(x - a.x - t * dx, y - a.y - t * dy));
-    }
-    return path.length === 1 ? Math.hypot(x - path[0].x, y - path[0].y) : best;
-}
-
 /** Why stepped stream `s`'s water at sample `k` runs over its step into sample `m` (lower water), naming the step: the point
  *  where its lower section starts (counted from 1, and where it lies), or its mouth, the two waters' levels and the ground. */
 function stepRefused(ground, s, levelAt, k, m, upper, lower) {
@@ -751,18 +738,8 @@ export function streamBodies(ground, s, roadAt = () => null, joins = null) {
             const by = roadAt(m) ?? roadAt(k);
             if (by) {
                 const road = curveNoun(by) === 'road',
-                    x = (m % n) * SPACING,
-                    y = Math.floor(m / n) * SPACING,
-                    // (not where it crosses but its bank, cut back into the ground beside it: a section up a step, its banks
-                    // cut under its water before the stream was drawn over the road)
-                    bank =
-                        road &&
-                        !!by.anchors &&
-                        !(pathDistance(curvePath(by.anchors), x, y) <= (curveProfile(by)?.rMax ?? by.width / 2) + SPACING),
                     e = new Error(
-                        bank
-                            ? `${curveName(by)}'s bank, cut into the ground beside it, lies below ${curveName(s)}'s ${f2(level)} m water at (${x.toFixed(1)}, ${y.toFixed(1)}), so the water would run out over it: draw the road after the stream (its bank then keeps the stream's banks), lower the water, or move the road further from it`
-                            : `${curveName(by)} lies below ${curveName(s)}'s water where they meet, and the water would run out along ${road ? 'the road' : 'it'}: lower the water, or ${road ? 'take the road across where the ground is higher' : `raise the ${curveNoun(by)} there, or move it`}`,
+                        `${curveName(by)} lies below ${curveName(s)}'s water where they meet, and the water would run out along ${road ? 'the road' : 'it'}: lower the water, or ${road ? 'take the road across where the ground is higher' : `raise the ${curveNoun(by)} there, or move it`}`,
                     );
                 e.curve = by;
                 throw e;

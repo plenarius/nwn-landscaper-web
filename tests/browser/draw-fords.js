@@ -114,6 +114,7 @@ try {
     await look('fords-2-lower-side', [18, 4, foot + 1.5], [18, 16, lower]);
     await look('fords-3-lower-east', [30, 16, foot + 1.5], [18, 16, lower]);
     await look('fords-4-upper-side', [18, 34, top + 1.5], [18, 44, upper]);
+    await look('fords-5-both', [34, 2, foot + 9], [18, 30, foot + 3]);
     console.log('ok: a ford on each section of a stepped stream, each under its own water');
 } catch (err) {
     await ed.screenshot(join(out, 'failed.png')).catch(() => {});

@@ -60,7 +60,7 @@ const road = (x, more = {}) => ({
         { x, y: 35 },
     ],
     width: 4,
-    texture: 'cobble',
+    texture: 'floorCobble',
     fade: 1,
     level: true,
     ford: true,
@@ -87,13 +87,13 @@ test("a ford across a stepped stream's lower section dips under that section's w
         assert.ok(Math.abs(mid - (2.5 - FORD_WATER)) < 0.02, `the road ${FORD_WATER} m under the lower water: ${mid}`);
         assert.ok(wetAlong(a, 23, 34, 2.5), 'the lower water runs on over the road');
         assert.equal(a.surfaceLevel[k(a, 10, 20)], 9.5, 'the upper water as it was');
-        assert.equal(a.textureAt(28, 20), 'cobble');
+        assert.equal(a.textureAt(28, 20), 'floorCobble');
     }
     const [a, b] = both(canyon, stepped(), road(28));
     assert.equal(named(a), named(b), 'the same whichever was drawn first');
 });
 
-test("a levelled road across a stepped stream's lower section keeps the banks up the step, or says why it can't", () => {
+test("a levelled road across a stepped stream's lower section keeps the banks up the step, whichever was drawn first", () => {
     const alone = canyon();
     applyCommand(alone, stepped());
     const upper = x => [...x.surfaceLevel.keys()].filter(q => x.surfaceLevel[q] === 9.5).join();
@@ -109,15 +109,27 @@ test("a levelled road across a stepped stream's lower section keeps the banks up
     // A ford drawn first: the stream goes under it, the same as drawn the other way.
     const [a, b] = both(canyon, stepped(), road(28));
     assert.equal(named(a), named(b), 'a ford the same whichever was drawn first');
-    // A causeway drawn first cut its bank into the cliff before the stream was there; the stream, drawn over it, is refused
-    // naming the road's bank and where, not where the two cross.
+    // A causeway drawn first: the stream drawn over it cuts through it, as an unstepped one does (its bed down to the
+    // water there, not a fall's groove over the road), and the road's bank, laid again, gives the upper section its banks.
     const c = canyon();
     applyCommand(c, road(28, { ford: undefined }));
-    assert.throws(
-        () => applyCommand(c, stepped()),
-        /road 1's bank, cut into the ground beside it, lies below stream 2's 9\.50 m water at \(1\d\.\d, \d+\.\d\)/,
+    const road0 = named(c);
+    applyCommand(c, stepped());
+    assert.deepEqual(
+        c.curves.map(x => x.featureKind),
+        ['road', 'stream'],
     );
-    assert.equal(c.curves.length, 1);
+    // (its bed cut into the road's bank as through the road: the upper water a row wider there, but all in its own bed)
+    const bed = new Set(c.curves[1].bed.map(e => e[0])),
+        wet = new Set(upper(c).split(',').map(Number));
+    for (const q of upper(alone).split(',').map(Number)) assert.ok(wet.has(q), `upper water at ${q} as without the road`);
+    for (const q of wet) assert.ok(bed.has(q), `upper water at ${q} in the stream's bed`);
+    assert.ok(wetAlong(c, 23, 34, 2.5), 'the lower water runs on through the road');
+    assert.ok(c.heights[k(c, 28, 20)] < 2.5 - 0.5, `the bed cut through the road: ${c.heights[k(c, 28, 20)]}`);
+    c.undo();
+    assert.equal(named(c), road0, 'undone, the road as it was');
+    c.redo();
+    assert.ok(wetAlong(c, 23, 34, 2.5), 'redone');
 });
 
 test("a ford over a stepped stream's dry groove dips onto the bed, its banks at the ground, not a causeway over them", () => {
