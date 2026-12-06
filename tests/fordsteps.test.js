@@ -176,3 +176,84 @@ test('a stepped stream whose step holds nothing is refused naming the step: its 
     );
     assert.equal(a.curves.length, 0);
 });
+
+test('a causeway drawn first gives back the banks it kept for a stepped stream when the stream goes, dries, falls or is undone', () => {
+    const causeway = road(28, { ford: undefined });
+    /** The road, then `streams` drawn in order, then `change` (a command, or a function of the area). */
+    const made = (streams, change) => {
+        const a = canyon();
+        applyCommand(a, causeway);
+        for (const s of streams) applyCommand(a, s);
+        if (change) typeof change === 'function' ? change(a) : applyCommand(a, change);
+        return a;
+    };
+    const roadAlone = named(made([]));
+    // Taken away: the road alone; undone, as before; redone, the road alone again.
+    const a = made([stepped()]),
+        withStream = named(a);
+    applyCommand(a, { type: 'curveRemove', id: 2 });
+    assert.equal(named(a), roadAlone, 'the stream taken away: the road alone');
+    a.undo();
+    assert.equal(named(a), withStream, 'undone: the stream back');
+    a.redo();
+    assert.equal(named(a), roadAlone, 'redone: the road alone');
+    // Made dry, or its upper water lowered: as the road with that stream drawn over it at first.
+    const dry = stepped({
+            level: undefined,
+            anchors: [
+                { x: 5, y: 20 },
+                { x: 20, y: 20 },
+                { x: 35, y: 20 },
+            ],
+        }),
+        lower = stepped({ level: 8 });
+    assert.equal(named(made([stepped()], { ...dry, id: 2 })), named(made([dry])), 'made dry');
+    assert.equal(named(made([stepped()], { ...lower, id: 2 })), named(made([lower])), 'its upper water lowered');
+    // Two streams over it, one taken away: as the road with the other alone.
+    const at = y =>
+        stepped({
+            anchors: [
+                { x: 5, y },
+                { x: 20, y, section: { level: 2.5 } },
+                { x: 35, y },
+            ],
+        });
+    assert.equal(named(made([at(10), at(25)], { type: 'curveRemove', id: 3 })), named(made([at(10)])), 'one of two taken away');
+});
+
+test('a road across the step itself that lets the upper water down is refused naming the road, not the step', () => {
+    for (const r of [road(21, { ford: undefined }), road(21)]) {
+        const a = canyon();
+        applyCommand(a, stepped());
+        assert.throws(
+            () => applyCommand(a, r),
+            /the road lies below stream 1's water where they meet.*take the road across where the ground is higher/,
+        );
+        assert.equal(a.curves.length, 1);
+    }
+});
+
+test("a ford on a stepped stream's upper section, by the fall's lip, raises the bed's edges below the fall no more than its middle", () => {
+    // Its bank eases down the cliff and over the head of the pool below; the bed's banks there go with the bed (it wades only the
+    // section it crosses), not with the ground beside it, so the fall doesn't become a narrow chute.
+    const alone = canyon();
+    applyCommand(alone, stepped());
+    for (const x of [17, 19]) {
+        const a = canyon();
+        applyCommand(a, stepped());
+        applyCommand(a, road(x));
+        const raised = q => a.heights[q] - alone.heights[q];
+        let edges = 0;
+        for (const q of alone.curves[0].bed.map(e => e[0])) {
+            const i = q % a.nx;
+            if (i * S < 22.5 || Math.floor(q / a.nx) * S === 20) continue;
+            edges++;
+            const mid = Math.round(20 / S) * a.nx + i;
+            assert.ok(
+                raised(q) <= raised(mid) + 0.01,
+                `road at ${x}: the bed at (${(i * S).toFixed(2)}, ${(Math.floor(q / a.nx) * S).toFixed(2)}) raised ${raised(q)}, its middle ${raised(mid)}`,
+            );
+        }
+        assert.ok(edges > 40);
+    }
+});

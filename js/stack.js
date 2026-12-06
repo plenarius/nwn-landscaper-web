@@ -234,22 +234,24 @@ function layStack(area, before, after, id, fixed, retry, now) {
     };
     const peel = new Set(O && levels(O) ? [O] : []);
     let from = Math.min(lo + 1, above);
-    // (a wet stream drawn or changed over a levelled road whose bank cut below its water, where the ground held it: that road
-    // is laid again, keeping the stream's banks, as when drawn over the stream)
-    if (N?.featureKind === 'stream' && !N.shape && N.level != null) {
-        const holds = waterHolds(area, [{ ...N, bed: undefined }]);
+    // (a wet stream drawn, changed, dried or taken away over a levelled road drawn before it: the road's bank keeps the banks
+    // that hold the water of the streams over it, so where the stream's water was or will be, the road is laid again)
+    const wetLine = s => s?.featureKind === 'stream' && !s.shape && s.level != null;
+    if (wetLine(O) || wetLine(N)) {
+        const holds = waterHolds(area, [...(wetLine(O) ? [O] : []), ...(wetLine(N) ? [{ ...N, bed: undefined }] : [])]),
+            oAt = O ? before.indexOf(O) : -1;
         for (const t of before) {
-            if (t.featureKind !== 'road' || !t.level || !(after.findIndex(c => c.id === t.id) < at)) continue;
-            const o = ownedBy(t).area;
-            let low = false;
-            for (const [k, [under, own]] of o) {
-                const l = holds.get(k);
-                if (l !== undefined && own < l && !(under < l)) {
-                    low = true;
+            if (t.featureKind !== 'road' || !t.level) continue;
+            const nAt = after.findIndex(c => c.id === t.id),
+                below = (oAt >= 0 && before.indexOf(t) < oAt) || (at >= 0 && nAt >= 0 && nAt < at);
+            if (!below) continue;
+            let near = false;
+            for (const k of ownedBy(t).area.keys())
+                if (holds.has(k)) {
+                    near = true;
                     break;
                 }
-            }
-            if (!low) continue;
+            if (!near) continue;
             peel.add(t);
             reach(t);
             from = Math.min(from, before.indexOf(t) + 1);

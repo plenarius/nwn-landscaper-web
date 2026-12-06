@@ -776,7 +776,19 @@ export function roadLevelPlan(area, curve, bare = area, beds = new Map(), stream
         levelHere = (s, k) => {
             if (!levels.has(s)) levels.set(s, waterLevels(area, s));
             return levels.get(s)(k);
-        };
+        },
+        // (the area's sample on the road's middle line `d` metres along it: a stepped stream's section a ford wades is the one
+        // there, so a bed it doesn't wade, as below a fall beside it, keeps its faces)
+        lens = [0];
+    for (let q = 1; q < path.length; q++) lens.push(lens[q - 1] + Math.hypot(path[q].x - path[q - 1].x, path[q].y - path[q - 1].y));
+    const onLine = d => {
+        let q = 1;
+        while (q < path.length - 1 && lens[q] < d) q++;
+        const t = Math.min(1, Math.max(0, (d - lens[q - 1]) / (lens[q] - lens[q - 1] || 1))),
+            i = Math.min(area.nx - 1, Math.max(0, Math.round((path[q - 1].x + t * (path[q].x - path[q - 1].x)) / SPACING))),
+            j = Math.min(area.ny - 1, Math.max(0, Math.round((path[q - 1].y + t * (path[q].y - path[q - 1].y)) / SPACING)));
+        return j * area.nx + i;
+    };
     // The ground first, read before any of it changes, so the level is the ground's and not the road's own.
     const flat = levelProfile(bare, path, curve.width, prof),
         ford = curve.ford && beds.size ? fordProfile(area, path, curve.width, prof, flat, beds) : null,
@@ -799,7 +811,7 @@ export function roadLevelPlan(area, curve, bare = area, beds = new Map(), stream
                 stream = grid === area ? beds.get(near.keys[n]) : undefined,
                 bed =
                     !!stream &&
-                    (!ford || (stream.level != null && G.heights.read(grid, near.keys[n]) < levelHere(stream, near.keys[n]) - WADE)),
+                    (!ford || (stream.level != null && G.heights.read(grid, near.keys[n]) < levelHere(stream, onLine(near.s[n])) - WADE)),
                 r = near.r[n],
                 shoulder = bed ? off / FACE_GRADE : Math.min(SHOULDER_MAX, Math.max(shoulderOf(2 * r), off / SHOULDER_GRADE));
             if (near.d[n] <= r || near.d[n] < r + shoulder) {

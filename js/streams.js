@@ -731,11 +731,12 @@ export function streamBodies(ground, s, roadAt = () => null, joins = null) {
             if (m < 0 || !(ground.heights[m] < level)) continue;
             // (other water as high: they join, one surface)
             if (other(m) >= level - JOIN_EPS) continue;
-            if (keys.has(m)) {
-                if (levelAt(m) < level) throw new Error(stepRefused(ground, s, own, k, m, level, levelAt(m)));
-                continue;
-            }
+            // (a levelled road or a cliff showing where it runs out is what lets it: named, as at a step it would be the step)
             const by = roadAt(m) ?? roadAt(k);
+            if (keys.has(m)) {
+                if (!(levelAt(m) < level)) continue;
+                if (!by) throw new Error(stepRefused(ground, s, own, k, m, level, levelAt(m)));
+            }
             if (by) {
                 const road = curveNoun(by) === 'road',
                     e = new Error(
