@@ -149,12 +149,21 @@ function layStack(area, before, after, id, fixed, retry, now) {
         }
     }
     // (new water a stream steps down into goes under that stream, as if drawn first: the stream is laid over its banks, and the
-    // same pieces make the same ground whichever was drawn first)
+    // same pieces make the same ground whichever was drawn first; only when no other curve drawn since reaches its ground, as
+    // a road over it would then dam it: else it goes on top, and the stream's mouths are found again over it below)
     if (!O && stepping.size) {
         const M = after.find(c => c.id === id),
-            first = after.findIndex(c => stepping.has(c.id));
-        after = after.filter(c => c !== M);
-        after.splice(first, 0, M);
+            first = after.findIndex(c => stepping.has(c.id)),
+            mine = new Set(pathReach(area, bedPath(M), streamReach(M)).keys),
+            near = c => {
+                const o = ownedOf(c);
+                for (const k of o.area.keys()) if (mine.has(k)) return true;
+                return false;
+            };
+        if (!after.slice(first).some(c => c !== M && !stepping.has(c.id) && levels(c) && near(c))) {
+            after = after.filter(c => c !== M);
+            after.splice(first, 0, M);
+        }
     }
     const N = after.find(c => c.id === id) ?? null;
     const ground = Object.create(area);

@@ -8,5 +8,6 @@
   whose lake is gone keeps its water above its sill and ends in a dry bed. On a canvas, water crossing a cut lines up on both
   sides when it is cut into areas, and a stream that ran out past its area's edge keeps its channel there on a canvas made from
   that area as you change it. A stream steps down in 16 places at most. An area file with a curve this editor can't read now
-  opens with every other curve and says so, instead of opening with none. `docs/WATER.md` describes the editor's water model;
+  opens with every other curve and says so, instead of opening with none; one holding more than the 256 curves an area keeps
+  opens with the first 256 and says so. `docs/WATER.md` describes the editor's water model;
   the AI tools' `draw_stream` says the new rules.

@@ -1025,14 +1025,19 @@ export class Area {
         if (o.origin && typeof o.origin === 'object' && typeof o.origin.kind === 'string') area.origin = o.origin;
         if (Array.isArray(o.things)) area.things = o.things;
         area.nextThingId = o.nextThingId ?? Math.max(0, ...area.things.map(x => x.id ?? 0)) + 1;
-        // (a curve this editor can't keep is left out alone, and said so: never every curve for one)
+        // (a curve this editor can't keep is left out alone, and said so: never every curve for one; past CURVES_MAX, the first)
         const fits = c => validCurves([c], area.nx * area.ny, (area.nx + 2 * BAND) * (area.ny + 2 * BAND), area.nx);
-        if (Array.isArray(o.curves) && o.curves.length <= CURVES_MAX) {
-            area.curves = o.curves.filter(fits);
-            const out = o.curves.length - area.curves.length;
+        if (Array.isArray(o.curves)) {
+            const kept = o.curves.filter(fits),
+                out = o.curves.length - kept.length;
+            area.curves = kept.slice(0, CURVES_MAX);
             if (out)
                 area.openNotes.push(
                     `${out} of its Draw curves couldn't be read and were left out: their ground and water stay as they were.`,
+                );
+            if (kept.length > CURVES_MAX)
+                area.openNotes.push(
+                    `It holds ${kept.length} Draw curves, more than the ${CURVES_MAX} an area keeps: the first ${CURVES_MAX} opened, the rest left out, their ground and water as they were.`,
                 );
         }
         area.nextCurveId = Math.max(Number.isInteger(o.nextCurveId) ? o.nextCurveId : 1, ...area.curves.map(c => c.id + 1));

@@ -204,25 +204,59 @@ export function levelsOf(grid, s, path = curvePath(s.anchors), prof = curveProfi
     const seen = new Map(),
         mouths = new Map(),
         own = new Map();
+    // (the path's pieces by the cells of a coarse grid they cross, so a sample looks only at the pieces near it)
+    const C = 8,
+        cells = new Map(),
+        cell = (cx, cy) => cx * 65536 + cy;
+    for (let q = 0; q + 1 < path.length; q++) {
+        const a = path[q],
+            b = path[q + 1];
+        for (let cx = Math.floor(Math.min(a.x, b.x) / C); cx <= Math.floor(Math.max(a.x, b.x) / C); cx++)
+            for (let cy = Math.floor(Math.min(a.y, b.y) / C); cy <= Math.floor(Math.max(a.y, b.y) / C); cy++) {
+                const key = cell(cx, cy);
+                if (!cells.has(key)) cells.set(key, []);
+                cells.get(key).push(q);
+            }
+    }
+    const xs = path.map(p => Math.floor(p.x / C)),
+        ys = path.map(p => Math.floor(p.y / C)),
+        x0 = Math.min(...xs),
+        x1 = Math.max(...xs),
+        y0 = Math.min(...ys),
+        y1 = Math.max(...ys);
     const levelAt = k => {
         let v = seen.get(k);
         if (v !== undefined) return v;
         const x = (k % grid.nx) * SPACING,
-            y = Math.floor(k / grid.nx) * SPACING;
+            y = Math.floor(k / grid.nx) * SPACING,
+            cx = Math.floor(x / C),
+            cy = Math.floor(y / C);
         let best = Infinity,
+            bestQ = -1,
             at = 0;
-        for (let q = 0; q + 1 < path.length; q++) {
+        const look = q => {
             const a = path[q],
                 dx = path[q + 1].x - a.x,
                 dy = path[q + 1].y - a.y,
                 len = dx * dx + dy * dy,
                 t = len > 0 ? Math.min(1, Math.max(0, ((x - a.x) * dx + (y - a.y) * dy) / len)) : 0,
                 d = Math.hypot(x - a.x - t * dx, y - a.y - t * dy);
-            if (d < best) {
+            // (the first nearest piece along the line, as a scan from its start finds)
+            if (d < best || (d === best && q < bestQ)) {
                 best = d;
+                bestQ = q;
                 at = along[q] + t * (along[q + 1] - along[q]);
             }
-        }
+        };
+        // rings of cells outward, until no piece further out can be nearer: past ring r, none is nearer than r cells
+        const last = Math.max(cx - x0, x1 - cx, cy - y0, y1 - cy);
+        for (let r = 0; r <= last && !(best < (r - 1) * C); r++)
+            for (let i = cx - r; i <= cx + r; i++)
+                for (let j = cy - r; j <= cy + r; j++) {
+                    if (Math.max(Math.abs(i - cx), Math.abs(j - cy)) !== r) continue;
+                    const qs = cells.get(cell(i, j));
+                    if (qs) for (const q of qs) look(q);
+                }
         const m = mouthAt(s, at),
             mine = Math.fround(prof ? prof.at(at).level : s.level);
         v = m >= 0 ? Math.fround(s.mouths[m][2]) : mine;

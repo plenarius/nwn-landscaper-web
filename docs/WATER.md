@@ -63,9 +63,13 @@ The same change on the same area always makes the same water, so a live session'
 ## Opening an area
 
 A curve the area file holds that this editor can't keep (validCurves) is left out alone, and the status line says how many:
-its ground and water stay as they were. The others open as saved.
+its ground and water stay as they were. The others open as saved. A file holding more than the 256 curves an area keeps
+(CURVES_MAX) opens with its first 256, and the status line says so.
 
 ## Work
 
 Every Draw change floods the water there is once (joins.js `waterNow`, `floodEach`): one grid for every body, so the work is
 the samples the water covers, not the area's times the bodies'. A change is refused only past FLOOD_WORK_MAX samples flooded.
+A stepped stream finds which of its sections or mouths each sample belongs to through its line's pieces sorted by 8 m cells
+(streams.js `levelsOf`), so a long stream costs its samples, not its samples times its pieces. Drawing water beside a stream
+that steps into it still lays that stream again: its mouths change.

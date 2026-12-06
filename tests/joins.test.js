@@ -604,3 +604,69 @@ test('mouths widened over the same one are kept as one, so the saved stream open
         ],
     );
 });
+
+test('water drawn beside a stream that steps into it still cuts the roads drawn over its place since', () => {
+    const road = (x, more = {}) => ({
+        type: 'curve',
+        featureKind: 'road',
+        anchors: [
+            { x, y: 10 },
+            { x, y: 50 },
+        ],
+        width: 4,
+        texture: 'grassMedium',
+        level: true,
+        ...more,
+    });
+    // A lake drawn over a road, with and without an older stream stepping into it: the road across the lake the same.
+    const plain = ground();
+    applyCommand(plain, road(40));
+    applyCommand(plain, lake());
+    plain.floodWater();
+    const a = ground();
+    applyCommand(a, stream({ level: 9.5 }));
+    applyCommand(a, road(40));
+    applyCommand(a, lake());
+    a.floodWater();
+    assert.ok(a.curves.find(c => !c.shape && c.featureKind === 'stream').mouths?.length, 'the stream steps into the lake');
+    assert.equal(h(a, 40, 30), h(plain, 40, 30), 'the lake cuts the road');
+    assert.equal(wet(a, 40, 30), 7);
+    // A low stream drawn across a road, an older higher stream stepping into it: the road is cut, not a dam.
+    const b = ground();
+    applyCommand(
+        b,
+        stream({
+            level: 9.5,
+            anchors: [
+                { x: 30, y: 5 },
+                { x: 30, y: 30 },
+            ],
+        }),
+    );
+    applyCommand(b, road(45));
+    applyCommand(
+        b,
+        stream({
+            anchors: [
+                { x: 5, y: 30 },
+                { x: 55, y: 30 },
+            ],
+        }),
+    );
+    b.floodWater();
+    assert.ok(h(b, 45, 30) < 7, `the road cut: ${h(b, 45, 30)}`);
+    assert.equal(wet(b, 45, 30), 7);
+});
+
+test('an area file with more Draw curves than an area keeps opens with the first ones, and says so', async () => {
+    const { CURVES_MAX } = await import('../js/roads.js');
+    const a = ground();
+    applyCommand(a, lake());
+    const o = JSON.parse(JSON.stringify(a.toJSON())),
+        c = o.curves[0];
+    o.curves = Array.from({ length: CURVES_MAX + 3 }, (_, n) => ({ ...c, id: n + 1, water: n ? [] : c.water }));
+    const b = Area.fromJSON(o);
+    assert.equal(b.curves.length, CURVES_MAX);
+    assert.equal(b.curves[0].id, 1);
+    assert.match(b.openNotes.join(' '), new RegExp(`holds ${CURVES_MAX + 3} Draw curves`));
+});
