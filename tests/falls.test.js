@@ -50,10 +50,12 @@ test('a pond spilling over a cliff into a pool below falls: a column a sample al
         for (let r = 1; r < ROWS; r++) assert.ok(c.points[r][2] <= c.points[r - 1][2] + 1e-4);
         for (const p of c.points) assert.ok(p[2] >= a.heightAt(p[0], p[1]) - 1e-3, `in the rock at ${p}`);
     }
-    // The view's sheet: each column joined to the next, a half-sample edge at each side of the fall.
-    const { pos, v, uv } = fallStrips(cols, a.sizeY);
-    assert.equal(pos.length, (cols.length + 1) * (ROWS - 1) * 18);
+    // The view's sheet: each column joined to the next, a half-sample edge at each side of the fall, then a fringe fading out.
+    const { pos, v, edge, uv } = fallStrips(cols, a.sizeY);
+    assert.equal(pos.length, (cols.length + 3) * (ROWS - 1) * 18);
     assert.equal(v.length * 3, pos.length);
+    assert.equal(edge.length, v.length);
+    assert.equal(edge.filter(e => e === 1).length, 2 * (ROWS - 1) * 3, 'the fringes fade out at their outer edges');
     assert.equal(uv.length * 3, pos.length * 2);
     // The texture as the game has it: across, metres along the lip a repeat every FLOW_ACROSS; one coordinate at each
     // corner the sheets share; down, running on as it falls.

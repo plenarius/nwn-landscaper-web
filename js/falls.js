@@ -235,15 +235,20 @@ export const FLOW_ACROSS = 3,
     FLOW_DOWN = 0.8,
     FLOW_SPEED = 1.5;
 
+/** How wide (m) the edge a fall's open side fades out over is, as the game's fringe (generator/falls.rs FRINGE). */
+export const FRINGE = 0.9;
+
 /**
  * The view's sheets for `cols` (fallColumns'): triangles in three.js's frame (x east, y up, z = `sizeY` - y), joining each
  * column to its neighbour a sample to its side falling the same way, so a wide fall is one sheet; a side with no neighbour
- * ends half a sample out. For each vertex `v`: 0 at the lip to 1 at the foot; and `uv`, the flow texture's coordinates as the
- * engine gives them (across: metres along the lip; down: faster the further it has fallen).
+ * ends half a sample out, then fades out over FRINGE m. For each vertex `v`: 0 at the lip to 1 at the foot; `edge`: 1 where
+ * the fringe fades to nothing, else 0; and `uv`, the flow texture's coordinates as the engine gives them (across: metres along
+ * the lip; down: faster the further it has fallen).
  */
 export function fallStrips(cols, sizeY) {
     const pos = [],
         v = [],
+        edge = [],
         uv = [],
         cell = new Map(),
         key = (x, y) => `${Math.round(x / SPACING)},${Math.round(y / SPACING)}`;
@@ -282,34 +287,41 @@ export function fallStrips(cols, sizeY) {
         return { pts, u: lateral / FLOW_ACROSS, down };
     };
     const out = p => [p[0], p[2], sizeY - p[1]];
-    const sheet = (a, b) => {
+    const sheet = (a, b, fadeA = 0, fadeB = 0) => {
         for (let r = 0; r + 1 < ROWS; r++) {
             const t0 = r / (ROWS - 1),
                 t1 = (r + 1) / (ROWS - 1);
-            for (const [l, q, t] of [
-                [a, r, t0],
-                [b, r, t0],
-                [b, r + 1, t1],
-                [a, r, t0],
-                [b, r + 1, t1],
-                [a, r + 1, t1],
+            for (const [l, q, t, e] of [
+                [a, r, t0, fadeA],
+                [b, r, t0, fadeB],
+                [b, r + 1, t1, fadeB],
+                [a, r, t0, fadeA],
+                [b, r + 1, t1, fadeB],
+                [a, r + 1, t1, fadeA],
             ]) {
                 pos.push(...out(l.pts[q]));
                 v.push(t);
+                edge.push(e);
                 uv.push(l.u, l.down[q]);
             }
         }
     };
+    const fringe = 1 + (2 * FRINGE) / SPACING;
     for (const c of cols) {
         const right = beside(c, 1);
         sheet(line(c), right ? line(right) : line(c, 1));
-        if (!beside(c, -1)) sheet(line(c, -1), line(c));
+        if (!right) sheet(line(c, 1), line(c, fringe), 0, 1);
+        if (!beside(c, -1)) {
+            sheet(line(c, -1), line(c));
+            sheet(line(c, -fringe), line(c, -1), 1, 0);
+        }
     }
-    return { pos, v, uv };
+    return { pos, v, edge, uv };
 }
 
-/** The flow texture's pixels (RGBA, `w` by `h`, repeating both ways with no seam): pale streaks, fine across and long down, their
- *  alpha their density, as the engine draws the game's (generator/falls.rs flow_texture). */
+/** The flow texture's pixels (RGBA, `w` by `h`, repeating both ways with no seam): near-white streaks, fine across and long down,
+ *  over thin grey-cyan water the ground shows through, their alpha their density, as the engine draws the game's
+ *  (generator/falls.rs flow_texture). */
 export function flowTexture(w = 128, h = 256) {
     const hash = (x, y, seed) => {
         let q = Math.imul(x, 374761393) ^ Math.imul(y, 668265263) ^ Math.imul(seed, 1274126177);
@@ -331,7 +343,8 @@ export function flowTexture(w = 128, h = 256) {
         return column(xi) + (column(xi + 1) - column(xi)) * ease(x - xi);
     };
     const out = new Uint8Array(w * h * 4),
-        base = [0.86, 0.89, 0.91];
+        base = [0.66, 0.77, 0.76],
+        top = [0.93, 0.97, 0.96];
     for (let y = 0; y < h; y++)
         for (let x = 0; x < w; x++) {
             const u = x / w,
@@ -341,8 +354,8 @@ export function flowTexture(w = 128, h = 256) {
                 f0 = Math.min(1, Math.max(0, streak * 0.75 + noise(u, v, 3, 3, 5) * 0.25 + (noise(u, v, 96, 48, 6) - 0.5) * 0.12)),
                 f = Math.min(1, Math.max(0, (f0 - 0.3) / 0.45)),
                 k = (y * w + x) * 4;
-            for (let c = 0; c < 3; c++) out[k + c] = Math.round((base[c] + (1 - base[c]) * f) * 255);
-            out[k + 3] = Math.round((0.72 + 0.26 * f) * 255);
+            for (let c = 0; c < 3; c++) out[k + c] = Math.round((base[c] + (top[c] - base[c]) * f) * 255);
+            out[k + 3] = Math.round((0.3 + 0.62 * f ** 1.3) * 255);
         }
     return out;
 }
