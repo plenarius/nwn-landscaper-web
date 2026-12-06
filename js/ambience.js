@@ -266,7 +266,8 @@ class Ground {
     }
 
     /** Whether the river bed at sample (i, j) falls faster than RAPID_DROP in RAPID_RUN metres: water no wider than twice
-     *  RIVER_HALF, the bed a sample away from its banks at both ends (so a lake's steep shore isn't rapids). */
+     *  RIVER_HALF there or within that of it (so the steep shore of a lake, or of a wide river, isn't rapids), the bed a sample
+     *  away from its banks at both ends. */
     steepBed(i, j) {
         const a = this.area,
             n = a.nx,
@@ -280,9 +281,21 @@ class Ground {
             if (ii < 0 || jj < 0 || ii >= n || jj >= a.ny || !this.wet(ii, jj) || shore[jj * n + ii] < 2 * SPACING) continue;
             // (the same body's water: across a dam it is another's, and that is a fall or rapids between them)
             if (Math.abs(this.level(ii, jj) - this.level(i, j)) > 0.01) continue;
-            if (Math.abs(a.heights[k] - a.heights[jj * n + ii]) > RAPID_DROP) return true;
+            if (Math.abs(a.heights[k] - a.heights[jj * n + ii]) > RAPID_DROP) return this.narrow(i, j);
         }
         return false;
+    }
+
+    /** Whether no water within twice RIVER_HALF of sample (i, j) lies further than RIVER_HALF from its shore: a river there, not
+     *  the edge of wider water. */
+    narrow(i, j) {
+        const a = this.area,
+            n = a.nx,
+            shore = this.toShore,
+            r = Math.round((2 * RIVER_HALF) / SPACING);
+        for (let y = Math.max(0, j - r); y <= Math.min(a.ny - 1, j + r); y++)
+            for (let x = Math.max(0, i - r); x <= Math.min(n - 1, i + r); x++) if (shore[y * n + x] > RIVER_HALF) return false;
+        return true;
     }
 
     /** Whether (x, y) is lower than all ground within HOLLOW_REACH metres: none of it lower, and along each of 16 ways out it
