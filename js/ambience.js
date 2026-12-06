@@ -286,17 +286,38 @@ class Ground {
         return false;
     }
 
-    /** Whether no water of its own level within twice RIVER_HALF of sample (i, j) lies further than RIVER_HALF from its shore: a
-     *  river there, not the edge of wider water (a separate pool nearby, at another level, doesn't count). */
+    /** Whether no water joined to sample (i, j) within twice RIVER_HALF of it lies further than RIVER_HALF from its shore: a river
+     *  there, not the edge of wider water (a separate pool nearby, past dry ground, doesn't count). */
     narrow(i, j) {
         const a = this.area,
             n = a.nx,
             shore = this.toShore,
             r = Math.round((2 * RIVER_HALF) / SPACING),
-            l = this.level(i, j);
-        for (let y = Math.max(0, j - r); y <= Math.min(a.ny - 1, j + r); y++)
-            for (let x = Math.max(0, i - r); x <= Math.min(n - 1, i + r); x++)
-                if (shore[y * n + x] > RIVER_HALF && Math.abs(this.level(x, y) - l) <= 0.01) return false;
+            x0 = Math.max(0, i - r),
+            x1 = Math.min(n - 1, i + r),
+            y0 = Math.max(0, j - r),
+            y1 = Math.min(a.ny - 1, j + r),
+            w = x1 - x0 + 1,
+            seen = new Uint8Array(w * (y1 - y0 + 1)),
+            todo = [i, j];
+        seen[(j - y0) * w + (i - x0)] = 1;
+        while (todo.length) {
+            const y = todo.pop(),
+                x = todo.pop();
+            if (shore[y * n + x] > RIVER_HALF) return false;
+            for (const [dx, dy] of [
+                [1, 0],
+                [-1, 0],
+                [0, 1],
+                [0, -1],
+            ]) {
+                const xx = x + dx,
+                    yy = y + dy;
+                if (xx < x0 || xx > x1 || yy < y0 || yy > y1 || seen[(yy - y0) * w + (xx - x0)] || !this.wet(xx, yy)) continue;
+                seen[(yy - y0) * w + (xx - x0)] = 1;
+                todo.push(xx, yy);
+            }
+        }
         return true;
     }
 

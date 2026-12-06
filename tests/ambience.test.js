@@ -164,6 +164,17 @@ test("a separate pool beside a steep channel doesn't take the channel's rapids",
         return n;
     };
     assert.equal(count(pooled), count(bed));
+    // The same pool at the channel's own level, still behind the dyke: separate water all the same.
+    const level = 5.6;
+    const same = () => {
+        let n = 0;
+        for (let s = 1; s <= 10; s++) {
+            const a = flood(flood(area(4, { height: pooled }), 14, 20, 5.6), 20, 32, level);
+            n += propose(a, 'rapids', { rand: seeded(s) }).filter(p => Math.abs(p.y - 20) < 3).length;
+        }
+        return n;
+    };
+    assert.equal(same(), count(bed));
 });
 
 test('fireflies on walkable grass within 10 m of water, not on sand or far from it', () => {
