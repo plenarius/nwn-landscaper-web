@@ -74,6 +74,20 @@ const HEADER_FIELDS = [
 
 /** A canvas being edited: an Area over the whole canvas, with the engine's block versions and the blocks changed since the
  *  last save. */
+/**
+ * Coast record `r` as a canvas saved before kept it, how deep each sample past its old area's edge was cut (`carried`), with
+ * where that area lies instead (`frame`, roads.js coastOnto): piece 1's place, the area the canvas was made from. Others as
+ * they are.
+ */
+function carriedToFrame(r, pieces) {
+    if (r?.carried === undefined) return r;
+    const { carried: _, ...out } = r,
+        p = pieces.find(q => q.id === 1),
+        t = TILE / SPACING;
+    if (p && [p.x, p.y, p.w, p.h].every(Number.isInteger)) out.frame = [p.x * t, p.y * t, p.w * t + 1, (p.h ?? p.w) * t + 1];
+    return out;
+}
+
 export class CanvasArea extends Area {
     constructor(name, tiles, tilesY = tiles, ground = 0) {
         super(name, tiles, undefined, undefined, undefined, tilesY);
@@ -337,7 +351,7 @@ export class CanvasArea extends Area {
         // (a coast's sea runs on past the band to the canvas's edge, as its ground does: its water there too)
         let nextId = Math.max(0, ...c.water.map(w => w.id ?? 0)) + 1;
         for (const s of c.curves)
-            if (s.carried && s.level != null) {
+            if (s.frame && s.level != null) {
                 let bodies;
                 try {
                     bodies = streamBodies(c, s);
@@ -447,7 +461,7 @@ export class CanvasArea extends Area {
         c.canvas.tagPrefix = typeof h.tagPrefix === 'string' && h.tagPrefix ? h.tagPrefix : null;
         c.water = Array.isArray(h.water) ? h.water : [];
         // (read against the canvas's own samples: the area read above was 3 tiles)
-        c.curves = validCurves(h.curves, c.nx * c.ny) ? h.curves : [];
+        c.curves = validCurves(h.curves, c.nx * c.ny) ? h.curves.map(r => carriedToFrame(r, c.canvas.pieces)) : [];
         c.nextCurveId = Math.max(Number.isInteger(h.nextCurveId) ? h.nextCurveId : 1, ...c.curves.map(r => r.id + 1));
         dropEmpty(c);
         c.floodWater();
