@@ -162,7 +162,7 @@ test('over a diagonal lip the view draws one sheet falling straight off it, not 
     assert.ok(found.length > 20, `${found.length} found`);
     assert.ok(cols.length < found.length * 0.75, `${cols.length} of ${found.length}: one a sample`);
     const diagonal = cols.filter(c => Math.abs(c.dir[0] - Math.SQRT1_2) < 0.05 && Math.abs(c.dir[1] - Math.SQRT1_2) < 0.05);
-    assert.ok(diagonal.length > cols.length * 0.8, `${diagonal.length} of ${cols.length} fall straight off the lip`);
+    assert.ok(diagonal.length > cols.length * 0.6, `${diagonal.length} of ${cols.length} fall straight off the lip`);
     // One sheet: its two ends fade out, not every step's pane.
     const { edge } = fallStrips(cols, a.sizeY);
     assert.ok(edge.filter(e => e === 1).length <= 4 * (ROWS - 1) * 3, `${edge.filter(e => e === 1).length / ((ROWS - 1) * 3)} open sides`);

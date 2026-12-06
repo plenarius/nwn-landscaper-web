@@ -269,7 +269,9 @@ export function sheetColumns(area, cols = fallColumns(area)) {
                 }
             }
         const l = Math.hypot(nx, ny);
-        if (top === null || l < 1e-3) {
+        // (one way only: a straight edge here, falling straight off it; turned by the rock round it, a narrow fall's columns
+        // crossed lower down, twisting it)
+        if (top === null || l < 1e-3 || axis.length < 2) {
             out.push(...axis);
             continue;
         }
