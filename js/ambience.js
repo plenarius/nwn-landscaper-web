@@ -286,15 +286,17 @@ class Ground {
         return false;
     }
 
-    /** Whether no water within twice RIVER_HALF of sample (i, j) lies further than RIVER_HALF from its shore: a river there, not
-     *  the edge of wider water. */
+    /** Whether no water of its own level within twice RIVER_HALF of sample (i, j) lies further than RIVER_HALF from its shore: a
+     *  river there, not the edge of wider water (a separate pool nearby, at another level, doesn't count). */
     narrow(i, j) {
         const a = this.area,
             n = a.nx,
             shore = this.toShore,
-            r = Math.round((2 * RIVER_HALF) / SPACING);
+            r = Math.round((2 * RIVER_HALF) / SPACING),
+            l = this.level(i, j);
         for (let y = Math.max(0, j - r); y <= Math.min(a.ny - 1, j + r); y++)
-            for (let x = Math.max(0, i - r); x <= Math.min(n - 1, i + r); x++) if (shore[y * n + x] > RIVER_HALF) return false;
+            for (let x = Math.max(0, i - r); x <= Math.min(n - 1, i + r); x++)
+                if (shore[y * n + x] > RIVER_HALF && Math.abs(this.level(x, y) - l) <= 0.01) return false;
         return true;
     }
 

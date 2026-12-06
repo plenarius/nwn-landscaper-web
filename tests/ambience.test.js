@@ -150,6 +150,22 @@ test("no rapids round a lake's steep shore: its banks fall fast, but its water i
     assert.deepEqual(propose(a, 'rapids', { rand: seeded(2) }), []);
 });
 
+test("a separate pool beside a steep channel doesn't take the channel's rapids", () => {
+    // The steep channel above, and past a 2 m dyke north of it a wide pool at 5 m, lower than the channel's 5.6 m.
+    const bed = (x, y) => (Math.abs(y - 20) <= 3 ? 5.5 - Math.max(0, Math.min(x, 32) - 12) * 0.375 : 8);
+    const pooled = (x, y) => (y >= 25 && x >= 4 && x <= 36 ? 3 : bed(x, y));
+    const count = height => {
+        let n = 0;
+        for (let s = 1; s <= 10; s++) {
+            const a = flood(area(4, { height }), 14, 20, 5.6);
+            if (height === pooled) flood(a, 20, 32, 5);
+            n += propose(a, 'rapids', { rand: seeded(s) }).filter(p => Math.abs(p.y - 20) < 3).length;
+        }
+        return n;
+    };
+    assert.equal(count(pooled), count(bed));
+});
+
 test('fireflies on walkable grass within 10 m of water, not on sand or far from it', () => {
     const a = lake();
     const flies = propose(a, 'fireflies', { density: 2, rand: seeded(4) });
