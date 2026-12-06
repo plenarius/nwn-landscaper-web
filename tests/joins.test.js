@@ -670,3 +670,57 @@ test('an area file with more Draw curves than an area keeps opens with the first
     assert.equal(b.curves[0].id, 1);
     assert.match(b.openNotes.join(' '), new RegExp(`holds ${CURVES_MAX + 3} Draw curves`));
 });
+
+test('a ford, a stream and the lake it steps into make the same ground in any order', () => {
+    const ford = {
+        type: 'curve',
+        featureKind: 'road',
+        anchors: [
+            { x: 85, y: 10 },
+            { x: 85, y: 50 },
+        ],
+        width: 4,
+        texture: 'cobble',
+        fade: 1,
+        level: true,
+        ford: true,
+    };
+    const stream = {
+        type: 'curve',
+        featureKind: 'stream',
+        anchors: [
+            { x: 2, y: 30 },
+            { x: 31, y: 30 },
+        ],
+        width: 3,
+        depth: 1,
+        level: 9.5,
+    };
+    const lake = {
+        type: 'curve',
+        featureKind: 'stream',
+        shape: 'lake',
+        anchors: [
+            { x: 30, y: 20 },
+            { x: 90, y: 20 },
+            { x: 90, y: 40 },
+            { x: 30, y: 40 },
+        ],
+        depth: 3,
+        bank: 4,
+        level: 7,
+    };
+    const at = order => {
+        const a = Area.create('fd', 12, 'flat', 10);
+        a.undoStack = [];
+        for (const c of order) applyCommand(a, c);
+        return h(a, 85, 30).toFixed(3);
+    };
+    const want = at([ford, lake]);
+    for (const order of [
+        [stream, ford, lake],
+        [ford, lake, stream],
+        [ford, stream, lake],
+    ])
+        assert.equal(at(order), want, order.map(c => c.shape ?? c.featureKind).join(', '));
+});

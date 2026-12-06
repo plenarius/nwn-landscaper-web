@@ -160,7 +160,8 @@ function layStack(area, before, after, id, fixed, retry, now) {
                 for (const k of o.area.keys()) if (mine.has(k)) return true;
                 return false;
             };
-        if (!after.slice(first).some(c => c !== M && !stepping.has(c.id) && levels(c) && near(c))) {
+        // (already under it, as when a ford took it below: it stays where it is)
+        if (after.indexOf(M) > first && !after.slice(first).some(c => c !== M && !stepping.has(c.id) && levels(c) && near(c))) {
             after = after.filter(c => c !== M);
             after.splice(first, 0, M);
         }

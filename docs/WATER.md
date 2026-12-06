@@ -39,8 +39,10 @@ The same change on the same area always makes the same water, so a live session'
   a metre that is rapids, from a metre a fall (`falls.js`, Ambience Fill's rapids and waterfall). Mouths are found when the
   stream is drawn or changed, and for a stream already there when lower water is drawn beside it: that water then goes under
   the stream in the stack, as if drawn first, and the stream is laid again over it, so the same pieces make the same ground
-  whichever was drawn first. A stream keeps 16 mouths at most (a saved area holds no more): a change that would give it
-  more is refused.
+  whichever was drawn first. It goes under only when no curve drawn since that levels the ground (a road) reaches its place,
+  or a road over it would dam it: then it stays on top, and the stream's mouths are found again over it. Water already under
+  the stream (a ford took it below both) stays where it is. A stream keeps 16 mouths at most (a saved area holds no more): a
+  change that would give it more is refused.
 - **Higher water backs up a stream** that reaches it (a lake, a coast, a pond, or the main stream a side stream ends in):
   its bed holds that water as far as it lies under its level, an estuary. A lake or a coast is never backed up.
 - **Tributaries and crossings** are the cases above: one level joins, a higher one steps down into the lower on each side.
