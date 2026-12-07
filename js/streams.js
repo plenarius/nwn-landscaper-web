@@ -282,29 +282,32 @@ export function levelsOf(grid, s, path = curvePath(s.anchors), prof = curveProfi
         levelAt(k);
         return own.get(k);
     };
-    // (where its sections' water steps: metres along its line, and the higher water's level there)
+    // (where its sections' water steps: metres along its line, the higher water's level there, and how far past it the step's
+    // lip reaches: half its width and its easing, as sections.js profileOf eases it)
     const steps = [];
     if (prof) {
         const ats = anchorsAlong(s.anchors);
-        let prev = Math.fround(s.level);
+        let prev = Math.fround(s.level),
+            wide = s.width ?? 0;
         for (let q = 1; q < s.anchors.length - 1; q++) {
-            const l = s.anchors[q].section?.level;
+            const v = s.anchors[q].section;
+            if (!v) continue;
+            const w = v.width ?? s.width ?? 0,
+                ease = v.ease ?? Math.max(2, Math.abs(w - wide)),
+                l = v.level,
+                was = wide;
+            wide = w;
             if (l == null || Math.fround(l) === prev) continue;
-            steps.push([ats[q], Math.max(prev, Math.fround(l))]);
+            steps.push([ats[q], Math.max(prev, Math.fround(l)), Math.max(w, was) / 2 + ease]);
             prev = Math.fround(l);
         }
     }
-    // (the higher water at the step nearest the sample along its line, when its own is the lower: the water it falls from)
-    levelAt.over = k => {
+    // (the step behind the sample along its line, when its own water is the lower there: where it is and the water it falls from)
+    levelAt.step = k => {
         const a = levelAt.along(k);
-        let near = Infinity,
-            hi = null;
-        for (const [at, l] of steps)
-            if (Math.abs(a - at) < near) {
-                near = Math.abs(a - at);
-                hi = l;
-            }
-        return hi !== null && hi > own.get(k) ? hi : null;
+        let behind = null;
+        for (const st of steps) if (st[0] <= a) behind = st;
+        return behind && behind[1] > own.get(k) ? behind : null;
     };
     return levelAt;
 }
@@ -564,6 +567,28 @@ export function cutStream(
         if (ground.chasm?.[k]) throw new Error(`the ${noun} crosses a chasm: take it round`);
         return true;
     };
+    // (below a section's step, the face it pours down runs over its lip's reach, and on from there while its ground stands over the
+    // lower water all across the bed: ground standing over that water further down is cut as any stream's)
+    const runs = new Map();
+    if (sectioned) {
+        const across = new Map();
+        for (const [k] of foot) {
+            const st = levelAt.step(k);
+            if (!st) continue;
+            const b = Math.floor((levelAt.along(k) - st[0]) / SPACING),
+                bins = across.get(st) ?? across.set(st, new Map()).get(st);
+            bins.set(b, (bins.get(b) ?? true) && face(k, shaped.at(k), ground.heights[k]));
+        }
+        for (const [st, bins] of across) {
+            let end = Infinity;
+            for (const [b, all] of bins) if (!all && b < end && b * SPACING >= st[2]) end = b;
+            runs.set(st, end);
+        }
+    }
+    const pours = k => {
+        const st = levelAt.step(k);
+        return st && Math.floor((levelAt.along(k) - st[0]) / SPACING) < runs.get(st) ? st[1] : null;
+    };
     const cut = new Map();
     for (const [k, want] of foot) {
         if (past(k) || !cuts(k, 'bed lies')) continue;
@@ -571,7 +596,7 @@ export function cutStream(
             faced = face(k, shaped.at(k), under),
             // (down a mouth's face, or a section's below a step, its groove never higher than the lip over the water above: it
             // falls over it)
-            over = !faced ? null : levelAt.mouth(k) >= 0 ? levelAt.own(k) : sectioned ? levelAt.over(k) : null,
+            over = !faced ? null : levelAt.mouth(k) >= 0 ? levelAt.own(k) : sectioned ? pours(k) : null,
             lip = over !== null ? over + SILL : Infinity,
             owned = Math.fround(Math.min(under, lip, (wet && !faced ? levelAt(k) : under) - want));
         bed.push([k, under, owned]);

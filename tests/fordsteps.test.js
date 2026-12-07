@@ -435,3 +435,26 @@ test("a causeway's bank leaves a coast's sea it doesn't cross, whichever was dra
     applyCommand(after, { type: 'curveRemove', id: after.curves.find(c => c.featureKind === 'road').id });
     assert.equal(named(after), named(alone), 'the road taken away');
 });
+
+test("a stream poured over a dry strip at its step's lip: fords on it the same whichever is drawn first; fords and causeways undone, redone and reloaded", () => {
+    // (the ground past the section's point stands over the upper water a while before the cliff, as at a forest's step)
+    const strip = () => area((x, y) => (x < 20 ? 10 : x < 22 ? 10.5 : x < 24 ? 10.5 - 3.75 * (x - 22) : 3) + 0.5 * Math.abs(y - 20));
+    const s = stepped({ depth: 0.6 }),
+        lip = a => Math.max(...[20, 20.625, 21.25, 21.875].map(x => a.heights[k(a, x, 20)]));
+    const alone = strip();
+    applyCommand(alone, s);
+    assert.ok(lip(alone) <= Math.fround(9.5) + 0.02 + 1e-6, `the lip ${lip(alone)}`);
+    for (const r of [road(12), road(28), road(28, { ford: undefined }), road(21, { ford: undefined })]) {
+        const what = `${r.ford ? 'ford' : 'causeway'} at ${r.anchors[0].x}`,
+            [a, b] = both(strip, s, r);
+        // (a causeway drawn first is cut through, as above)
+        if (r.ford) assert.equal(named(a), named(b), `${what}: the same whichever was drawn first`);
+        if (r.anchors[0].x !== 21) assert.ok(lip(a) <= Math.fround(9.5) + 0.02 + 1e-6, `${what}: the lip ${lip(a)}`);
+        const drawn = named(a);
+        assert.equal(named(Area.fromJSON(JSON.parse(JSON.stringify(a.toJSON())))), drawn, `${what}: reloaded`);
+        a.undo();
+        assert.equal(named(a), named(alone), `${what}: undone, the stream alone`);
+        a.redo();
+        assert.equal(named(a), drawn, `${what}: redone`);
+    }
+});

@@ -173,6 +173,52 @@ test('a stream stepping down where its upper water runs in a cut falls there: no
     }
 });
 
+/** A stream from (5, 20) at level 9.5, 3 wide and 0.6 deep, over ground `h(x)` rising 0.1 a metre from y = 20, with `sections`. */
+const steppedStream = (tiles, h, sections, end) => {
+    const a = Area.create('fs', tiles, 'flat', 5);
+    a.created = 'test';
+    for (let j = 0; j < a.ny; j++) for (let i = 0; i < a.nx; i++) a.heights[j * a.nx + i] = h(i * S) + 0.1 * Math.abs(j * S - 20);
+    a.floodWater();
+    a.undoStack = [];
+    applyCommand(a, {
+        type: 'curve',
+        featureKind: 'stream',
+        anchors: [{ x: 5, y: 20 }, ...sections.map(([x, level]) => ({ x, y: 20, section: { level } })), { x: end, y: 20 }],
+        width: 3,
+        depth: 0.6,
+        level: 9.5,
+    });
+    return a;
+};
+const bedAt = (a, x) => a.heights[Math.round(20 / S) * a.nx + Math.round(x / S)];
+
+test("a ridge on a stream's lower part, past its step's face, keeps the bed it cuts as any stream's, not one at the water above", () => {
+    const cliff = x => (x < 20 ? 10 : x < 22 ? 10.5 : x < 24 ? 10.5 - 3.75 * (x - 22) : x >= 50 && x <= 56 ? 16 : 3);
+    const a = steppedStream(8, cliff, [[20, 2.5]], 70);
+    assert.ok(bedAt(a, 53) > 15, `bed ${bedAt(a, 53)} on the ridge`);
+    assert.ok(bedAt(a, 21) <= Math.fround(9.5) + 0.02 + 1e-6, `bed ${bedAt(a, 21)} at the lip`);
+    assert.ok(fallColumns(a).some(c => c.foot[2] === Math.fround(2.5)));
+});
+
+test('a stream stepping down twice close together pours over each step: no dry strip at either lip', () => {
+    // (the upper step's face runs on past halfway to the lower step)
+    const ground = x =>
+        x < 20 ? 10 : x < 24 ? 10.5 : x < 25 ? 10.5 - 4 * (x - 24) : x < 26 ? 6.5 : x < 28 ? 7 : x < 29 ? 7 - 4 * (x - 28) : 3;
+    const a = steppedStream(
+        4,
+        ground,
+        [
+            [20, 6],
+            [26, 2.5],
+        ],
+        35,
+    );
+    for (let x = 20; x <= 24; x += S) assert.ok(bedAt(a, x) <= Math.fround(9.5) + 0.02 + 1e-6, `bed ${bedAt(a, x)} at x ${x}`);
+    for (let x = 26; x <= 28; x += S) assert.ok(bedAt(a, x) <= Math.fround(6) + 0.02 + 1e-6, `bed ${bedAt(a, x)} at x ${x}`);
+    const feet = new Set(fallColumns(a).map(c => c.foot[2]));
+    assert.ok(feet.has(Math.fround(6)) && feet.has(Math.fround(2.5)), `falls onto ${[...feet]}`);
+});
+
 test('over a diagonal lip the view draws one sheet falling straight off it, not panes along the grid crossing at each step', () => {
     // A pond on a plateau south-west of the line x + y = 30, its edge a staircase of samples; a pool under the cliff.
     const a = Area.create('fd', 4, 'flat', 5);
