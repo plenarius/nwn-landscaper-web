@@ -67,7 +67,7 @@ export function waterMesh(area, heights = area.heights) {
             }
     };
     // A cell across levels, as landscaper's cell_surface: a quad per level, highest first. A corner on it, or under ground standing
-    // higher, is at the level; one a little lower is where it is, the surface sloping to its own water's level or just under its
+    // higher, is at the level; one a little lower is where it is, the surface sloping to its own water's level or a dip under its
     // dry ground; one further down moves onto a neighbour on the level, so the water ends at a step's lip.
     const stepped = (x0, y0, c, S, h) => {
         const levels = [...new Set(c.map(q => S[q]).filter(l => !Number.isNaN(l)))].sort((a, b) => b - a),
