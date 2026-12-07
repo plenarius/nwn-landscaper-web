@@ -282,8 +282,9 @@ export function levelsOf(grid, s, path = curvePath(s.anchors), prof = curveProfi
         levelAt(k);
         return own.get(k);
     };
-    // (where its sections' water steps: metres along its line, the higher water's level there, and how far past it the step's
-    // lip reaches: half its width and its easing, as sections.js profileOf eases it)
+    // (where its sections' water steps: metres along its line, the higher water's level there, how far onto the lower side the
+    // step's lip reaches (half its width and the half of its easing past the point, as sections.js profileOf eases it), and which
+    // way along the line the water falls there: 1 down it, -1 up it, a stream drawn from its low end)
     const steps = [];
     if (prof) {
         const ats = anchorsAlong(s.anchors);
@@ -298,16 +299,22 @@ export function levelsOf(grid, s, path = curvePath(s.anchors), prof = curveProfi
                 was = wide;
             wide = w;
             if (l == null || Math.fround(l) === prev) continue;
-            steps.push([ats[q], Math.max(prev, Math.fround(l)), Math.max(w, was) / 2 + ease]);
+            steps.push([ats[q], Math.max(prev, Math.fround(l)), Math.max(w, was) / 2 + ease / 2, Math.fround(l) < prev ? 1 : -1]);
             prev = Math.fround(l);
         }
     }
-    // (the step behind the sample along its line, when its own water is the lower there: where it is and the water it falls from)
+    // (the nearest step the sample lies below, on its lower side, when its own water is the lower, or on its upper side within
+    // its lip's reach: the step, the metres from it onto its lower side (less than nothing on its upper), and whether on its upper)
     levelAt.step = k => {
         const a = levelAt.along(k);
-        let behind = null;
-        for (const st of steps) if (st[0] <= a) behind = st;
-        return behind && behind[1] > own.get(k) ? behind : null;
+        let best = null;
+        for (const st of steps) {
+            const d = (a - st[0]) * st[3],
+                upper = st[1] === own.get(k),
+                on = upper ? d <= 0 && -d <= st[2] : st[1] > own.get(k) && d >= 0;
+            if (on && !(best && Math.abs(best[1]) <= Math.abs(d))) best = [st, d, upper];
+        }
+        return best;
     };
     return levelAt;
 }
@@ -568,26 +575,34 @@ export function cutStream(
         return true;
     };
     // (below a section's step, the face it pours down runs over its lip's reach, and on from there while its ground stands over the
-    // lower water all across the bed: ground standing over that water further down is cut as any stream's)
-    const runs = new Map();
+    // lip all across the bed: ground further down is cut as any stream's; above it, within that reach, only ground standing over
+    // the lip all across the bed, a dry strip, not banks beside its water)
+    const runs = new Map(),
+        strips = new Map();
     if (sectioned) {
-        const across = new Map();
+        const across = [new Map(), strips];
         for (const [k] of foot) {
-            const st = levelAt.step(k);
-            if (!st) continue;
-            const b = Math.floor((levelAt.along(k) - st[0]) / SPACING),
-                bins = across.get(st) ?? across.set(st, new Map()).get(st);
-            bins.set(b, (bins.get(b) ?? true) && face(k, shaped.at(k), ground.heights[k]));
+            const below = levelAt.step(k);
+            if (!below) continue;
+            const [st, d, upper] = below,
+                b = Math.floor(Math.abs(d) / SPACING + 1e-3),
+                bins = across[+upper].get(st) ?? across[+upper].set(st, new Map()).get(st);
+            // (above, a strip its cut leaves dry all across: no water there)
+            const over = upper ? face(k, shaped.at(k), ground.heights[k]) : ground.heights[k] > st[1] + SILL;
+            bins.set(b, (bins.get(b) ?? true) && over);
         }
-        for (const [st, bins] of across) {
+        for (const [st, bins] of across[0]) {
             let end = Infinity;
             for (const [b, all] of bins) if (!all && b < end && b * SPACING >= st[2]) end = b;
             runs.set(st, end);
         }
     }
     const pours = k => {
-        const st = levelAt.step(k);
-        return st && Math.floor((levelAt.along(k) - st[0]) / SPACING) < runs.get(st) ? st[1] : null;
+        const below = levelAt.step(k);
+        if (!below) return null;
+        const [st, d, upper] = below,
+            b = Math.floor(Math.abs(d) / SPACING + 1e-3);
+        return (upper ? strips.get(st)?.get(b) : b < runs.get(st)) ? st[1] : null;
     };
     const cut = new Map();
     for (const [k, want] of foot) {
