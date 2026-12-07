@@ -1095,10 +1095,13 @@
 
     <div id="nowebgl" hidden>
         <div id="nowebglBrowser">
-            <h2>This browser isn't giving the page 3D graphics (WebGL)</h2>
-            <p>Common on remote desktops without a GPU. Either turn on hardware acceleration
-            (<code>chrome://settings/system</code>, or <code>brave://settings/system</code> in Brave, then relaunch),
-            or start a separate window with software rendering:</p>
+            <h2>This browser isn't giving the page 3D graphics (WebGL 2)</h2>
+            <p>Common on remote desktops without a GPU, and in browsers that turn it off. Turn on hardware acceleration
+            (<code>chrome://settings/system</code>, or <code>brave://settings/system</code> in Brave, then relaunch). In Firefox
+            and browsers built on it: Settings › Performance, untick <i>Use recommended performance settings</i>, tick
+            <i>Use hardware acceleration when available</i> and restart; <code>about:support</code> says whether WebGL 2 is on,
+            and in <code>about:config</code> <code>webgl.enable-webgl2</code> and <code>webgl.disabled</code> should be
+            <code>true</code> and <code>false</code>. Or start a separate window with software rendering:</p>
             <pre>google-chrome --user-data-dir=/tmp/landscaper-browser --enable-unsafe-swiftshader --ignore-gpu-blocklist URL</pre>
         </div>
         <div id="nowebglApp" hidden>
