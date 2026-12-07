@@ -11,7 +11,7 @@ import './browser.js';
 
 const { Area } = await import('../js/area.js');
 const { applyCommand } = await import('../js/commands.js');
-const { fallColumns, fallStrips, FLOW_ACROSS, MIN_DROP, ROWS, sheetColumns } = await import('../js/falls.js');
+const { fallColumns, fallStrips, FLOW_ACROSS, march, MIN_DROP, ROWS, sheetColumns } = await import('../js/falls.js');
 
 const S = 0.625;
 /** A plateau at 8 m west of x = 20 with a pond in a notch (floor 7, a sill at x = 20), a cliff, and ground at 1 m east with a
@@ -333,4 +333,18 @@ test('over a diagonal lip the view draws one sheet falling straight off it, not 
     // One sheet: its two ends fade out, not every step's pane.
     const { edge } = fallStrips(cols, a.sizeY);
     assert.ok(edge.filter(e => e === 1).length <= 4 * (ROWS - 1) * 3, `${edge.filter(e => e === 1).length / ((ROWS - 1) * 3)} open sides`);
+});
+
+test('a fall beside a higher bank stays under its water, not lifted up the bank', () => {
+    // (a pool at 7.2 m west of x = 9.5, a sill to 10.5, a cliff to 12.5 down to a pool at 0.7 m, and a wall to 12 m along its
+    // north side within its width: the sheet once climbed it, metres over the pool it fell from)
+    const cliff = x => (x < 9.5 ? 6.6 : x < 10.5 ? 7.22 : x < 12.5 ? 7.22 - ((x - 10.5) / 2) * 7.22 : 0),
+        t = {
+            ground: (x, y) => (y > 0.6 && x >= 9 && x < 14 ? 12 : cliff(x)),
+            water: x => (x < 9.5 ? 7.2 : x >= 12.5 ? 0.7 : null),
+        },
+        c = march(t, [9.4, 0], [1, 0], 7.2);
+    assert.ok(c?.wet, 'a fall');
+    const top = Math.max(...c.points.map(p => p[2]));
+    assert.ok(top <= 7.2 + 0.12 + 0.1 + 1e-4, `up to ${top}`);
 });
