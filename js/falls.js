@@ -37,10 +37,17 @@ const DIAGONALS = [
     [-1, -1],
 ];
 
+/** How far (the cosine, 40°) a sample's one found fall along the grid may face off its edge before the diagonals are tried
+ *  too (falls.rs SIDEWAYS). */
+const SIDEWAYS = 0.766;
+
 /** The found column from wet sample (i, j), its water at `top`, out across its dry neighbour a grid step `step` away, if it
  *  falls to lower water (falls.rs `found`). */
 function found(t, i, j, step, top) {
     if (t.water((i + step[0]) * SPACING, (j + step[1]) * SPACING) !== null) return null;
+    // (a diagonal between two samples of a bank standing over the water: through the bank)
+    const bank = (a, b) => t.water(a * SPACING, b * SPACING) === null && t.ground(a * SPACING, b * SPACING) > top + BANK;
+    if (step[0] && step[1] && bank(i + step[0], j) && bank(i, j + step[1])) return null;
     const l = Math.hypot(...step),
         dir = [step[0] / l, step[1] / l],
         c = march(t, [i * SPACING, j * SPACING], dir, top);
@@ -298,8 +305,9 @@ export function sheetColumns(area, cols = fallColumns(area)) {
         const l = Math.hypot(nx, ny),
             n = [nx / l, ny / l],
             dot = c => c.dir[0] * n[0] + c.dir[1] * n[1];
-        // (unless the edge runs across the grid: down a narrow diagonal stream the grid found nothing, or a pane sideways)
-        if (top !== null && l >= 1e-3 && axis.length < 2 && (!axis.length || dot(axis[0]) <= 0.995))
+        // (unless the edge runs across the grid: down a narrow diagonal stream the grid found nothing, or a pane sideways; one
+        // within 40° of straight off the edge stays, so a straight edge falls straight right up to a corner)
+        if (top !== null && l >= 1e-3 && axis.length < 2 && (!axis.length || dot(axis[0]) < SIDEWAYS))
             for (const d of DIAGONALS) {
                 const c = (d[0] * n[0] + d[1] * n[1]) * Math.SQRT1_2 > 0.2 && found(t, i, j, d, top);
                 if (c) axis.push(c);
