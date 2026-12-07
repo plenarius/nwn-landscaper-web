@@ -109,6 +109,7 @@ test('the AI joins as an agent and the person sees it marked as one', async () =
         'remove_forest_edge',
         'draw_waterfall',
         'remove_waterfall',
+        'draw_megalith',
         'place_objects',
         'scatter',
         'add_things',
@@ -425,6 +426,47 @@ test('draw_waterfall pours a waterfall for everyone, and remove_waterfall takes 
     assert.match((await call('remove_waterfall', { id: 999 })).error ?? '', /no waterfall/);
     assert.equal((await call('remove_waterfall', { id: w.id })).changed, true);
     await sync();
+    assert.equal(fingerprint(ctx.p.area), fingerprint(human.share.area));
+});
+
+test('draw_megalith places a stone circle and its group for everyone, and one undo takes them all back', async () => {
+    const sync = () => until(() => human.share.seq === engine.e.log.length && !human.share.pending.length);
+    const things = ctx.p.area.things.length,
+        groups = ctx.p.area.groups.length;
+    const r = await call('draw_megalith', {
+        centre: { x: 15, y: 15 },
+        rim: { x: 21, y: 15 },
+        count: 6,
+        blueprint: 'plc_stone',
+        name: 'Standing stone',
+    });
+    assert.equal(r.changed, true, JSON.stringify(r));
+    await sync();
+    assert.equal(fingerprint(ctx.p.area), fingerprint(human.share.area));
+    const stones = human.share.area.things.slice(things);
+    assert.equal(stones.length, 6);
+    for (const t of stones) {
+        assert.deepEqual([t.kind, t.blueprint], ['placeable', 'plc_stone']);
+        assert.ok(Math.abs(Math.hypot(t.x - 15, t.y - 15) - 6) < 1e-9);
+        assert.equal(t.bearing, Math.round(t.bearing * 1000) / 1000);
+    }
+    const g = human.share.area.groups.at(-1);
+    assert.equal(human.share.area.groups.length, groups + 1);
+    assert.deepEqual(
+        g.members,
+        stones.map(t => `thing:${t.id}`),
+    );
+    assert.match(
+        (await call('draw_megalith', { centre: { x: 8, y: 15 }, rim: { x: 20, y: 15 }, blueprint: 'plc_stone' })).error ?? '',
+        /inside the area/,
+    );
+    assert.equal(
+        (await call('draw_megalith', { centre: { x: 15, y: 15 }, rim: { x: 21, y: 15 }, count: 2, blueprint: 'plc_stone' })).isError,
+        true,
+    );
+    assert.equal((await call('undo', {})).changed, true);
+    await sync();
+    assert.deepEqual([human.share.area.things.length, human.share.area.groups.length], [things, groups]);
     assert.equal(fingerprint(ctx.p.area), fingerprint(human.share.area));
 });
 

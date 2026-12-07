@@ -825,6 +825,7 @@ const HANDLERS = {
         check(area, cmd, state) {
             if (typeof cmd.blueprint !== 'string' || !/^[a-z0-9_]{1,16}$/i.test(cmd.blueprint))
                 throw new Error('Choose a placeable blueprint.');
+            if (cmd.label != null && typeof cmd.label !== 'string') throw new Error('A label is text.');
             state.points = planStoneCircle(area, cmd);
             checkGroupCommand({
                 action: 'create',
@@ -836,9 +837,11 @@ const HANDLERS = {
         apply(area, cmd, state) {
             const values = state.points.map((p, i) => ({
                 ...p,
+                bearing: Math.round(p.bearing * 1000) / 1000,
                 id: area.nextThingId + i,
                 kind: 'placeable',
                 blueprint: cmd.blueprint,
+                ...(cmd.label ? { label: cmd.label } : {}),
             }));
             const { added } = HANDLERS.add.apply(area, { list: 'things', values }, state);
             const { group } = applyGroupCommand(area, {

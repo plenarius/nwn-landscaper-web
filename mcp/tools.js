@@ -15,6 +15,7 @@ import { TERRAIN_STARTERS } from '../js/starters.js';
 import { drawMap, VIEW_MAX, VIEW_SIZE } from './mapview.js';
 import { inspect } from './inspect.js';
 import { TURN, turnOf, turnedId } from '../js/turn.js';
+import { newGroupId } from '../js/groups.js';
 
 /** Bounds: points in one stroke (after `repeat`), records in one edit, results in a list, a chat message's characters. */
 export const LIMITS = { points: 2000, records: 500, list: 200, chat: 2000 };
@@ -813,6 +814,36 @@ export const TOOLS = {
         async run(ctx, { id }) {
             if (areaOf(ctx).curves.find(c => c.id === id)?.featureKind !== 'waterfall') throw new Error(`no waterfall ${id}`);
             return editing(ctx, { type: 'curveRemove', id });
+        },
+    },
+    draw_megalith: {
+        title: 'Place a stone circle',
+        description:
+            'Places `count` placeables of `blueprint` (list_blueprints, kind placeable) evenly round a circle, as the Draw tool’s ' +
+            'Megalith does: centred on `centre`, the first stone at `rim`, each facing along the ring. The stones and their ' +
+            'group are one change: one undo takes them all back. Refused if a stone would stand off the area or over a chasm, ' +
+            'or the stones would be under 0.5 m apart. `name` labels them in the editor.',
+        input: {
+            centre: point,
+            rim: point.describe('The first stone; its distance from the centre is the radius'),
+            count: z.number().int().min(3).max(64).optional().describe('Stones (3 to 64; default 12)'),
+            blueprint: z
+                .string()
+                .regex(/^[a-z0-9_]{1,16}$/i)
+                .describe('A placeable blueprint’s resref'),
+            name: z.string().max(64).optional(),
+        },
+        async run(ctx, { centre, rim, count = 12, blueprint, name }) {
+            onArea(areaOf(ctx), [centre, rim]);
+            return editing(ctx, {
+                type: 'megalith',
+                blueprint,
+                ...(name && { label: name }),
+                groupId: newGroupId(),
+                centre,
+                rim,
+                count,
+            });
         },
     },
     room: {

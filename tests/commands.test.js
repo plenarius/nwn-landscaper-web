@@ -652,6 +652,7 @@ test('Megalith places a native stone circle and its saved group as one undo step
     assert.equal(a.undoStack.length, 1);
     assert.equal(result.added.length, 8);
     assert.ok(a.things.every(t => t.kind === 'placeable' && t.blueprint === 'rock01'));
+    assert.ok(a.things.every(t => t.bearing === Math.round(t.bearing * 1000) / 1000));
     for (const t of a.things) assert.ok(Math.abs(Math.hypot(t.x - 20, t.y - 20) - 6) < 1e-9);
     assert.deepEqual(
         a.groups[0].members,
@@ -671,4 +672,12 @@ test('Megalith places a native stone circle and its saved group as one undo step
     a.redo();
     assert.deepEqual(a.things, reopened.things);
     assert.deepEqual(a.groups, reopened.groups);
+});
+
+test('Megalith labels its stones with the blueprint’s name, as the Things tool does', () => {
+    const a = Area.create('stones', 4, 'flat', 2);
+    const cmd = { type: 'megalith', blueprint: 'rock01', groupId: 'g1', centre: { x: 20, y: 20 }, rim: { x: 26, y: 20 }, count: 4 };
+    applyCommand(a, { ...cmd, label: 'Standing stone' });
+    assert.ok(a.things.every(t => t.label === 'Standing stone'));
+    assert.throws(() => applyCommand(a, { ...cmd, groupId: 'g2', label: 5 }), /label/);
 });

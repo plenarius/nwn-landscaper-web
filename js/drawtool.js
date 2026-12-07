@@ -161,8 +161,8 @@ export function refreshDraw() {
             ring = closed() && draft.anchors.length >= OUTLINE_MIN,
             anchors = sent(draft.anchors);
         let path = [];
-        if (anchors.length > 1) {
-            path = stone ? stoneCirclePoints(...anchors, 64) : linePath(anchors, ring);
+        if (draft.anchors.length > 1) {
+            path = stone ? stoneCirclePoints(...anchors, 64) : linePath(draft.anchors, ring);
             if (stone) path.push(path[0]);
         }
         d = {
@@ -955,10 +955,19 @@ function applyStoneCircle() {
         say('Choose a placeable for the stones.');
         return;
     }
+    const option = $('drawStoneBlueprint').selectedOptions[0],
+        label = option && option.textContent !== blueprint ? option.textContent : undefined;
     try {
-        const r = edit(ctx.area(), { type: 'megalith', blueprint, groupId: newGroupId(), ...stoneDraft() });
+        const r = edit(ctx.area(), { type: 'megalith', blueprint, label, groupId: newGroupId(), ...stoneDraft() });
         draft = null;
         hover = null;
+        // (Placeables aren't in the default Show list: the stones would vanish once placed.)
+        ctx.thingsTool.setShown('placeable', true);
+        const shown = document.querySelector('#menuShow input[data-kind="placeable"]');
+        if (shown && !shown.checked) {
+            shown.checked = true;
+            shown.dispatchEvent(new Event('change'));
+        }
         ctx.thingsTool.refreshAll();
         saveSoon();
         refreshDraw();
