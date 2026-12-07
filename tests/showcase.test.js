@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 // The engine's showcase areas (nwn-landscaper's docs/assets/showcase/areas, in LANDSCAPER_SHOWCASE; CI checks them out) open,
-// save smaller and open again as the same areas: saves written before the band and the objects were saved compactly still open.
+// save no larger and open again as the same areas: saves written before the band and the objects were saved compactly still open,
+// and one this editor saved comes back the same size.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -15,14 +16,14 @@ const { Area } = await import('../js/area.js');
 const dir = process.env.LANDSCAPER_SHOWCASE;
 const files = dir ? fs.readdirSync(dir).filter(f => f.endsWith('.json')) : [];
 
-test('every showcase area saves smaller and opens again as the same area', { skip: !dir && 'LANDSCAPER_SHOWCASE is not set' }, () => {
+test('every showcase area saves no larger and opens again as the same area', { skip: !dir && 'LANDSCAPER_SHOWCASE is not set' }, () => {
     assert.ok(files.length >= 8, `${files.length} areas in ${dir}`);
     for (const f of files) {
         const text = fs.readFileSync(path.join(dir, f), 'utf8'),
             a = Area.fromJSON(JSON.parse(text)),
             saved = JSON.stringify(a.toJSON()),
             b = Area.fromJSON(JSON.parse(saved));
-        assert.ok(saved.length < text.length, `${f}: ${saved.length} bytes, was ${text.length}`);
+        assert.ok(saved.length <= text.length, `${f}: ${saved.length} bytes, was ${text.length}`);
         assert.deepEqual(b.heights, a.heights, f);
         assert.deepEqual(b.materials, a.materials, f);
         // The band: its heights to the centimetre (exactly, when untouched: it is filled again), its paint exactly.
