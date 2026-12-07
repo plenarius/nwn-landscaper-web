@@ -130,15 +130,20 @@ watchErrors();
 initDesktop();
 initUpdate();
 
-// No WebGL: say why instead of showing a blank page.
-const probe = document.createElement('canvas');
-if (!(probe.getContext('webgl2') || probe.getContext('webgl'))) {
+// No WebGL 2: say why instead of showing a blank page. The 3D view needs WebGL 2; a browser offering only WebGL 1 (Firefox with
+// it turned off or its driver blocked) passed a WebGL 1 check and then left the page half built.
+function noWebgl(err) {
     $('nowebgl').hidden = false;
     $('nowebgl').querySelector('pre').textContent = $('nowebgl').querySelector('pre').textContent.replace('URL', location.href);
-    throw new Error('WebGL unavailable');
+    throw err;
 }
-
-const view = new View($('viewport'));
+if (!document.createElement('canvas').getContext('webgl2')) noWebgl(new Error('WebGL 2 unavailable'));
+let view;
+try {
+    view = new View($('viewport'));
+} catch (err) {
+    noWebgl(err);
+}
 let area = null;
 // (Report a problem tells the team which area was open.)
 reportContext.areaName = () => area?.name ?? null;
