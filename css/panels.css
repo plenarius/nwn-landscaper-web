@@ -412,6 +412,31 @@ input[type="color"] {
 #drawSectionFields {
     margin: 0 0 4px;
 }
+/* (Megalith: the search box with its button beside it, and the stone type, across both columns; a long name ends in an
+   ellipsis) */
+#drawStoneGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+#drawStoneGrid > .wide {
+    grid-column: 1 / -1;
+}
+#drawStoneGrid > div > label {
+    display: block;
+    margin-bottom: 2px;
+}
+#drawStoneGrid .draw-find {
+    display: flex;
+    gap: 6px;
+}
+#drawStoneGrid .draw-find input {
+    flex: 1;
+    min-width: 0;
+}
+#drawStoneBlueprint {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
 .numgrid label > span {
     white-space: nowrap;
 }
