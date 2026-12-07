@@ -108,6 +108,8 @@ export function march(t, start, dir, top, height) {
         } else {
             const lower = water !== null && water < top - MIN_DROP;
             if (water !== null && !lower && !drawn) return null;
+            // (ground past the brink standing over its water: a hump it can't run over)
+            if (g > top + BANK) return null;
             if (flight) {
                 const s = (d - flight[0]) / LIP_SPEED;
                 z = flight[1] - 4.9 * s * s;

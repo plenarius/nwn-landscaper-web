@@ -654,13 +654,16 @@ function fordProfile(area, path, width, prof, level, beds) {
             nx = -(b.y - a.y) / len,
             ny = (b.x - a.x) / len,
             r = prof ? prof.at(at[k]).r : width / 2,
-            n = Math.max(2, Math.ceil((2 * r) / SPACING) * 2);
+            n = Math.max(2, Math.ceil((2 * r) / SPACING) * 2),
+            // (each stream's highest water across the road: at a step's lip, the water above it)
+            highs = new Map();
         for (let q = 0; q <= n; q++) {
             const u = (2 * q) / n - 1,
                 key = keyAt(path[k].x + nx * u * r, path[k].y + ny * u * r),
                 s = beds.get(key),
                 w = s?.level == null ? null : levelOf(s, key);
             if (w == null) continue;
+            highs.set(s, Math.max(highs.get(s) ?? -Infinity, w));
             const h = area.heights[key];
             if (!(h < w)) continue;
             const f = Math.max(h, w - FORD_WATER);
@@ -675,7 +678,7 @@ function fordProfile(area, path, width, prof, level, beds) {
             s = beds.get(mk);
         if (s && (s.level == null || wet[k] == null)) {
             const f = bottomOf(s).at(path[k].x, path[k].y);
-            if (f != null && f < floor[k] && (s.level == null || !(f < levelOf(s, mk)))) {
+            if (f != null && f < floor[k] && (s.level == null || !(f < (highs.get(s) ?? levelOf(s, mk))))) {
                 floor[k] = f;
                 wet[k] = null;
                 dry[k] = s;

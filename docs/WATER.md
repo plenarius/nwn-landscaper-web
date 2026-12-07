@@ -35,7 +35,9 @@ The same change on the same area always makes the same water, so a live session'
 - **A stream over lower water steps down.** The part of its line in and beside that water is a *mouth* (`mouths`:
   `[from, to, level]`, metres along its line): its water there is the lower water's, and its bed rises in a sill 2 cm over
   its own water right above it (never over the ground it was), the lip it falls over; below a section's own step, its bed
-  down the face stands no higher than that over the water above, so it pours over there too. A mouth reaches along the line until
+  down the face stands no higher than that over the water above, so it pours over there too. A hill right past the step is
+  cut through to that lip as a mouth's face is, a slot as deep as the hill stands over the water (ground at 16 m for 6 m past
+  a step from 9.5 m water: a channel 6.5 m deep). A mouth reaches along the line until
   the ground across the bed stands over the stream's own water, so a stream that holds its water keeps it up to there. Under
   a metre that is rapids, from a metre a fall (`falls.js`, Ambience Fill's rapids and waterfall). Mouths are found when the
   stream is drawn or changed, and for a stream already there when lower water is drawn beside it: that water then goes under

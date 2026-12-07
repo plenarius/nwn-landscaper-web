@@ -4,4 +4,6 @@
   so the water pours over and falls: over the step's lip (half the stream's width and half its easing past the step), on down
   its face while the ground stands over that lip all across the bed, and over a strip left dry all across on its upper side,
   within that reach. It does so whichever end the stream was drawn from. Ground further down is cut as before. Streams already
-  in an area keep their ground until you change them.
+  in an area keep their ground until you change them. A ford across the top of a step lies under the water above it, which
+  runs onto it, its banks holding that water; a hill right past a step is cut through to the lip. The view draws no fall over
+  a dry hump past a step that stands over the water above.

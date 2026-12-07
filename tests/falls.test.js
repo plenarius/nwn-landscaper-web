@@ -258,6 +258,21 @@ test('a stream stepping down twice close together pours over each step: no dry s
     assert.ok(feet.has(Math.fround(6)) && feet.has(Math.fround(2.5)), `falls onto ${[...feet]}`);
 });
 
+test('the view draws no fall over a dry hump past a step, standing over the water above, but one over a hump at that water', () => {
+    // (level past the step, a dip, a hump, then the cliff: the dip stops the stream's run, so the hump stays above the water)
+    const ground = hump => x => (x < 20 ? 10 : x < 22.8 ? 10.5 : x < 23.5 ? 9 : x < 25 ? hump : x < 27 ? hump - 3.75 * (x - 25) : 3);
+    const a = steppedStream(4, ground(10.5), [[20, 2.5]], 35);
+    assert.ok(bedAt(a, 24.375) > 9.5 + 0.1, `the hump at ${bedAt(a, 24.375)}`);
+    const over = sheetColumns(a).filter(c => c.points.some(p => p[0] > 23.6 && p[0] < 24.9));
+    assert.equal(over.length, 0, `${over.length} columns across the hump`);
+    // (as high as the water there: it runs over it, and falls)
+    const level = steppedStream(4, ground(9.5), [[20, 2.5]], 35);
+    assert.ok(
+        sheetColumns(level).some(c => c.wet && c.points.some(p => p[0] > 23.6 && p[0] < 24.9)),
+        'no fall over a hump at the water',
+    );
+});
+
 test('over a diagonal lip the view draws one sheet falling straight off it, not panes along the grid crossing at each step', () => {
     // A pond on a plateau south-west of the line x + y = 30, its edge a staircase of samples; a pool under the cliff.
     const a = Area.create('fd', 4, 'flat', 5);

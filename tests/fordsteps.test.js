@@ -7,6 +7,7 @@
 // section up the step, so its water stays in, whichever of the two was drawn first. A step that can't hold its water is
 // refused naming the step.
 
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import './browser.js';
@@ -456,5 +457,25 @@ test("a stream poured over a dry strip at its step's lip: fords on it the same w
         assert.equal(named(a), named(alone), `${what}: undone, the stream alone`);
         a.redo();
         assert.equal(named(a), drawn, `${what}: redone`);
+    }
+});
+
+test('a ford across the top of a step, over the lip its water pours from: laid whichever is drawn first, the water above running onto it', () => {
+    const strip = () => area((x, y) => (x < 20 ? 10 : x < 22 ? 10.5 : x < 24 ? 10.5 - 3.75 * (x - 22) : 3) + 0.5 * Math.abs(y - 20));
+    const s = stepped({ depth: 0.6 });
+    for (const x of [20, 20.5, 21]) {
+        const [a, b] = both(strip, s, road(x));
+        assert.equal(named(a), named(b), `ford at ${x}: the same whichever was drawn first`);
+        // (the water above dips onto it, its banks held over that water; the lip under it as without it)
+        assert.equal(a.surfaceLevel[k(a, 19.375, 20)], Math.fround(9.5), `ford at ${x}: the water above reaches it`);
+        for (const y of [18.75, 21.25]) assert.ok(a.heights[k(a, 19.375, y)] > 9.5, `ford at ${x}: its bank at ${y} holds the water`);
+        assert.ok(a.heights[k(a, x, 20)] <= Math.fround(9.5) + 0.02 + 1e-6, `ford at ${x}: the lip ${a.heights[k(a, x, 20)]}`);
+    }
+    // An area saved before the lip was cut, a ford on its dry strip: its stream can still be changed.
+    for (const change of [{ width: 3.5 }, { texture: 'gravel' }, { anchors: [...s.anchors.slice(0, 2), { x: 34, y: 20.5 }] }]) {
+        const a = Area.fromJSON(JSON.parse(readFileSync(new URL('./fixtures/fordlip-main.json', import.meta.url), 'utf8'))),
+            { id, anchors } = a.curves.find(c => c.featureKind === 'stream');
+        applyCommand(a, { ...s, id, anchors, ...change });
+        assert.equal(a.surfaceLevel[k(a, 19.375, 20)], Math.fround(9.5), `changed ${Object.keys(change)}: the water above held`);
     }
 });
