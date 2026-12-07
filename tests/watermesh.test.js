@@ -112,5 +112,8 @@ test('the water never hangs over a drop', () => {
         const k = Math.round(y / SPACING) * a.nx + Math.round(x / SPACING),
             under = Number.isNaN(a.surfaceLevel[k]) ? a.heights[k] : a.surfaceLevel[k];
         assert.ok(pos[v + 1] <= under + 1e-4, `water at ${pos[v + 1]} over ${under} at (${x}, ${y})`);
+        // (the upper pool ends at the cliff's lip, and the lower water at its bounds over the drop to dry ground past them)
+        if (pos[v + 1] === 3.5) assert.ok(x <= 14.375 + 1e-3, `upper water past the lip at (${x}, ${y})`);
+        if (pos[v + 1] === 1 && x >= 15) assert.ok(y <= 30 * SPACING + 1e-3, `lower water past its bounds at (${x}, ${y})`);
     }
 });
