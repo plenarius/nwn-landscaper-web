@@ -239,6 +239,42 @@ test('a stream drawn from its low end, stepping up at a cliff, pours over the st
     for (const c of cols) assert.equal(c.foot[2], Math.fround(2.5));
 });
 
+test('a stream drawn from its low end lays the same ground and water as one drawn down it, a cliff starting at its step or past it', () => {
+    // (on the canyon, the cliff starts right at the section's point: the sample there is the step's lower side either way)
+    for (const [name, h] of [
+        ['canyon', x => (x < 20 ? 10 : x < 22 ? 10 - 3.5 * (x - 20) : 3)],
+        ['strip', x => (x < 20 ? 10 : x < 22 ? 10.5 : x < 24 ? 10.5 - 3.75 * (x - 22) : 3)],
+    ])
+        for (const depth of [1, 0.6]) {
+            const laid = (anchors, level) => {
+                const a = Area.create('fs', 4, 'flat', 5);
+                a.created = 'test';
+                for (let j = 0; j < a.ny; j++)
+                    for (let i = 0; i < a.nx; i++) a.heights[j * a.nx + i] = h(i * S) + 0.5 * Math.abs(j * S - 20);
+                a.floodWater();
+                applyCommand(a, { type: 'curve', featureKind: 'stream', anchors, width: 3, depth, level });
+                return JSON.stringify([Array.from(a.heights), Array.from(a.surfaceLevel)]);
+            };
+            const down = laid(
+                    [
+                        { x: 5, y: 20 },
+                        { x: 20, y: 20, section: { level: 2.5 } },
+                        { x: 35, y: 20 },
+                    ],
+                    9.5,
+                ),
+                up = laid(
+                    [
+                        { x: 35, y: 20 },
+                        { x: 20, y: 20, section: { level: 9.5 } },
+                        { x: 5, y: 20 },
+                    ],
+                    2.5,
+                );
+            assert.equal(up, down, `${name}, ${depth} m deep`);
+        }
+});
+
 test('a stream stepping down twice close together pours over each step: no dry strip at either lip', () => {
     // (the upper step's face runs on past halfway to the lower step)
     const ground = x =>

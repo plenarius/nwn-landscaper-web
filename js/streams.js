@@ -259,8 +259,10 @@ export function levelsOf(grid, s, path = curvePath(s.anchors), prof = curveProfi
                     const qs = cells.get(cell(i, j));
                     if (qs) for (const q of qs) look(q);
                 }
+        // (a sample at a step's point is its lower side's, whichever end the stream was drawn from)
         const m = mouthAt(s, at),
-            mine = Math.fround(prof ? prof.at(at).level : s.level);
+            tie = steps.find(st => Math.abs(at - st[0]) < 1e-4),
+            mine = tie ? Math.min(Math.fround(prof.at(at).level), tie[4]) : Math.fround(prof ? prof.at(at).level : s.level);
         v = m >= 0 ? Math.fround(s.mouths[m][2]) : mine;
         seen.set(k, v);
         mouths.set(k, m);
@@ -299,7 +301,13 @@ export function levelsOf(grid, s, path = curvePath(s.anchors), prof = curveProfi
                 was = wide;
             wide = w;
             if (l == null || Math.fround(l) === prev) continue;
-            steps.push([ats[q], Math.max(prev, Math.fround(l)), Math.max(w, was) / 2 + ease / 2, Math.fround(l) < prev ? 1 : -1]);
+            steps.push([
+                ats[q],
+                Math.max(prev, Math.fround(l)),
+                Math.max(w, was) / 2 + ease / 2,
+                Math.fround(l) < prev ? 1 : -1,
+                Math.min(prev, Math.fround(l)),
+            ]);
             prev = Math.fround(l);
         }
     }
