@@ -10,7 +10,8 @@
 // and fills the bed under it wherever the stream runs now, giving the bed back when it goes; a stream gone, the road lies on
 // the ground again. A road with `ford` dips through the streams under it instead (roads.js fordProfile), its dip laid again
 // wherever it reaches; a stream drawn or changed goes under the fords it crosses (commands.js), so it is forded whichever came
-// first, and the curves over its new place are taken off and laid again as over a stream changed in its place. A road's bank
+// first, and the curves over its new place are taken off and laid again as over a stream changed in its place; any other
+// levelled road goes under the wet streams it crosses (a causeway), so they cut through it whichever came first. A road's bank
 // cut back into the ground beside it keeps what holds the water of the streams under it (a section up a step keeps its banks).
 //
 // Each curve keeps, for every sample it owns, the height beneath it and the height it made. Taking it off puts back the one

@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: Copyright (C) 2026 plenarius
 // SPDX-License-Identifier: MIT
 
-// Roads and streams together (roads.js, streams.js, commands.js `curve`): a levelled, soft road over a wet stream with a
-// painted bed, each moved, the road levelling over the stream wherever it runs; every tool's paint taken from a stream's bed as from a road; a height
+// Roads and streams together (roads.js, streams.js, commands.js `curve`): a levelled, soft road across a wet stream with a
+// painted bed, each moved, the stream cutting through the road wherever it runs; every tool's paint taken from a stream's bed as from a road; a height
 // tool over both; streams on a canvas.
 
 import { test } from 'node:test';
@@ -61,7 +61,9 @@ test('a levelled soft road across a wet painted stream: moving either leaves the
         bed = structuredClone(a.curves[0].bed),
         water = structuredClone(a.water);
     applyCommand(a, road(20));
-    assert.equal(a.textureAt(20, 20), 'floorCobble', 'the road lies over the bed');
+    // (the stream cuts through the road: its bed on the road's line, the road beside it)
+    assert.equal(a.textureAt(20, 20), 'sand', "the stream's bed through the road");
+    assert.equal(a.textureAt(20, 26), 'floorCobble', 'the road beside it');
     assert.notEqual(grids(a), withStream);
     // The road taken away: the stream's bed, paint and water exactly as it left them.
     applyCommand(
@@ -86,12 +88,12 @@ test('a levelled soft road across a wet painted stream: moving either leaves the
         }),
     );
     assert.equal(grids(a), grids(ref), 'as if the road had been drawn there');
-    assert.deepEqual(a.curves[0].bed, bed);
+    assert.deepEqual(a.curves.find(c => c.id === 1).bed, bed);
     // (its side in the stream's banks is a short face, so the stream keeps its water as it was, as if drawn there)
     assert.deepEqual(a.water, ref.water);
     assert.deepEqual(a.water, water);
-    // Back across, then the stream moved along under it: the stream keeps its place under the road, which levels over the
-    // ground as the stream now leaves it, as if the two had been drawn so.
+    // Back across, then the stream moved along it: the stream keeps its place over the road, cutting it where it now runs,
+    // as if the two had been drawn so.
     applyCommand(a, road(20, { id: 2 }));
     const moved = [
         { x: 18, y: 20 },
@@ -100,8 +102,8 @@ test('a levelled soft road across a wet painted stream: moving either leaves the
     applyCommand(a, stream({ id: 1, anchors: moved }));
     assert.deepEqual(
         a.curves.map(c => c.id),
-        [1, 2],
-        'the stream under the road still',
+        [2, 1],
+        'the stream over the road still',
     );
     const fresh = valley();
     applyCommand(fresh, stream({ anchors: moved }));

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 // A levelled road with `ford` (roads.js fordProfile, stack.js, commands.js `curve`): across a stream it dips through it under
-// the water instead of standing over it as a causeway, whichever of the two was drawn first; over a dry bed it lies on the bed,
+// the water, at wading depth, instead of being cut to the bed as a causeway, whichever of the two was drawn first; over a dry bed it lies on the bed,
 // over a pool at wading depth. Changed, undone and redone, and saved and reloaded at any step, it gives the same area.
 
 import { test } from 'node:test';
@@ -91,12 +91,13 @@ test('a ford dips under the water and the water runs over it, the same whichever
     assert.ok(Math.abs(mid - (4 - FORD_WATER)) < 0.01, `the road ${FORD_WATER} m under the water: ${mid}`);
     assert.ok(wetAlong(a, 8, 32), 'the water runs on over the road');
     assert.equal(a.textureAt(20, 20), 'floorCobble', "the road's paint goes on under the water");
-    // A causeway, by contrast, dams it.
+    // A causeway, by contrast, is cut through by the stream: its water runs on over the stream's own bed, not the road.
     const c = valley();
     applyCommand(c, stream());
     applyCommand(c, road({ ford: undefined }));
-    assert.ok(c.heights[k(c, 20, 20)] > 5, 'a causeway stands over the water');
-    assert.ok(!wetAlong(c, 8, 32), 'and the water stops at it');
+    assert.ok(c.heights[k(c, 20, 20)] < 4 - FORD_WATER, 'a causeway is cut to the bed');
+    assert.ok(wetAlong(c, 8, 32), 'and the water runs on through it');
+    assert.equal(c.textureAt(20, 20), 'sand', "the stream's bed");
     // Its ramps no steeper than 1 in FORD_RAMP where it dips below the causeway's level on dry ground; at the water's edge, where
     // the bank stays at the water, a short step still walked.
     let ramp = 0,
@@ -220,14 +221,16 @@ test("a dry ford follows its bed's fall along the stream: no lip where the bed m
     assert.ok(lip < 0.06, `the bed runs on over the road along the stream: steepest step ${lip}`);
 });
 
-test("a causeway's faces in the bed take the road's paint, follow the stream when it moves, and give the bed's back", () => {
+test("a causeway's faces in a dry stream's bed take the road's paint, follow the stream when it moves, and give the bed's back", () => {
     const fresh = (...cmds) => {
         const v = valley();
         for (const c of cmds) applyCommand(v, c);
         return v;
     };
-    const alone = fresh(stream()),
-        a = fresh(stream(), road({ ford: undefined })),
+    // (a wet stream cuts through a causeway instead: causewaycut.test.js)
+    const dry = (more = {}) => stream({ level: undefined, depth: 1, ...more }),
+        alone = fresh(dry()),
+        a = fresh(dry(), road({ ford: undefined })),
         bed = new Set(a.curves[0].bed.map(e => e[0]));
     let faces = 0;
     for (const q of bed) {
@@ -242,16 +245,16 @@ test("a causeway's faces in the bed take the road's paint, follow the stream whe
         { x: 8, y: 21.5 },
         { x: 34, y: 19 },
     ];
-    applyCommand(a, stream({ id: 1, anchors: across }));
-    assert.equal(named(a), named(fresh(stream({ anchors: across }), road({ ford: undefined }))));
+    applyCommand(a, dry({ id: 1, anchors: across }));
+    assert.equal(named(a), named(fresh(dry({ anchors: across }), road({ ford: undefined }))));
     applyCommand(a, { type: 'curveRemove', id: 2 });
-    assert.equal(named(a), named(fresh(stream({ anchors: across }))));
+    assert.equal(named(a), named(fresh(dry({ anchors: across }))));
     // A ford's sides ease in a wading bed: no faces, so the bed beside it keeps its own paint.
     const f = fresh(stream(), road());
     assert.equal(f.textureAt(23.5, 20), 'sand');
 });
 
-test("a stream bending across a causeway keeps its water to the faces' foot on both sides (the in-game check's R2)", () => {
+test("a stream bending across a causeway runs on through it: its water over all its bed under its level (the in-game check's R2)", () => {
     const a = valley();
     applyCommand(
         a,
@@ -266,8 +269,8 @@ test("a stream bending across a causeway keeps its water to the faces' foot on b
         }),
     );
     applyCommand(a, road({ ford: undefined }));
-    // Every sample of its bed under its level holds water: none cut off dry beside the faces.
-    for (const [q] of a.curves[0].bed)
+    // Every sample of its bed under its level holds water: none cut off dry beside the road.
+    for (const [q] of a.curves.find(c => c.featureKind === 'stream').bed)
         if (a.heights[q] < Math.fround(4) - 0.01) assert.equal(a.surfaceLevel[q], Math.fround(4), `sample ${q} under the level, wet`);
 });
 
@@ -305,7 +308,7 @@ test('a ford changed: made a ford, the stream moved under it, undone and redone,
     const causeway = fingerprint(a);
     // The causeway made a ford: as if drawn one.
     applyCommand(a, road({ id: 2 }));
-    assert.equal(grids(a), grids(fresh(stream(), road())));
+    assert.equal(named(a), named(fresh(stream(), road())));
     const ford = fingerprint(a);
     // The stream moved along under it, its end now short of the road: the road lies on the ground there again.
     const short = [
@@ -313,14 +316,14 @@ test('a ford changed: made a ford, the stream moved under it, undone and redone,
         { x: 35, y: 20 },
     ];
     applyCommand(a, stream({ id: 1, anchors: short }));
-    assert.equal(grids(a), grids(fresh(stream({ anchors: short }), road())));
+    assert.equal(named(a), named(fresh(stream({ anchors: short }), road())));
     // And back across, further along.
     const across = [
         { x: 8, y: 21 },
         { x: 34, y: 19 },
     ];
     applyCommand(a, stream({ id: 1, anchors: across }));
-    assert.equal(grids(a), grids(fresh(stream({ anchors: across }), road())));
+    assert.equal(named(a), named(fresh(stream({ anchors: across }), road())));
     const moved = fingerprint(a);
     // Undone back to the causeway, then redone.
     a.undo();
@@ -402,12 +405,14 @@ test('a ford is a levelled road: refused without a level; an old road opens as i
     assert.throws(() => applyCommand(a, road({ ford: 'yes' })), /ford is true or false/);
     assert.equal(grids(a), before, 'nothing changed');
     applyCommand(a, road({ ford: undefined }));
-    const saved = JSON.parse(JSON.stringify(a.toJSON()));
-    assert.ok(!('ford' in saved.curves[1]), 'a road without a ford saves as before');
+    const saved = JSON.parse(JSON.stringify(a.toJSON())),
+        r = saved.curves.find(c => c.featureKind === 'road'),
+        s = saved.curves.find(c => c.featureKind === 'stream');
+    assert.ok(!('ford' in r), 'a road without a ford saves as before');
     const n = a.nx * a.ny;
     assert.ok(validCurves(saved.curves, n, a.band ? a.band.nx * a.band.ny : 0));
     for (const bad of [{ ford: true, level: undefined }, { ford: false }, { ford: 1 }]) {
-        const c = { ...saved.curves[1], ...bad };
-        assert.ok(!validCurves([saved.curves[0], c], n, a.band ? a.band.nx * a.band.ny : 0), JSON.stringify(bad));
+        const c = { ...r, ...bad };
+        assert.ok(!validCurves([s, c], n, a.band ? a.band.nx * a.band.ny : 0), JSON.stringify(bad));
     }
 });

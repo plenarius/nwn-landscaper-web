@@ -253,6 +253,7 @@ test('an area saved before sections opens unchanged and its roads and streams ch
     const a = Area.fromJSON(f.area);
     assert.equal(json(a), JSON.stringify(f.area), 'opened unchanged');
     for (const c of f.after) applyCommand(a, c);
+    // (its levelled road 2 goes under wet stream 1, which cuts it: causewaycut.test.js)
     assert.equal(createHash('sha256').update(json(a)).digest('hex'), f.hash, 'redrawn as before');
 });
 
