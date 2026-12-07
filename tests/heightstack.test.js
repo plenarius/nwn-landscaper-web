@@ -4,7 +4,7 @@
 // The curves' heights as one stack (stack.js, commands.js `curve` and `curveRemove`): each road levelled and stream cut a layer
 // over the ground beneath it, in drawing order. Moving, reshaping or removing any of them lays the ones over it again, so the
 // area is always as if they had been drawn in that order over the untouched ground; hand edits stay the builder's; a stream's
-// water stops at a road above it and runs over one below it (a ford), and one it would run out along is refused; undo and an
+// water runs on through a levelled road across it (cut to its bed, or over a ford), and one it would run out along is refused; undo and an
 // area saved before the stack (tests/fixtures/roadstreams-main.json) behave as they did.
 
 import { test } from 'node:test';
@@ -84,8 +84,9 @@ const across = (a, x, r) => {
     return out;
 };
 
-test('curves stack in drawing order: a road over a stream crosses it flat, a stream drawn later cuts the road', () => {
-    const a = drawn([stream(), road(20)]),
+test('curves stack in drawing order: a road over a dry stream crosses it flat, a stream drawn later cuts the road', () => {
+    // (a wet stream cuts a levelled road whichever was drawn first: causewaycut.test.js)
+    const a = drawn([stream({ level: undefined }), road(20)]),
         bare = drawn([road(20)]);
     for (const q of across(a, 20, 1.9)) assert.equal(a.heights[q], bare.heights[q], `sample ${q}: the road at its own level`);
     const q = k(a, 20, 20);
@@ -95,16 +96,18 @@ test('curves stack in drawing order: a road over a stream crosses it flat, a str
     assert.ok(b.heights[q] < 4, 'the stream cut through the road');
     assert.equal(b.textureAt(20, 20), 'sand');
     assert.ok(b.surfaceLevel[q] === Math.fround(4), 'its water through it');
+    const c = drawn([stream(), road(20)]);
+    assert.equal(grids(c), grids(b), 'a wet stream drawn first: cut the same');
 });
 
-test('a stream moved under a levelled road stays under it: the road levels over its new bed, as if drawn so', () => {
+test('a dry stream moved under a levelled road stays under it, the road levelling over its new bed; a wet one stays over it', () => {
     for (const level of [4, undefined]) {
         const moved = along(20.75, 8, 34);
         const a = drawn([stream({ level }), road(20)]);
         applyCommand(a, stream({ level, id: 1, anchors: moved }));
         assert.deepEqual(
             a.curves.map(c => c.id),
-            [1, 2],
+            level ? [2, 1] : [1, 2],
         );
         const fresh = drawn([stream({ level, anchors: moved }), road(20)]);
         assert.equal(grids(a), grids(fresh), `${level ? 'wet' : 'dry'}: as if drawn there under the road`);
@@ -154,24 +157,26 @@ test('a hand edit over a road on a stream stays the builder’s when the stream 
     for (const q of raised) assert.equal(a.heights[q], before[q], `sample ${q} went with the curves`);
 });
 
-test('water at a crossing: a 6 m road across a 5 m wide, 1 m deep stream on a slope stops it along the ground, both sides', () => {
+test('water at a crossing: a 5 m wide, 1 m deep stream on a slope runs on through a 6 m road across it, its water at the ground', () => {
     const wet = stream({ width: 5, depth: 1, texture: undefined, fade: undefined }),
         a = drawn([wet, road(20, { width: 6 })]),
-        bare = drawn([road(20, { width: 6 })]);
-    for (const q of across(a, 20, 2.9)) assert.equal(a.heights[q], bare.heights[q], `sample ${q}: flat across, at its own level`);
+        bare = drawn([road(20, { width: 6 })]),
+        bedKeys = new Set(a.curves.find(c => c.featureKind === 'stream').bed.map(e => e[0]));
+    for (const q of across(a, 20, 2.9))
+        if (!bedKeys.has(q)) assert.equal(a.heights[q], bare.heights[q], `sample ${q}: flat across beside the stream, at its own level`);
     // Wet over every sample of the bed under the water's level, the road's sides too, and nowhere else: its edge is where the
     // ground meets the water, not a body's straight edge.
     let pools = 0;
-    for (const [q] of a.curves[0].bed) {
+    for (const [q] of a.curves.find(c => c.featureKind === 'stream').bed) {
         const under = a.heights[q] < 4;
         assert.equal(a.surfaceLevel[q] === Math.fround(4), under, `sample ${q} (${a.heights[q]})`);
         pools += under;
     }
     assert.ok(pools > 200);
-    assert.ok(Number.isNaN(a.surfaceLevel[k(a, 20, 20)]), 'the road is dry');
+    assert.ok(a.surfaceLevel[k(a, 20, 20)] === Math.fround(4), "the water runs on over the road's line");
     for (const x of [12, 28]) assert.ok(a.surfaceLevel[k(a, x, 20)] === Math.fround(4), `water at x ${x}, either side`);
     assert.ok(
-        a.water.every(b => a.curves[0].water.includes(b.id)),
+        a.water.every(b => a.curves.find(c => c.featureKind === 'stream').water.includes(b.id)),
         "every body the stream's",
     );
 });
@@ -179,13 +184,15 @@ test('water at a crossing: a 6 m road across a 5 m wide, 1 m deep stream on a sl
 /** A 6 m levelled road with a 2 m soft edge across a 5 m wide, 1 m deep wet stream cut 5 m into flat ground (8.4 m, its water
  *  at 4.5 m), the stream running east from x 5 to `x1`. */
 const deep = () => Area.fromJSON(JSON.parse(JSON.stringify(Area.create('hc', 4, 'flat', 8.4).toJSON())));
-const causeway = (x1 = 35) =>
-    drawn([stream({ anchors: along(20, 5, x1), width: 5, depth: 1, level: 4.5 }), road(20, { width: 6, fade: 2 })], deep);
+const deepStream = (x1 = 35, more = {}) => stream({ anchors: along(20, 5, x1), width: 5, depth: 1, level: 4.5, ...more });
+const causeway = (x1 = 35, more = {}) => drawn([deepStream(x1, more), road(20, { width: 6, fade: 2 })], deep);
 
-test('a levelled road across a deep stream stands on a causeway: 45 degree faces in the bed, its easing outside it as before', () => {
-    const a = causeway(),
+test("a levelled road across a deep dry stream's groove stands on a causeway: 45 degree faces in it, its easing outside as before", () => {
+    // (the groove of a stream with water cut 4.9 m into the ground, kept dry: a wet stream cuts the road instead)
+    const a = causeway(35, { level: undefined, depth: 4.9 }),
         bed = new Set(a.curves[0].bed.map(e => e[0])),
-        alone = drawn([road(20, { width: 6, fade: 2 })], deep);
+        alone = drawn([road(20, { width: 6, fade: 2 })], deep),
+        floor = drawn([deepStream(35, { level: undefined, depth: 4.9 })], deep).heights[k(a, 10, 20)];
     for (const side of [-1, 1]) {
         // Down the stream's middle from the road's edge: straight down at 45 degrees to the bed, within the cut's depth out.
         let foot = null;
@@ -193,13 +200,12 @@ test('a levelled road across a deep stream stands on a causeway: 45 degree faces
             const h = a.heights[k(a, x, 20)],
                 next = a.heights[k(a, x + side * S, 20)];
             if (next === h) {
-                if (h === Math.fround(3.5)) break;
+                if (h === floor) break;
                 continue;
             }
             assert.ok(next < h, `x ${x}: the face goes down`);
             // (but for the step onto the bed, at its foot)
-            if (next > Math.fround(3.5))
-                assert.ok(Math.abs((h - next) / S - 1) < 0.05, `x ${x}: ${((h - next) / S).toFixed(2)} a metre, not 1`);
+            if (next > floor) assert.ok(Math.abs((h - next) / S - 1) < 0.05, `x ${x}: ${((h - next) / S).toFixed(2)} a metre, not 1`);
             foot = x + side * S;
         }
         assert.ok(foot !== null && Math.abs(foot - 20) - 3 < 5.5, `the face's foot ${foot} within 5.5 m of the road's edge`);
@@ -209,18 +215,17 @@ test('a levelled road across a deep stream stands on a causeway: 45 degree faces
     for (let q = 0; q < a.heights.length; q++) if (!bed.has(q)) assert.equal(a.heights[q], alone.heights[q], `sample ${q} outside the bed`);
 });
 
-test("a stream's water runs to the foot of a causeway on both sides, and one ending near the road keeps its water", () => {
+test("a deep stream's water runs on through a levelled road across it, and one ending near the road keeps its water", () => {
     for (const x1 of [35, 29]) {
         const a = causeway(x1),
-            s = a.curves[0];
+            s = a.curves.find(c => c.featureKind === 'stream');
         // Wet wherever the bed is under the water's level, and nowhere it isn't: never standing above the ground beside it.
         for (const [q] of s.bed) assert.equal(a.surfaceLevel[q] === Math.fround(4.5), a.heights[q] < 4.5, `sample ${q}`);
-        for (const side of [-1, 1]) {
-            // (the face meets the water 3.9 m out from the road's edge, 4.5 m down from its 8.4 m)
-            const x = 20 + side * (3 + 4.5);
-            assert.ok(a.surfaceLevel[k(a, x, 20)] === Math.fround(4.5), `stream to x ${x1}: water at the face's foot, x ${x}`);
-        }
+        // (across the road's line too: cut to the bed, no faces)
+        for (const x of [17, 20, 23]) assert.ok(a.surfaceLevel[k(a, x, 20)] === Math.fround(4.5), `stream to x ${x1}: water at x ${x}`);
         if (x1 === 29) for (const x of [28, 29, 30]) assert.ok(a.surfaceLevel[k(a, x, 20)] === Math.fround(4.5), `its end wet at x ${x}`);
+        const b = drawn([road(20, { width: 6, fade: 2 }), deepStream(x1)], deep);
+        assert.equal(grids(a), grids(b), `stream to x ${x1}: the same whichever was drawn first`);
     }
 });
 
@@ -285,8 +290,8 @@ test('an area saved before the stack opens, saves and changes as it did; a strea
     const before = {
         opened: ['6c1cc591d65c', '04e0b70a2bdd', '8a943e1f6fd4'],
         roadGone: ['5e51efee14c9', '416c803957e6', '146cf3fd091a'],
-        // (moved, the road crosses the stream flat now: below; and its faces in the bed take its paint, main's the bed's)
-        roadMoved: [null, '968f656b63d3', null],
+        // (moved, the road is cut by the stream it crosses now: below)
+        roadMoved: [null, '7c6cf5007d8f', null],
         allGone: ['ab8e8c0b1fb5', '9436ec3cb0da', 'cba577021805'],
     };
     const cmds = {
@@ -302,15 +307,13 @@ test('an area saved before the stack opens, saves and changes as it did; a strea
         assert.equal(hash([Array.from(b.materials), Array.from(b.blend)]), p, `${name}: paint`);
         if (w) assert.equal(hash(Array.from(b.surfaceLevel)), w, `${name}: water`);
     }
-    // Moved, the road crosses stream 1 flat, above its water, and leaves its water over all its bed below the level (main's
-    // left a piece cut off from its body dry).
+    // Moved, the road is cut by stream 1 (wet) where it crosses it: the stream's water runs on over all its bed below the
+    // level, across the road's line too.
     const m = open();
     applyCommand(m, cmds.roadMoved[0]);
-    assert.ok(m.heights[k(m, 26, 20)] > 4.6 && Number.isNaN(m.surfaceLevel[k(m, 26, 20)]), 'flat across, dry');
-    for (const x of [14, 32]) assert.ok(m.surfaceLevel[k(m, x, 20)] === Math.fround(4), `water at x ${x}`);
-    for (const [q, , , kept] of m.curves[0].bed)
-        if (kept !== 0 && m.heights[q] < 4 && !m.curves.at(-1).heights.runs.some(([f, n]) => q >= f && q < f + n))
-            assert.ok(m.surfaceLevel[q] === Math.fround(4), `sample ${q}`);
+    for (const x of [14, 26, 32]) assert.ok(m.surfaceLevel[k(m, x, 20)] === Math.fround(4), `water at x ${x}`);
+    for (const [q, , , kept] of m.curves.find(c => c.id === 1).bed)
+        if (kept !== 0 && m.heights[q] < 4) assert.ok(m.surfaceLevel[q] === Math.fround(4), `sample ${q}`);
     // Stream 1 taken from under road 3: the road levels over the valley, its water gone.
     const s = open(),
         q = k(s, 20, 20),

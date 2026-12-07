@@ -233,7 +233,7 @@ test('a causeway whose paint alone changes keeps its place over or under a lake'
         }
 });
 
-test('a stream with a water level is no road: a lake drawn after it and a road beside it goes under the road, over the stream', () => {
+test('a stream with a water level is no road: a lake drawn after it and a road beside it goes under the road, the stream cutting that road', () => {
     const feed = {
         type: 'curve',
         featureKind: 'stream',
@@ -247,8 +247,9 @@ test('a stream with a water level is no road: a lake drawn after it and a road b
         texture: 'sand',
     };
     const a = drawn(make, [feed, beside(), lake()]);
+    // (the road across the stream goes under it, as a causeway under any wet stream it crosses: causewaycut.test.js)
     assert.deepEqual(
         a.curves.map(c => c.shape ?? c.featureKind),
-        ['stream', 'lake', 'road'],
+        ['lake', 'road', 'stream'],
     );
 });

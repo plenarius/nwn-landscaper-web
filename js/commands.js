@@ -545,12 +545,13 @@ const HANDLERS = {
             }
             // (a stream or a cliff changed keeps its place in the stack: it is the ground; so does a road whose paint alone
             // changed; a road changed otherwise, or any new curve, goes on top; but a stream goes under the fords it crosses, so they dip through it whichever was drawn first, and a
-            // lake or a coast under the levelled roads beside it)
+            // lake or a coast under the levelled roads beside it; a causeway goes under the wet streams it crosses, which cut it)
             let after =
                 old && (cmd.featureKind === 'stream' || cmd.featureKind === 'cliff' || sameLine(old, curve))
                     ? area.curves.map(c => (c === old ? curve : c))
                     : [...area.curves.filter(c => c !== old), curve];
             if (curve.featureKind === 'stream') after = underRoads(area, after, curve, old);
+            after = causewaysUnder(area, after, curve);
             Object.assign(state, { old, id, plan: planStack(area, area.curves, after, id) });
         },
         apply(area, cmd, state) {
@@ -1037,7 +1038,7 @@ function stacked(area, { old, plan }, id) {
     const under = plan.rect || plan.bandChanged ? groundOf(area) : null,
         owning = under && forestsOwning(area);
     const next = id === undefined ? null : plan.curves.find(c => c.id === id),
-        over = old || next?.featureKind === 'stream' ? paintedOver(area, old, next, plan.curves) : [];
+        over = old || next?.featureKind === 'stream' || plan.curves.at(-1) !== next ? paintedOver(area, old, next, plan.curves) : [];
     let rect = null,
         band = false;
     for (const r of [...over].reverse()) {
@@ -1053,9 +1054,16 @@ function stacked(area, { old, plan }, id) {
     if (plan.rect) area.heights.set(plan.heights);
     if (plan.bandChanged) area.band.heights.set(plan.band);
     area.water = plan.water;
-    const curve = next && area.curves.find(c => c.id === id),
-        laid = curve?.runs ? paintRoad(area, curve) : { rect: null, band: false };
-    for (const r of over) {
+    const curve = next && area.curves.find(c => c.id === id);
+    // (painted in the stack's new order: a curve it goes over is painted again first, so its soft edge blends over that paint)
+    const at = order.indexOf(id),
+        below = over.filter(r => at >= 0 && order.indexOf(r.id) < at);
+    let laid = { rect: null, band: false };
+    for (const r of [...below, null, ...over.filter(r => !below.includes(r))]) {
+        if (!r) {
+            if (curve?.runs) laid = paintRoad(area, curve);
+            continue;
+        }
         const keys = new Set(paintKeys(r)),
             bandKeys = new Set(paintKeys(r, true)),
             again = { ...plan.curves.find(c => c.id === r.id) };
@@ -1090,6 +1098,9 @@ function paintedOver(area, old, next, after) {
     for (const s of [old, next])
         if (s?.featureKind === 'stream')
             for (const k of pathReach(area, bedPath(s), s.shape ? shapeReach(s) : widest(s) / 2).keys) keys.add(k);
+    // (a road drawn under curves, as a causeway under a stream: its reach, which it hasn't painted yet)
+    if (next?.featureKind === 'road' && after.at(-1) !== next)
+        for (const k of pathReach(area, curvePath(next.anchors), widest(next) / 2).keys) keys.add(k);
     if (!keys.size && !bandKeys.size) return [];
     const over = new Set(old ? area.curves.slice(area.curves.indexOf(old) + 1) : []);
     if (next) {
@@ -1134,6 +1145,33 @@ function underRoads(area, after, s, old) {
     if (k < 0) return out;
     out = out.filter(c => c !== s);
     out.splice(k, 0, s);
+    return out;
+}
+
+/** `after` with the causeways (levelled roads, not fords) that `curve` is, or that cross stream `curve` over it, each moved
+ *  down under the lowest wet stream it crosses (not a lake or a coast), so the stream cuts through it, its water running
+ *  on, whichever was drawn first; a dry stream's groove under one is crossed flat, as before. */
+function causewaysUnder(area, after, curve) {
+    const causeway = c => c.featureKind === 'road' && c.level && !c.ford,
+        stream = c => c.featureKind === 'stream' && !c.shape && c.level != null,
+        // (the road's middle line over the stream's width, not its shoulder on the stream's banks alone)
+        crosses = (r, s) => {
+            const bed = new Set(pathReach(area, bedPath(s), widest(s) / 2).keys);
+            return pathReach(area, curvePath(r.anchors), SPACING).keys.some(q => bed.has(q));
+        },
+        roads = causeway(curve)
+            ? [curve]
+            : stream(curve)
+              ? after.filter((c, k) => k > after.indexOf(curve) && causeway(c) && crosses(c, curve))
+              : [];
+    let out = after;
+    for (const r of roads) {
+        const at = out.indexOf(r),
+            k = out.findIndex((c, k) => k < at && stream(c) && crosses(r, c));
+        if (k < 0) continue;
+        out = out.filter(c => c !== r);
+        out.splice(k, 0, r);
+    }
     return out;
 }
 
