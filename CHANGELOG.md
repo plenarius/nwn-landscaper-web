@@ -5,6 +5,119 @@ tagged with the same `vX.Y.Z` as the engine's, [nwn-landscaper](https://github.c
 of that release; before 1.0, a minor version may change the HTTP API between them. The engine has its own changelog. Changes
 not released yet wait in `changelog.d/`, a file each, until the release puts them in its section.
 
+## 0.13.0
+
+- **A stream with water runs on through a levelled road across it, whichever you drew first.** A road drawn over such a
+  stream no longer fills its bed as a causeway that dams it: the stream cuts through the road as it did when drawn after
+  it, with the same ground, water and paint either way. Tick **Ford the streams it crosses** to wade across instead. A dry
+  stream's groove is still crossed flat, and lakes and coasts are unchanged. A road already over a stream in a saved area
+  stays until you change either. A causeway made a ford after the stream was drawn over it no longer leaves the grass under
+  the road's soft edge in the bed.
+- **Murky, Stagnant green and Dark pool water in the view look like the game's:** dark in the look's own colour and nearly
+  opaque (Murky slate grey-green, no longer brown), and falls into them take their pool's colour, as the engine now draws them.
+- **A narrow stream running diagonally over a cliff falls down it in the view:** where the grid's own ways find no fall
+  straight off its lip, the diagonals are tried too, so it no longer shows nothing or two panes falling sideways across it.
+  Its sound and spray come with it. None falls diagonally between two samples of a bank standing over the water, and a
+  straight edge still falls straight right up to a pond's corner.
+- **Draw**: the Road note says to pick its texture or mix from the list below, and a reopened road, stream or other painted
+  curve offers **Keep its texture or mix** (untick it to paint it with the one chosen now).
+- **Waterfalls.** Water now falls in the view where it spills over a drop into water at least 1 m lower: a pond over a cliff,
+  a stream stepping down, a cascade over ledges, its streaks running down as in the game. Draw > **Waterfall** pours one over
+  a line you draw on the lip of any drop, down to the ground or a drop you set, with the game's waterfall sound at its foot
+  (untick **Sound** for none). A stream's section can hold its water at its own **Water** level: the stream falls there, its
+  lip holding the water above. Export's **Waterfall sounds** turns the sounds at every fall's foot off. Needs the engine with
+  falling water.
+- **Waterfalls in the view look like the game's:** thin grey-cyan water between denser streaks, the ground showing through,
+  glassy over the lip and fading out at its open sides, no longer a solid white sheet. Over a diagonal or curving lip the
+  sheet falls straight off it, not in panes along the grid crossing at odd angles.
+- **Roads across stepped streams.** A ford across a stream's lower section now dips under that section's water instead of
+  the first section's, so it no longer dams the water below it. A ford over a stretch where the stream's bed stands above its
+  water (a groove down a steep pass) dips onto the bed, its banks at the ground, instead of standing over it as a raised
+  causeway. A levelled road's bank, cut back into the ground beside it, no longer lowers the banks of a section up a step,
+  whichever was drawn first, so a road across a stream below a fall is no longer refused for the water above it; a stepped
+  stream drawn over a levelled road cuts through it as any stream does. Taking that stream away, drying it
+  or lowering its water (undo and redo included) lays the road as it would be without it. A road across the step itself that
+  lets the upper water down is refused naming the road, not the step. A stepped stream refused because a step can't hold
+  its water names the point the step is at, where it lies, and the levels and ground there.
+- **Groups** in Select: keep a selection as a named group, such as a building with its doors and their waypoints. A click on any
+  member selects the whole group, which moves and turns as one round its first member. Rename it, ungroup it, or pick it by name
+  from the panel's list. Deleting a member takes it out of its group, and a group left with one member ends. Every change is one
+  Ctrl+Z, and is shared in a live session. Groups are kept in saves, area files, canvases and exports; an area saved before
+  them opens as it was. From ajh-finux's fork.
+- **Draw > Lake and Draw > Coast.** A lake's bed cut inside an outline you click round, its depth falling from the shore by a
+  profile: a smooth bell (the default), a steep bank, a bell with a flat floor, or a bowl, a shelf or flat. A coast's sea bed
+  cut on one side of a shore line: a shallow shelf, then a deeper fall out to its width, its ends easing back up to the
+  land. Before Apply the panel shows the
+  cross-section in metres and blue dots on the ground show where and how deep it will cut. Both are dry or hold water and keep
+  a stream's rules: the ground only goes down, nothing spills, roads lie over them, hand changes stay yours, one undo
+  step, in a live session too. A lake's water stays off the area's edge; a coast's sea runs on past it into the scenery
+  band, its bed following the profile and its water too, so no wall shows at the edge, its shore past an end opening
+  out to open sea. Their waterlines run smoothly between the ground's samples, and a lake brimming at a cliff top falls
+  into the water below; at the area's edge the view's falls are the game's, into the band's water too. On a canvas made
+  from an area, a coast's sea runs on to the canvas's edge as it did in the band, and follows the coast there when it is
+  moved or turned; ground changed by hand on that sea floor stays yours. Click one to change
+  or delete it.
+  The AI tools have `draw_lake` and `draw_coast`. From ajh-finux's fork.
+- **Layers** in Draw: sort roads, streams, lakes, coasts, cliffs, forest edges, waterfalls and underlay pictures into named
+  layers. Hide a layer (its lines and pictures not drawn, its curves not clicked open) or lock it (drawn, but nothing in it
+  changes), order, rename and remove them; put the open curve in one, and pick the layer new curves go in. Every change is one
+  Ctrl+Z, and is shared in a live session. Save a layer to a layer file (`.ls-layer.json`) and import it into another area as
+  a new layer, in one Ctrl+Z: what lies outside the area or paints with a texture missing here is left out, and said.
+- **Underlay: several pictures**, up to 16, each with its own place, size, turn, see-through and Show, put over or under the
+  others, and in a layer. An area with one underlay opens and saves as before. From ajh-finux's fork.
+- Fixed: in a live session, an undo or redo that moved, turned or sized objects back changed the area but left the models
+  drawn where they were, in every editor, so a click there picked nothing.
+- **Stone circles.** Draw > **Megalith** places a ring of standing stones: click the centre, then the rim, pick a placeable and
+  how many, and Enter places them as one group that one Ctrl+Z takes back. Placeables are ticked in Show when the stones go
+  down, so they stay in view. The AI tools have `draw_megalith`. From ajh-finux's fork.
+- **Ambience Fill: no rapids round a lake.** A drawn lake's steep banks were taken for a fast river bed, so Fill's rapids
+  spattered round its still shore. Rapids now need narrow water: none of the water joined to it within 12 m lies more than
+  6 m from its shore, so a separate pool nearby, past dry ground, doesn't take them from a steep channel.
+- **Lakes among roads.** A lake goes under a ford it crosses again, whichever was drawn first. A lake that crosses a
+  causeway cuts it and goes under no causeway, and a lake changed to cross a causeway it lay under for being beside it goes
+  back over it, as if drawn now. A stream with a water level no longer counts as a road when a lake is placed. A road whose
+  texture, mix or soft edge alone changes keeps its place instead of moving on top, so a lake across it stays. A ford's
+  paint in a lake's or stream's bed comes and goes with the water, in either order.
+- **Roads beside lakes and coasts.** A levelled road's bank no longer buries a lake's or a coast's water it doesn't cross: it
+  eases down before the water, and makes the same ground whichever was drawn first (a lake or a coast drawn beside a levelled
+  road now goes under it, as a stream does under a ford). A lake drawn across a road's middle still cuts the road.
+- **Roads by water they don't cross.** A levelled road's bank no longer buries water it doesn't cross: on a cliff top, it eases
+  down the cliff but stops before the pool under a fall or a stream at the cliff's foot, whichever was drawn first. A ford with
+  a stream under it comes back as it was without the stream when the stream is taken away, undo and redo included.
+- **Select** (`V`): drag a box, circle or lasso round trees, rocks, placeables, things and an imported area's own objects, then
+  move, turn or delete them together. Shift adds and Alt subtracts; **Same model** and **Same type** add every shown match across
+  the area; **Focus** (`Shift+F`) brings the camera round them. Type a move and a turn (with an axis, a grid snap and nudge
+  buttons), see where they go in a dashed outline, and press Enter: one change, one Ctrl+Z, sent to a live session as any
+  change is. Moved models stand on the ground where they go. **Lines** picks a Draw curve or a body of water to open or delete.
+  From ajh-finux's fork.
+- **A stepped stream pours over its own steps.** Where a stream's section steps its water down and the ground past the step stood over the
+  higher water, its bed there was left as a dry strip over that water, so nothing fell and the view and the export found no waterfall. The
+  bed down a step's face now stays no higher than 2 cm over the water above it, as at a mouth, so the water pours over and falls: over the
+  step's lip (half the stream's width and half its easing past the step), on down its face while the ground stands over that lip all across
+  the bed, and over a strip left dry all across on its upper side, within that reach. It does so whichever end the stream was drawn from, a
+  cliff right at the step too. Ground further down is cut as before. Streams already in an area keep their ground until you change them. A
+  ford across the top of a step lies under the water above it, which runs onto it, its banks holding that water; a hill right past a step is
+  cut through to the lip. The view draws no fall over a dry hump past a step that stands over the water above.
+- **Turn and mirror a texture as you paint.** Paint's texture panel has **Turn** (0°, 90°, 180°, 270°, clockwise seen from
+  above) and **Mirror**, for the brush, Fill a shape, a mix (every texture in it the same way) and the roads, stream beds and
+  cliff faces Draw paints. The swatches show the texture as it will be laid, the view draws it so, and picking turned ground
+  up picks its turn too. Each turn or mirror of a texture is a texture of its own in the area, so it counts towards the
+  area's 255, and the editor says so when the limit stops a stroke. Saves, undo and shared editing carry it; areas saved
+  before keep their textures as they were. Needs the engine with turned textures to export.
+- **Water connects.** A stream whose water reaches the area's edge runs on past it into the scenery band, straight on the way
+  its line ends, bed and water, as a coast's sea does; moving, changing, deleting or undoing it gives the band its ground back,
+  but where you changed it by hand since. Where water meets water it joins, whichever is drawn first: a stream into a lake, a
+  coast's sea, a pond or another stream at its level is one surface; a stream higher than the water it meets steps down at its
+  mouth, a sill holding its own water, rapids under 1 m and a waterfall from 1 m, with Ambience Fill's rapids and spray there; a
+  lake, sea or pond higher than a stream reaching it backs up its bed; side streams and crossings join the same way, and a pond
+  flooded in a hollow touching a stream's or lake's water takes its level. Deleting one gives back only what it cut: a stream
+  whose lake is gone keeps its water above its sill and ends in a dry bed. On a canvas, water crossing a cut lines up on both
+  sides when it is cut into areas, and a stream that ran out past its area's edge keeps its channel there on a canvas made from
+  that area as you change it. A stream steps down in 16 places at most. An area file with a curve this editor can't read now
+  opens with every other curve and says so, instead of opening with none; one holding more than the 256 curves an area keeps
+  opens with the first 256 and says so. `docs/WATER.md` describes the editor's water model;
+  the AI tools' `draw_stream` says the new rules.
+
 ## 0.12.0
 
 - **Open says where each area came from; Go to linked area.** Each row of Open says how the area was made, as recorded:
