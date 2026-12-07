@@ -104,12 +104,16 @@ function peak(t, a, b) {
 export function march(t, start, dir, top, height) {
     const drawn = height !== undefined,
         at = d => [start[0] + dir[0] * d, start[1] + dir[1] * d],
-        // The lowest the water may run at `d`: off the highest rock across its width.
-        floor = d => {
-            const [x, y] = at(d);
-            let g = -Infinity;
-            for (const k of [-1, -0.5, 0, 0.5, 1]) g = Math.max(g, t.ground(x - dir[1] * k * BESIDE, y + dir[0] * k * BESIDE));
-            return g + OFF_ROCK;
+        // The lowest the water may run at `d`, coming down from `z`: off the highest rock across its width, but never more than a
+        // stand-off over where it is or over its own water. Rock beside it standing higher is a wall it passes: taken as its
+        // floor, a bank beside a stream's step lifted the sheet metres up the bank.
+        floor = (d, z) => {
+            const [x, y] = at(d),
+                cap = Math.min(z, top) + OFF_ROCK + BANK,
+                rock = k => t.ground(x - dir[1] * k * BESIDE, y + dir[0] * k * BESIDE) + OFF_ROCK;
+            let f = Math.min(rock(0), cap);
+            for (const k of [-1, -0.5, 0.5, 1]) if (rock(k) <= cap) f = Math.max(f, rock(k));
+            return f;
         },
         line = [];
     for (let d = -OVERLAP; d < -1e-4; d += STEP) line.push([...at(d), top + 0.02]);
@@ -136,16 +140,16 @@ export function march(t, start, dir, top, height) {
             // (ground past the brink standing over its water: a hump it can't run over)
             if (g > top + BANK) return null;
             if (flight) {
-                const s = (d - flight[0]) / LIP_SPEED;
+                const s = (d - flight[0]) / LIP_SPEED,
+                    f = floor(d, z);
                 z = flight[1] - 4.9 * s * s;
-                const f = floor(d);
                 if (z < f) {
                     z = f;
                     flight = null;
                 }
             } else {
                 if (g + OFF_ROCK > z + BANK) return null;
-                z = floor(d);
+                z = floor(d, z);
                 const ahead = t.ground(...at(d + STEP));
                 if (ahead < g - STEP * 0.5) {
                     const lead = (Math.max(0, (t.ground(...at(d - STEP)) - g) / STEP) * LIP_SPEED * LIP_SPEED) / 9.8;
