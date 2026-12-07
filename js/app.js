@@ -13,6 +13,7 @@ import { View } from './view.js';
 import { TOOLS } from './tools.js';
 import { ICONS } from './icons.js';
 import { TextureLibrary } from './textures.js';
+import { TURNS, turnOf, turnTransform, turnWords } from './turn.js';
 import {
     COLLAPSED_KEY,
     allCollapsed,
@@ -284,6 +285,23 @@ $('btnWalk').onclick = () => {
 
 const library = new TextureLibrary();
 let paintTexture = DEFAULT_TEXTURE;
+// Paint's Turn and Mirror (turn.js): how the texture, or each of a mix's, is laid.
+let paintTurn = { degrees: 0, mirror: false };
+
+/** Lays the paint turned `degrees` clockwise and mirrored or not, as Turn and Mirror show it (and the swatches). */
+function setPaintTurn(degrees, mirror) {
+    paintTurn = { degrees, mirror };
+    for (const d of TURNS) {
+        $(`paintTurn${d}`).classList.toggle('active', d === degrees);
+        $(`paintTurn${d}`).setAttribute('aria-pressed', String(d === degrees));
+    }
+    $('paintMirror').checked = mirror;
+    const transform = turnTransform(degrees, mirror);
+    if (transform) $('palette').style.setProperty('--paint-turn', transform);
+    else $('palette').style.removeProperty('--paint-turn');
+}
+for (const d of TURNS) $(`paintTurn${d}`).onclick = () => setPaintTurn(d, paintTurn.mirror);
+$('paintMirror').onchange = () => setPaintTurn(paintTurn.degrees, $('paintMirror').checked);
 
 // The categories collapsed in the Paint panel (palette.js), as this browser last left them.
 let collapsed = readCollapsed(store.get(COLLAPSED_KEY));
@@ -444,9 +462,15 @@ $('btnPick').onclick = () => setPicking(!picking);
 
 /** Picks the texture at area point `p` up: to paint with alone, or with `add` (Shift) into the mix. */
 async function pickTexture(p, add = false) {
-    const ground = area.textureAt(p.x, p.y);
-    if (!ground) return;
+    const at = area.textureAt(p.x, p.y);
+    if (!at) return;
+    // (Turned ground gives its texture, and Turn and Mirror as it was laid.)
+    const turn = turnOf(at),
+        ground = turn.id;
+    if (!add) setPaintTurn(turn.degrees, turn.mirror);
+    const turned = add ? '' : turnWords(turn.degrees, turn.mirror);
     const picked = (id, name) => {
+        if (turned) name = `${name} (${turned})`;
         if (add) {
             mixPicked(id);
             say(`Added ${name} to the mix. Shift-click more ground to add another; Esc ends picking.`);
@@ -721,6 +745,7 @@ initStrokes({
     thingsTool,
     selectTool,
     paintTexture: () => paintTexture,
+    paintTurn: () => paintTurn,
     mixOn,
     currentMix,
     picking: () => picking,
