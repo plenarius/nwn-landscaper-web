@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: MIT
 
 // Paint's Turn and Mirror as a builder uses them: a texture filled into eight squares with Fill a shape, at each turn plain and
-// mirrored, each square its own palette entry (`id~90m`), drawn turned in the view; one undo and redo; with `--export`, the
-// area exported for the game. Run: node tests/browser/texture-turn.js [OUT] [--texture NAME] [--export] (README.md here). Needs
-// a library with a texture that runs one way (LANDSCAPER_TEXTURES; default Rooty road). Exit 1 on a failure.
+// mirrored, each square its own palette entry (`id~90m`), drawn turned in the view; one undo and redo; Shift-picks into a mix;
+// with `--export`, the area exported for the game. Run: node tests/browser/texture-turn.js [OUT] [--texture NAME] [--export]
+// (README.md here). Needs a library with a texture that runs one way (LANDSCAPER_TEXTURES; default Rooty road). Exit 1 on a
+// failure.
 
 import { strict as assert } from 'node:assert';
 import { cpSync } from 'node:fs';
@@ -71,6 +72,27 @@ try {
     assert.notEqual(undone, laid.at(-1), 'undone');
     await ed.press('Control+y');
     assert.equal(await ed.eval(s => window.landscaper.area().textureAt(s.x, s.y), last), laid.at(-1), 'redone');
+    // Shift-picking turned ground into an empty mix takes its turn for the mix; a pick into a mix already started keeps the mix's.
+    await ed.setInput('#brushSoftness', 0);
+    await ed.clickElement('#paintMix');
+    await ed.clickElement('#mixClear');
+    await ed.clickElement('#paintTurn0');
+    await ed.setInput('#paintMirror', false);
+    const panel = () =>
+        ed.eval(() => ({
+            turn: [0, 90, 180, 270].find(d => document.getElementById(`paintTurn${d}`).classList.contains('active')),
+            mirror: document.getElementById('paintMirror').checked,
+            mix: [...document.querySelectorAll('#mixStrip .mix-row')].map(r => r.title.split(' (')[0]),
+        }));
+    const [first, later] = [squares[5], squares[2]];
+    await ed.frameAll({ top: true });
+    await ed.clickGround(first.x, first.y, { modifiers: ['Alt', 'Shift'] });
+    assert.deepEqual(await panel(), { turn: first.degrees, mirror: true, mix: [name] }, 'the first pick sets the turn');
+    await ed.clickElement('#paintTurn0');
+    await ed.setInput('#paintMirror', false);
+    await ed.clickGround(later.x, later.y, { modifiers: ['Alt', 'Shift'] });
+    assert.deepEqual(await panel(), { turn: 0, mirror: false, mix: [name] }, 'a later pick keeps the turn');
+    await ed.press('Escape');
     await ed.saved();
     if (flag('--export')) {
         await ed.clickElement('#btnExport');

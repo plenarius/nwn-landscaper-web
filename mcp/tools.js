@@ -14,7 +14,7 @@ import { fingerprint } from '../js/share.js';
 import { TERRAIN_STARTERS } from '../js/starters.js';
 import { drawMap, VIEW_MAX, VIEW_SIZE } from './mapview.js';
 import { inspect } from './inspect.js';
-import { turnOf, turnedId } from '../js/turn.js';
+import { TURN, turnOf, turnedId } from '../js/turn.js';
 
 /** Bounds: points in one stroke (after `repeat`), records in one edit, results in a list, a chat message's characters. */
 export const LIMITS = { points: 2000, records: 500, list: 200, chat: 2000 };
@@ -39,8 +39,13 @@ const turn = z
     .optional()
     .describe('Degrees the texture is turned, clockwise seen from above: 0 (default), 90, 180 or 270');
 const mirror = z.boolean().optional().describe('Lay the texture mirrored, left for right, before its turn (default false)');
-/** Texture `t` (or none) laid turned and mirrored so: its palette id. */
-const laid = (t, degrees, flip) => (t === undefined ? t : turnedId(t, degrees ?? 0, !!flip));
+/** Texture `t` (or none) laid turned and mirrored so: its palette id. A texture already turned (`dirt~90`) takes no more. */
+const laid = (t, degrees, flip) => {
+    if (t === undefined) return t;
+    if (t.includes(TURN) && (degrees !== undefined || flip !== undefined))
+        throw new Error(`${t} is already turned: give its library texture with turn and mirror, or the turned id alone`);
+    return turnedId(t, degrees ?? 0, !!flip);
+};
 const radius = z.number().min(0.5).max(50).describe('Brush radius in metres (0.5 to 50)');
 const bearing = z.number().finite().min(-360).max(360).describe('Degrees: 0 faces east, 90 north');
 const ids = z.array(z.number().int().min(0)).min(1).max(LIMITS.records);
@@ -349,6 +354,8 @@ export const TOOLS = {
             if (n > LIMITS.points) return answer({ error: `${n} points: at most ${LIMITS.points} in one stroke` });
             onArea(a, args.points, args.radius + (a.band?.offset ?? 0));
             if ((args.tool === 'paint' || args.tool === 'dig') && !args.texture) return answer({ error: `${args.tool} needs a texture` });
+            if (args.tool !== 'paint' && (args.turn !== undefined || args.mirror !== undefined))
+                return answer({ error: `turn and mirror are for paint, not ${args.tool}` });
             if ((args.tool === 'flatten' || args.tool === 'dig') && args.flatten_to === undefined)
                 return answer({ error: `${args.tool} needs flatten_to` });
             const points = [];

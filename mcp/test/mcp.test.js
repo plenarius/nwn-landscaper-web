@@ -557,6 +557,16 @@ test('paint, fill_shape and the draw tools lay a texture turned and mirrored, th
     for (const turn of [45, -90, 360])
         assert.ok((await call('fill_shape', { points: square(2, 2), texture: 'sand', turn })).isError, `turn ${turn}`);
     assert.ok((await call('draw_road', { anchors: square(2, 2).slice(0, 2), width: 3, texture: 'dirt', mirror: 'yes' })).isError);
+    // A texture already turned takes no turn or mirror on top (no `dirt~90~180`), and only paint's stroke turns one.
+    const twice = await call('fill_shape', { points: square(2, 2), texture: 'dirt~90', turn: 180 });
+    assert.match(twice.error ?? '', /already turned/);
+    assert.match(
+        (await call('draw_road', { anchors: square(2, 2).slice(0, 2), width: 3, texture: 'dirt~m', mirror: true })).error ?? '',
+        /already turned/,
+    );
+    const dig = await call('stroke', { tool: 'dig', points: [{ x: 5, y: 5 }], radius: 1, flatten_to: 0, texture: 'dirt', turn: 90 });
+    assert.match(dig.error ?? '', /turn and mirror are for paint, not dig/);
+    assert.match((await call('stroke', { tool: 'raise', points: [{ x: 5, y: 5 }], radius: 1, mirror: false })).error ?? '', /for paint/);
     assert.equal(engine.e.log.length, head, 'nothing was sent');
     for (let k = 0; k < 4; k++) await call('undo', {});
     await synced();

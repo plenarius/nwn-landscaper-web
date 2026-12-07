@@ -472,7 +472,13 @@ async function pickTexture(p, add = false) {
     const picked = (id, name) => {
         if (turned) name = `${name} (${turned})`;
         if (add) {
+            const empty = !currentMix().textures.length;
             mixPicked(id);
+            // (A mix has one turn: ground picked as its first texture sets it, as laid there.)
+            const first = empty && currentMix().textures[0]?.id === id;
+            if (first) setPaintTurn(turn.degrees, turn.mirror);
+            const how = first ? turnWords(turn.degrees, turn.mirror) : '';
+            if (how) name = `${name} (${how})`;
             say(`Added ${name} to the mix. Shift-click more ground to add another; Esc ends picking.`);
             return;
         }
