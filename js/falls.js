@@ -28,6 +28,24 @@ const REACH = 40,
 export const ROWS = 24;
 /** The most columns the view draws (a huge lake's every shore sample). */
 const COLUMNS_MAX = 20000;
+/** The diagonals, tried where the grid's own ways find no fall straight off the edge: down a narrow stream running across the
+ *  grid every way along it is into a bank or more stream (falls.rs DIAGONALS). */
+const DIAGONALS = [
+    [1, 1],
+    [1, -1],
+    [-1, 1],
+    [-1, -1],
+];
+
+/** The found column from wet sample (i, j), its water at `top`, out across its dry neighbour a grid step `step` away, if it
+ *  falls to lower water (falls.rs `found`). */
+function found(t, i, j, step, top) {
+    if (t.water((i + step[0]) * SPACING, (j + step[1]) * SPACING) !== null) return null;
+    const l = Math.hypot(...step),
+        dir = [step[0] / l, step[1] / l],
+        c = march(t, [i * SPACING, j * SPACING], dir, top);
+    return c && { ...c, dir, step };
+}
 
 /** The ground and the water's surface (null: dry) at area point (x, y) of `area`, as the engine reads them (past the edge the
  *  band's, its halo, as far as it reaches), and the metres between its samples. */
@@ -207,6 +225,7 @@ export function fallColumns(area) {
             for (let i = 0; i < n - 1; i++) {
                 const top = s[j * n + i];
                 if (Number.isNaN(top)) continue;
+                const was = out.length;
                 for (const [di, dj] of [
                     [1, 0],
                     [-1, 0],
@@ -216,8 +235,14 @@ export function fallColumns(area) {
                     // (a neighbour past the edge is the band's, as the engine's halo)
                     if (t.water((i + di) * SPACING, (j + dj) * SPACING) !== null) continue;
                     const c = march(t, [i * SPACING, j * SPACING], [di, dj], top);
-                    if (c) out.push({ ...c, dir: [di, dj] });
+                    if (c) out.push({ ...c, dir: [di, dj], step: [di, dj] });
                 }
+                // (none along the grid: along its diagonals, as falls.rs grid_columns)
+                if (out.length === was)
+                    for (const d of DIAGONALS) {
+                        const c = found(t, i, j, d, top);
+                        if (c) out.push(c);
+                    }
             }
     }
     for (const f of area.curves)
@@ -240,7 +265,7 @@ export function sheetColumns(area, cols = fallColumns(area)) {
         out = [];
     for (const c of cols) {
         // (a drawn fall's columns as they are)
-        if (!Number.isInteger(c.dir[0]) || !Number.isInteger(c.dir[1]) || c.start[0] % SPACING || c.start[1] % SPACING) {
+        if (!c.step || c.start[0] % SPACING || c.start[1] % SPACING) {
             out.push(c);
             continue;
         }
@@ -248,9 +273,11 @@ export function sheetColumns(area, cols = fallColumns(area)) {
         if (!bySample.has(k)) bySample.set(k, []);
         bySample.get(k).push(c);
     }
-    for (const [k, axis] of bySample) {
+    for (const [k, here] of bySample) {
         const [i, j] = k.split(',').map(Number),
-            top = t.water(i * SPACING, j * SPACING);
+            top = t.water(i * SPACING, j * SPACING),
+            // (a diagonal found where the grid's ways found none is tried again below, only facing the edge)
+            axis = here.filter(c => !c.step[0] || !c.step[1]);
         // The way the edge faces out: away from the low ground and lower water within 6 samples (high banks don't count); that
         // far, a narrow stream's step falls on down the stream, not fanned out round its lip's curve.
         let nx = 0,
@@ -268,16 +295,22 @@ export function sheetColumns(area, cols = fallColumns(area)) {
                     ny += dj / Math.sqrt(d2);
                 }
             }
-        const l = Math.hypot(nx, ny);
+        const l = Math.hypot(nx, ny),
+            n = [nx / l, ny / l],
+            dot = c => c.dir[0] * n[0] + c.dir[1] * n[1];
+        // (unless the edge runs across the grid: down a narrow diagonal stream the grid found nothing, or a pane sideways)
+        if (top !== null && l >= 1e-3 && axis.length < 2 && (!axis.length || dot(axis[0]) <= 0.995))
+            for (const d of DIAGONALS) {
+                const c = (d[0] * n[0] + d[1] * n[1]) * Math.SQRT1_2 > 0.2 && found(t, i, j, d, top);
+                if (c) axis.push(c);
+            }
         // (one way only: a straight edge here, falling straight off it; turned by the rock round it, a narrow fall's columns
         // crossed lower down, twisting it)
         if (top === null || l < 1e-3 || axis.length < 2) {
             out.push(...axis);
             continue;
         }
-        const n = [nx / l, ny / l],
-            dot = c => c.dir[0] * n[0] + c.dir[1] * n[1],
-            facing = axis.filter(c => dot(c) > 0.2);
+        const facing = axis.filter(c => dot(c) > 0.2);
         out.push(...axis.filter(c => dot(c) <= 0.2));
         if (!facing.length) continue;
         const own = facing.reduce((a, b) => (dot(b) > dot(a) ? b : a));
