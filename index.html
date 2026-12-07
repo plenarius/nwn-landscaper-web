@@ -452,11 +452,12 @@
                 <div id="drawFields">
                     <div id="drawStoneFields" hidden>
                         <p class="note">Click the centre, then the rim. Check the preview and press Enter to place an editable stone group. <a class="export-help" href="https://landscaper.layonara.com/handbook/draw/#stone-circles" target="_blank" rel="noopener" title="Stone circles in the handbook" aria-label="Stone circles in the handbook">?</a></p>
-                        <label>Find a placeable <input id="drawStoneQuery" type="search" value="stone"></label>
-                        <button id="drawStoneFind" type="button">Search</button>
-                        <label>Stone type <select id="drawStoneBlueprint"></select></label>
+                        <div class="numgrid" id="drawStoneGrid">
+                            <div class="wide" title="Placeables whose name has this word"><label for="drawStoneQuery">Find a placeable</label><div class="draw-find"><input id="drawStoneQuery" type="search" value="stone"><button id="drawStoneFind" type="button">Search</button></div></div>
+                            <label class="wide" title="The placeable every stone is"><span>Stone type</span><select id="drawStoneBlueprint"></select></label>
+                            <label title="How many stones round the ring"><span>Stone count</span><input id="drawStoneCount" type="number" min="3" max="64" step="1" value="12"></label>
+                        </div>
                         <p class="note" id="drawStoneResults" role="status"></p>
-                        <label>Stone count <input id="drawStoneCount" type="number" min="3" max="64" step="1" value="12"></label>
                         <p class="note" id="drawStoneFit" role="status"></p>
                     </div>
                 <p class="note draw-note" id="drawRoadNote">Pick its texture or mix below. Click points along the road, drag to curve it; Enter paints it. <a class="export-help" href="https://landscaper.layonara.com/handbook/draw/#draw-a-road" target="_blank" rel="noopener" title="Roads in the handbook" aria-label="Roads in the handbook">?</a></p>
