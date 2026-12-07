@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: MIT
 
 // The water's surface as the view draws it, built as landscaper builds the game's (water_surface, the halo's and the edge
-// scenery's water): a flat quad at the level over each 0.625 m cell with a corner under the surface, the shallows under
-// WET_DEPTH too. Each corner carries its depth over the ground, so the view draws the shallows as a faint film and nothing where
-// the ground comes up through the water: the shore is where they meet, not the cells' edges.
+// scenery's water): a quad at the level over each 0.625 m cell with a corner under the surface, the shallows under WET_DEPTH
+// too, sloping down at a step to lower water or lower ground. Each corner carries its depth over the ground, so the view draws
+// the shallows as a faint film and nothing where the ground comes up through the water: the shore is where they meet, not the
+// cells' edges.
 
 import { SPACING } from './area.js';
 
@@ -14,6 +15,9 @@ export const WATER_FILM = 0.35;
 
 /** Metres the water is carried out past the edge without a band, as the edge scenery has it. */
 const OUT = 50;
+
+/** Metres the surface dips under dry ground lower than its level, as landscaper's export (heightmap.rs DROP_DIP). */
+const DROP_DIP = 0.1;
 
 /** The higher of two levels, a dry one (NaN) counting as none. */
 const top = (a, b) => (Number.isNaN(b) || b < a ? a : b);
@@ -25,12 +29,14 @@ export function waterMesh(area, heights = area.heights) {
     const pos = [],
         depth = [],
         size = area.sizeY;
-    // A quad at level l from area point (x0, y0) to (x1, y1), with the ground at g00 (x0, y0), g10, g11 and g01 under it.
+    // A quad from area point (x0, y0) to (x1, y1), its surface at l (a level, or the four corners' as [l00, l10, l11, l01]) over
+    // the ground at g00 (x0, y0), g10, g11 and g01.
     const quad = (x0, y0, x1, y1, l, g00, g10, g11, g01) => {
         const z0 = size - y0,
-            z1 = size - y1;
-        pos.push(x0, l, z0, x1, l, z0, x1, l, z1, x0, l, z0, x1, l, z1, x0, l, z1);
-        depth.push(l - g00, l - g10, l - g11, l - g00, l - g11, l - g01);
+            z1 = size - y1,
+            [a, b, c, d] = typeof l === 'number' ? [l, l, l, l] : l;
+        pos.push(x0, a, z0, x1, b, z0, x1, c, z1, x0, a, z0, x1, c, z1, x0, d, z1);
+        depth.push(a - g00, b - g10, c - g11, a - g00, c - g11, d - g01);
     };
     // Each cell of a grid of nx samples a row with a corner under its surface S over ground h, `skip` leaving cells out.
     const cells = (S, h, nx, ny, origin, skip) => {
@@ -42,8 +48,21 @@ export function waterMesh(area, heights = area.heights) {
                     level = top(top(top(top(-Infinity, S[k]), S[k + 1]), S[k + nx]), S[k + nx + 1]);
                 if (level === -Infinity) continue;
                 const x0 = (i - origin) * SPACING,
-                    y0 = (j - origin) * SPACING;
-                quad(x0, y0, x0 + SPACING, y0 + SPACING, level, h[k], h[k + 1], h[k + nx + 1], h[k + nx]);
+                    y0 = (j - origin) * SPACING,
+                    // (a corner under lower water at its level; on dry ground under the level, just under that ground: flat, the
+                    // surface hung in the air past a step's lip)
+                    corner = c => (!Number.isNaN(S[c]) ? S[c] : h[c] >= level ? level : h[c] - DROP_DIP);
+                quad(
+                    x0,
+                    y0,
+                    x0 + SPACING,
+                    y0 + SPACING,
+                    [corner(k), corner(k + 1), corner(k + nx + 1), corner(k + nx)],
+                    h[k],
+                    h[k + 1],
+                    h[k + nx + 1],
+                    h[k + nx],
+                );
             }
     };
     const { nx, ny } = area;
