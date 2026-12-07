@@ -12,6 +12,11 @@ Issues and pull requests are welcome. For a change to how areas are built, expor
   changelog's fragments, Vale and markdownlint on the changed files).
 - Run `scripts/check.sh` and `scripts/shared-files.sh`. They run the checks CI runs; [STYLE.md](STYLE.md#the-checks) lists the
   tools and how to install them.
+- Change only what your change needs: no tidying, renaming, moving or reformatting code beside it. People keep forks of this
+  editor and patch it; each change it didn't need breaks their next patch. A refactor that is worth it is a pull request of
+  its own, with a changelog line saying what moved.
+- Porting a fork's feature: apply its own commits (`git cherry-pick`, author kept) and fix on top in commits of your own,
+  rather than writing it again, so the fork's next patch still applies.
 - Keep the two rules in [README.md](README.md#development): data goes into the page as text, and every request to the engine
   goes through `api()`.
 - Run the tests: `node --test 'tests/*.test.js'` (Node 24; CI runs them too). They cover what runs without the browser's
