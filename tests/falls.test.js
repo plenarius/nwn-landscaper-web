@@ -142,6 +142,173 @@ test('a stream stepping down at a cliff (a section at its own level) falls there
     }
 });
 
+test('a stream stepping down where its upper water runs in a cut falls there: no dry strip at its lip stands over that water', () => {
+    // (the ground past the section's point stands over the upper water a while before the cliff, as at a forest's step)
+    const a = Area.create('fs', 4, 'flat', 5);
+    a.created = 'test';
+    const cliff = x => (x < 20 ? 10 : x < 22 ? 10.5 : x < 24 ? 10.5 - 3.75 * (x - 22) : 3);
+    for (let j = 0; j < a.ny; j++) for (let i = 0; i < a.nx; i++) a.heights[j * a.nx + i] = cliff(i * S) + 0.1 * Math.abs(j * S - 20);
+    a.floodWater();
+    a.undoStack = [];
+    applyCommand(a, {
+        type: 'curve',
+        featureKind: 'stream',
+        anchors: [
+            { x: 5, y: 20 },
+            { x: 20, y: 20, section: { level: 2.5 } },
+            { x: 35, y: 20 },
+        ],
+        width: 3,
+        depth: 0.6,
+        level: 9.5,
+    });
+    const j = Math.round(20 / S);
+    for (let i = Math.round(20 / S); i <= Math.round(23 / S); i++)
+        assert.ok(a.heights[j * a.nx + i] <= Math.fround(9.5) + 0.02 + 1e-6, `bed ${a.heights[j * a.nx + i]} at x ${i * S}`);
+    const cols = fallColumns(a);
+    assert.ok(cols.length >= 2, `${cols.length} columns`);
+    for (const c of cols) {
+        assert.deepEqual(c.dir, [1, 0]);
+        assert.equal(c.foot[2], Math.fround(2.5));
+    }
+});
+
+/** A stream from (5, 20) at level 9.5, 3 wide and 0.6 deep, over ground `h(x)` rising 0.1 a metre from y = 20, with `sections`. */
+const steppedStream = (tiles, h, sections, end) => {
+    const a = Area.create('fs', tiles, 'flat', 5);
+    a.created = 'test';
+    for (let j = 0; j < a.ny; j++) for (let i = 0; i < a.nx; i++) a.heights[j * a.nx + i] = h(i * S) + 0.1 * Math.abs(j * S - 20);
+    a.floodWater();
+    a.undoStack = [];
+    applyCommand(a, {
+        type: 'curve',
+        featureKind: 'stream',
+        anchors: [{ x: 5, y: 20 }, ...sections.map(([x, level]) => ({ x, y: 20, section: { level } })), { x: end, y: 20 }],
+        width: 3,
+        depth: 0.6,
+        level: 9.5,
+    });
+    return a;
+};
+const bedAt = (a, x) => a.heights[Math.round(20 / S) * a.nx + Math.round(x / S)];
+
+test("a ridge on a stream's lower part, past its step's face, keeps the bed it cuts as any stream's, not one at the water above", () => {
+    // (the land below the cliff at the lower water's banks or over them, the ridge far down or close below the cliff)
+    for (const [land, from, to] of [
+        [3, 50, 56],
+        [4, 50, 56],
+        [5, 50, 56],
+        [4, 28, 34],
+    ]) {
+        const cliff = x => (x < 20 ? 10 : x < 22 ? 10.5 : x < 24 ? 10.5 - ((7.5 - land) / 2) * (x - 22) : x >= from && x <= to ? 16 : land);
+        const a = steppedStream(8, cliff, [[20, 2.5]], 70),
+            mid = (from + to) / 2;
+        assert.ok(bedAt(a, mid) > 15, `land at ${land}: bed ${bedAt(a, mid)} on the ridge at ${mid}`);
+        assert.ok(bedAt(a, 21) <= Math.fround(9.5) + 0.02 + 1e-6, `land at ${land}: bed ${bedAt(a, 21)} at the lip`);
+        // (over the lower water's banks the land keeps that section a dry groove, as on any stream: no water to fall into)
+        if (land === 3)
+            assert.ok(
+                fallColumns(a).some(c => c.foot[2] === Math.fround(2.5)),
+                'a fall',
+            );
+    }
+});
+
+test('a stream drawn from its low end, stepping up at a cliff, pours over the step from its upper water as one drawn down it does', () => {
+    const cliff = x => (x < 20 ? 10 : x < 22 ? 10.5 : x < 24 ? 10.5 - 3.75 * (x - 22) : 3);
+    const a = Area.create('fs', 4, 'flat', 5);
+    a.created = 'test';
+    for (let j = 0; j < a.ny; j++) for (let i = 0; i < a.nx; i++) a.heights[j * a.nx + i] = cliff(i * S) + 0.1 * Math.abs(j * S - 20);
+    a.floodWater();
+    a.undoStack = [];
+    applyCommand(a, {
+        type: 'curve',
+        featureKind: 'stream',
+        anchors: [
+            { x: 35, y: 20 },
+            { x: 20, y: 20, section: { level: 9.5 } },
+            { x: 5, y: 20 },
+        ],
+        width: 3,
+        depth: 0.6,
+        level: 2.5,
+    });
+    for (let x = 20; x <= 22; x += S) assert.ok(bedAt(a, x) <= Math.fround(9.5) + 0.02 + 1e-6, `bed ${bedAt(a, x)} at x ${x}`);
+    const cols = fallColumns(a);
+    assert.ok(cols.length >= 2, `${cols.length} columns`);
+    for (const c of cols) assert.equal(c.foot[2], Math.fround(2.5));
+});
+
+test('a stream drawn from its low end lays the same ground and water as one drawn down it, a cliff starting at its step or past it', () => {
+    // (on the canyon, the cliff starts right at the section's point: the sample there is the step's lower side either way)
+    for (const [name, h] of [
+        ['canyon', x => (x < 20 ? 10 : x < 22 ? 10 - 3.5 * (x - 20) : 3)],
+        ['strip', x => (x < 20 ? 10 : x < 22 ? 10.5 : x < 24 ? 10.5 - 3.75 * (x - 22) : 3)],
+    ])
+        for (const depth of [1, 0.6]) {
+            const laid = (anchors, level) => {
+                const a = Area.create('fs', 4, 'flat', 5);
+                a.created = 'test';
+                for (let j = 0; j < a.ny; j++)
+                    for (let i = 0; i < a.nx; i++) a.heights[j * a.nx + i] = h(i * S) + 0.5 * Math.abs(j * S - 20);
+                a.floodWater();
+                applyCommand(a, { type: 'curve', featureKind: 'stream', anchors, width: 3, depth, level });
+                return JSON.stringify([Array.from(a.heights), Array.from(a.surfaceLevel)]);
+            };
+            const down = laid(
+                    [
+                        { x: 5, y: 20 },
+                        { x: 20, y: 20, section: { level: 2.5 } },
+                        { x: 35, y: 20 },
+                    ],
+                    9.5,
+                ),
+                up = laid(
+                    [
+                        { x: 35, y: 20 },
+                        { x: 20, y: 20, section: { level: 9.5 } },
+                        { x: 5, y: 20 },
+                    ],
+                    2.5,
+                );
+            assert.equal(up, down, `${name}, ${depth} m deep`);
+        }
+});
+
+test('a stream stepping down twice close together pours over each step: no dry strip at either lip', () => {
+    // (the upper step's face runs on past halfway to the lower step)
+    const ground = x =>
+        x < 20 ? 10 : x < 24 ? 10.5 : x < 25 ? 10.5 - 4 * (x - 24) : x < 26 ? 6.5 : x < 28 ? 7 : x < 29 ? 7 - 4 * (x - 28) : 3;
+    const a = steppedStream(
+        4,
+        ground,
+        [
+            [20, 6],
+            [26, 2.5],
+        ],
+        35,
+    );
+    for (let x = 20; x <= 24; x += S) assert.ok(bedAt(a, x) <= Math.fround(9.5) + 0.02 + 1e-6, `bed ${bedAt(a, x)} at x ${x}`);
+    for (let x = 26; x <= 28; x += S) assert.ok(bedAt(a, x) <= Math.fround(6) + 0.02 + 1e-6, `bed ${bedAt(a, x)} at x ${x}`);
+    const feet = new Set(fallColumns(a).map(c => c.foot[2]));
+    assert.ok(feet.has(Math.fround(6)) && feet.has(Math.fround(2.5)), `falls onto ${[...feet]}`);
+});
+
+test('the view draws no fall over a dry hump past a step, standing over the water above, but one over a hump at that water', () => {
+    // (level past the step, a dip, a hump, then the cliff: the dip stops the stream's run, so the hump stays above the water)
+    const ground = hump => x => (x < 20 ? 10 : x < 22.8 ? 10.5 : x < 23.5 ? 9 : x < 25 ? hump : x < 27 ? hump - 3.75 * (x - 25) : 3);
+    const a = steppedStream(4, ground(10.5), [[20, 2.5]], 35);
+    assert.ok(bedAt(a, 24.375) > 9.5 + 0.1, `the hump at ${bedAt(a, 24.375)}`);
+    const over = sheetColumns(a).filter(c => c.points.some(p => p[0] > 23.6 && p[0] < 24.9));
+    assert.equal(over.length, 0, `${over.length} columns across the hump`);
+    // (as high as the water there: it runs over it, and falls)
+    const level = steppedStream(4, ground(9.5), [[20, 2.5]], 35);
+    assert.ok(
+        sheetColumns(level).some(c => c.wet && c.points.some(p => p[0] > 23.6 && p[0] < 24.9)),
+        'no fall over a hump at the water',
+    );
+});
+
 test('over a diagonal lip the view draws one sheet falling straight off it, not panes along the grid crossing at each step', () => {
     // A pond on a plateau south-west of the line x + y = 30, its edge a staircase of samples; a pool under the cliff.
     const a = Area.create('fd', 4, 'flat', 5);
