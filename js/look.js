@@ -51,7 +51,7 @@ async function show(key, text) {
     view.setArea(a);
     const night = a.atmosphere.time === 'night';
     view.setAtmosphere(a.atmosphere, night);
-    view.setSky(a.enclosed() ? null : skyPicture(chosenSky(a), night, 'panorama'));
+    view.setSky(a.enclosed() ? null : skyPicture(chosenSky(a), night, 'panorama', a.name));
     view.setThings([], null, null, [], null, true);
     view.setThings(ownObjects(a), null, null, [], null, true);
     shown = { key, area: a };
