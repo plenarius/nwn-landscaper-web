@@ -15,6 +15,18 @@ export class Library {
         this.colours = new Map();
         this.placeables = null;
         this.bases = new Map();
+        this.models = new Map();
+    }
+
+    /** Model `model` as the engine gives it (`/api/model`: its triangles, texture groups, `min`, `max`, `fixed`), or null when
+     *  it has none. Asked once a model. */
+    async model(model) {
+        if (!this.models.has(model))
+            this.models.set(
+                model,
+                this.engine.get(`/api/model/${encodeURIComponent(model)}`).then(r => (r.status === 200 ? r.body : null)),
+            );
+        return this.models.get(model);
     }
 
     /** The texture library's catalog: [{ id, name, category, swatch, ... }]. */

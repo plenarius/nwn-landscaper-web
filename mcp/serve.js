@@ -16,6 +16,14 @@ const INSTRUCTIONS = [
     'Places are metres, x east and y north from the area’s south-west corner. Look before and after you change something',
     '(view_map is fast; look_in_game is the game’s own drawing and slow). Edits are the editor’s own commands; undo takes back',
     'only yours. Talk to the people through chat_send, and wait_for_chat to hear them.',
+    // (what a first run on imported areas got wrong: it edited a map it had only seen as grey, led paths to exits it couldn't
+    // see, and smoothed cliffs it took for plain ground)
+    'Before your first edit, look_in_game at the area and say what is there: an imported area’s map in view_map is one grey',
+    'texture, and only the game’s drawing shows its forest, paths and buildings. To rework or modernise an area is to keep',
+    'its layout, paths, buildings and transitions and make them better, not to replace them. Paths lead to its transitions',
+    '(session_info). An import’s cliffs are its steep ground with the tile’s rocks fixed along them: paint and place around',
+    'them, never reshape them unless asked. Make one kind of change, look at it, then the next. What you can’t see or set,',
+    'say so and ask; don’t guess.',
 ].join(' ');
 
 /** A server for `engine` (engineAt()'s): `{ server, ctx }`. `name`: how the others see this participant. */

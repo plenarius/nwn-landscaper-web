@@ -13,7 +13,7 @@ const LISTED = 100;
 const round = (v, d = 2) => Math.round(v * 10 ** d) / 10 ** d;
 
 /** What area `a` holds in `region` (metres); `originals`: the import's own objects (originals.js), described. */
-export function inspect(a, region, originals = []) {
+export function inspect(a, region, originals = [], pieces = new Map()) {
     const r = clampRegion(a, region);
     const i0 = Math.ceil(r.x0 / SPACING),
         i1 = Math.floor(r.x1 / SPACING),
@@ -68,7 +68,9 @@ export function inspect(a, region, originals = []) {
         water,
         objects: {
             total: objects.length,
+            ...(pieces.size && { by_kind: kinds(objects, pieces) }),
             listed: objects.slice(0, LISTED).map(o => ({
+                ...pieces.get(o.id),
                 id: o.id,
                 model: o.model,
                 x: round(o.x),
@@ -93,4 +95,14 @@ export function inspect(a, region, originals = []) {
         originals: { total: mine.length, listed: mine.slice(0, LISTED) },
         entrances: a.entrances.filter(e => inside(e.x, e.y)).map(e => ({ id: e.id, x: round(e.x), y: round(e.y) })),
     };
+}
+
+/** How many of `objects` are of each kind: an import's pieces by theirs, the rest as placed models. */
+function kinds(objects, pieces) {
+    const n = {};
+    for (const o of objects) {
+        const k = pieces.get(o.id)?.kind ?? 'placed';
+        n[k] = (n[k] ?? 0) + 1;
+    }
+    return n;
 }

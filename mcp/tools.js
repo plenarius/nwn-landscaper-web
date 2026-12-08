@@ -17,6 +17,7 @@ import { inspect } from './inspect.js';
 import { TURN, turnOf, turnedId } from '../js/turn.js';
 import { newGroupId } from '../js/groups.js';
 import { byKind, originalsOf, transitions } from './originals.js';
+import { cliffTilesUnder, countKinds, isImport, piecesOf } from './pieces.js';
 
 /** Bounds: points in one stroke (after `repeat`), records in one edit, results in a list, a chat message's characters. */
 export const LIMITS = { points: 2000, records: 500, list: 200, chat: 2000 };
@@ -132,7 +133,9 @@ export const TOOLS = {
         description:
             'The area joined (its size in metres, kind, textures painted) and who is in the session, with the last chat. An imported ' +
             'area’s own objects are `originals` (counted by kind); its `transitions` are the doors and triggers that lead to another ' +
-            'area (`leads_to`: the tag they link to and the areas that have it): paths should reach them.',
+            'area (`leads_to`: the tag they link to and the areas that have it): paths should reach them. `import_pieces` counts an ' +
+            'import’s baked pieces by kind: `tile` is a tile’s fixed part (the rocks and rims along its cliffs, at fixed heights), ' +
+            'the rest trees, plants, rocks and structures standing on the ground.',
         input: {},
         async run(ctx) {
             const { p } = ctx,
@@ -140,6 +143,7 @@ export const TOOLS = {
                 a = p.area;
             if (!a) return answer({ error: 'not in a live session: join_area first', status: s.status });
             const originals = await originalsOf(ctx, a);
+            const pieces = isImport(a) ? countKinds(await piecesOf(ctx.lib, a.objects)) : undefined;
             return answer({
                 area: a.name,
                 size_m: { east: a.sizeX, north: a.sizeY },
@@ -158,6 +162,7 @@ export const TOOLS = {
                     water_bodies: a.water.length,
                     entrances: a.entrances.length,
                     originals: byKind(originals),
+                    ...(pieces && { import_pieces: pieces }),
                 },
                 transitions: transitions(originals),
                 roads: a.curves
@@ -279,11 +284,19 @@ export const TOOLS = {
         title: 'Inspect a region',
         description:
             'Numbers for a rectangle: ground height min, max and mean, textures by share, water, and the objects, things and an ' +
-            'import’s own objects (originals) in it.',
+            'import’s own objects (originals) in it. An import’s baked pieces say their `kind` (tile: a tile’s fixed part, along ' +
+            'its cliffs; tree, plant, rock, structure, other), `size_m` (east, north, up) and textures.',
         input: { region },
         async run(ctx, { region: r }) {
             const a = areaOf(ctx);
-            return answer(inspect(a, r, await originalsOf(ctx, a)));
+            const objects = a.objects.filter(
+                o =>
+                    o.x >= Math.min(r.x0, r.x1) &&
+                    o.x <= Math.max(r.x0, r.x1) &&
+                    o.y >= Math.min(r.y0, r.y1) &&
+                    o.y <= Math.max(r.y0, r.y1),
+            );
+            return answer(inspect(a, r, await originalsOf(ctx, a), await piecesOf(ctx.lib, objects)));
         },
     },
     list_textures: {
@@ -352,7 +365,9 @@ export const TOOLS = {
             'middle by 0.4 × strength m a point, less towards its rim (so a 6 m hill is 15 points on one spot at strength 1, or ' +
             '`repeat`); smooth evens it out; flatten pulls it to `flatten_to` m; paint lays `texture` (`softness` 0 hard to 1 soft ' +
             'edge; `turn` and `mirror` lay it turned); dig cuts a floor at `flatten_to` painted `texture`; chasm drops the ground away (`fill` true fills it in). ' +
-            'Objects standing on the ground it moves move up or down with it.',
+            'Objects standing on the ground it moves move up or down with it. On an imported area the cliffs are its ground, steep ' +
+            'and painted with the tile’s cliff texture, with the tile’s fixed rocks and rims along them at fixed heights: a stroke ' +
+            'that would move that ground is refused (it stretches the cliff and strands the rocks) unless `over_cliffs` is true.',
         input: {
             tool: z.enum(['raise', 'lower', 'smooth', 'flatten', 'paint', 'dig', 'chasm']),
             points: z.array(point).min(1).max(LIMITS.points),
@@ -365,9 +380,24 @@ export const TOOLS = {
             mirror,
             softness: z.number().min(0).max(1).optional(),
             fill: z.boolean().optional(),
+            over_cliffs: z
+                .boolean()
+                .optional()
+                .describe('Move the ground of an import’s cliffs anyway (default false: refused). Only when asked to reshape them.'),
         },
         async run(ctx, args) {
             const a = areaOf(ctx);
+            if (args.tool !== 'paint' && !args.over_cliffs) {
+                const tiles = cliffTilesUnder(a, args.points, args.radius);
+                if (tiles.length)
+                    return answer({
+                        error:
+                            `this ${args.tool} would move the cliffs of the imported tile(s) ${tiles.join(', ')}: an import’s cliffs ` +
+                            'are its steep ground, with the tile’s rocks fixed along them, so moving it stretches the cliff and leaves ' +
+                            'the rocks hanging or buried. Paint, place or work around them; over_cliffs: true only if asked to reshape them.',
+                        cliff_tiles: tiles,
+                    });
+            }
             const n = args.points.length * (args.repeat ?? 1);
             if (n > LIMITS.points) return answer({ error: `${n} points: at most ${LIMITS.points} in one stroke` });
             onArea(a, args.points, args.radius + (a.band?.offset ?? 0));
