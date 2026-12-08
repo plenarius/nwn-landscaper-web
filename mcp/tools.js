@@ -18,6 +18,7 @@ import { TURN, turnOf, turnedId } from '../js/turn.js';
 import { newGroupId } from '../js/groups.js';
 import { byKind, originalsOf, transitions } from './originals.js';
 import { cliffTilesUnder, countKinds, isImport, piecesOf } from './pieces.js';
+import { Looker } from './look.js';
 
 /** Bounds: points in one stroke (after `repeat`), records in one edit, results in a list, a chat message's characters. */
 export const LIMITS = { points: 2000, records: 500, list: 200, chat: 2000 };
@@ -58,7 +59,7 @@ const AREA_NAME = /^[a-z0-9_]{1,9}$/;
 const answer = (v, images = []) => ({
     content: [
         { type: 'text', text: JSON.stringify(v, null, 1) },
-        ...images.map(png => ({ type: 'image', data: png, mimeType: 'image/png' })),
+        ...images.map(i => (typeof i === 'string' ? { type: 'image', data: i, mimeType: 'image/png' } : { type: 'image', ...i })),
     ],
     ...(v?.error ? { isError: true } : {}),
 });
@@ -1221,6 +1222,61 @@ export const TOOLS = {
                 messages: r.messages.map(m => ({ by: m.by, kind: m.kind, text: m.text, at: new Date(m.at).toISOString() })),
                 timed_out: r.timedOut,
             });
+        },
+    },
+    look_around: {
+        title: 'Look around',
+        description:
+            'Pictures of your copy of the area from cameras you place, as the editor’s 3D view draws it: its ground, water, ' +
+            'objects and the import’s own doors and placeables, in the area’s light. Fast (a fraction of a second a picture once ' +
+            'the first has loaded the area’s models): look after every change. Each shot stands at `from`, `height` m above the ' +
+            'ground there, and looks at `to`. A height of 1.7 is a person’s eye: judge a path, a shore or a meadow from there, ' +
+            'as someone walking it sees it. 8 to 15 m is about where the game’s camera sits behind a player. Higher shows more ' +
+            'and less of what it is like to be there. It is the editor’s drawing, not the game’s: look_in_game for that.',
+        input: {
+            shots: z
+                .array(
+                    z.object({
+                        from: point,
+                        to: point,
+                        height: z.number().min(0.3).max(300).optional().describe('Metres above the ground at `from` (default 1.7)'),
+                        fov: z.number().min(10).max(120).optional().describe('Degrees, top to bottom (default 60)'),
+                    }),
+                )
+                .min(1)
+                .max(8),
+            width: z.number().int().min(256).max(1600).optional().describe('Pixels (default 1024)'),
+            height: z.number().int().min(256).max(1200).optional().describe('Pixels (default 640)'),
+        },
+        async run(ctx, args) {
+            const a = areaOf(ctx);
+            for (const s of args.shots) onArea(a, [s.from, s.to], 0);
+            ctx.looker ??= new Looker(ctx.engine.base);
+            const t = Date.now();
+            const shots = args.shots.map(s => ({
+                from: { ...s.from, height: s.height ?? 1.7 },
+                to: { ...s.to, height: 1.2 },
+                fov: s.fov ?? 60,
+            }));
+            let r;
+            try {
+                r = await ctx.looker.shots(a, `${a.name}:${ctx.p.share.seq}:${ctx.p.share.pid}`, shots, {
+                    width: args.width,
+                    height: args.height,
+                });
+            } catch (err) {
+                return answer({ error: err.message });
+            }
+            return answer(
+                {
+                    seq: ctx.p.share.seq,
+                    took_s: round((Date.now() - t) / 1000, 1),
+                    ...(r.complete ? {} : { note: 'some textures or models had not arrived: those may be missing from the pictures' }),
+                    ...(ctx.looker.gl?.kind === 'software' ? { note_gl: 'no GPU: drawn in software, a few seconds a picture' } : {}),
+                    shots: args.shots.map(s => ({ from: s.from, to: s.to, height: s.height ?? 1.7 })),
+                },
+                r.pictures.map(b => ({ data: b.toString('base64'), mimeType: 'image/jpeg' })),
+            );
         },
     },
     look_in_game: {

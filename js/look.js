@@ -1,0 +1,126 @@
+// SPDX-FileCopyrightText: Copyright (C) 2026 plenarius
+// SPDX-License-Identifier: MIT
+
+// look.html: the editor's 3D view alone, for an AI participant's pictures (mcp/look.js drives it in a headless browser). It
+// shows an area it is handed, lit as the game lights it, with its objects and the imported area's own doors and placeables,
+// and takes pictures from any camera. Nothing here saves, joins a live session or changes the engine: it only reads.
+
+import * as THREE from 'three';
+import { Area } from './area.js';
+import { View } from './view.js';
+import { TextureLibrary } from './textures.js';
+import { ModelLibrary } from './models.js';
+import { chosenSky, skyPicture } from './sky.js';
+import { api, json } from './api.js';
+
+const view = new View(document.getElementById('viewport'));
+// (drawn only for a picture: the view's own loop draws every frame, which on software GL takes the page's whole time)
+view.covered = true;
+const library = new TextureLibrary();
+const models = new ModelLibrary();
+view.models = models;
+const ready = (async () => {
+    await api('/api/me');
+    if (await library.load()) view.setLibrary(library);
+    await models.load();
+})();
+
+/** The model a door or placeable of the import's own is drawn as (the engine reads it from the area's file). */
+view.thingModel = t => (t.kind === 'door' || t.kind === 'placeable' ? t.model || null : null);
+
+let shown = null; // { key, area }
+let originals = { name: null, list: [] };
+
+/** The import's own doors and placeables where the area's edits have them now (removed ones gone, moved ones moved). */
+function ownObjects(a) {
+    const o = a.originals ?? { removed: [], moved: {} };
+    return originals.list
+        .filter(g => (g.kind === 'door' || g.kind === 'placeable') && g.model && !o.removed?.includes(g.key))
+        .map(g => ({ ...g, id: g.key, ...(o.moved?.[g.key] ?? {}) }));
+}
+
+/** Shows area `text` (as a save holds it), unless it is the one shown: `key` names it (its session and edit number). */
+async function show(key, text) {
+    await ready;
+    if (shown?.key === key) return;
+    const a = Area.fromJSON(JSON.parse(text));
+    if (originals.name !== a.name) {
+        const r = await api(`/api/originals?name=${encodeURIComponent(a.name)}`);
+        originals = { name: a.name, list: r.ok ? ((await json(r)).originals ?? []) : [] };
+    }
+    view.setArea(a);
+    const night = a.atmosphere.time === 'night';
+    view.setAtmosphere(a.atmosphere, night);
+    view.setSky(a.enclosed() ? null : skyPicture(chosenSky(a), night, 'panorama'));
+    view.setThings([], null, null, [], null, true);
+    view.setThings(ownObjects(a), null, null, [], null, true);
+    shown = { key, area: a };
+}
+
+const frame = () => new Promise(ok => requestAnimationFrame(() => ok()));
+
+/** Waits until what the view draws has arrived: the palette's textures, the objects' models and their textures. */
+async function settled(timeout = 60000) {
+    const end = performance.now() + timeout;
+    for (;;) {
+        const a = shown.area;
+        const waiting = [...models.groups.values(), ...models.loaded.values()];
+        await Promise.race([Promise.allSettled(waiting), new Promise(ok => setTimeout(ok, 2000))]);
+        await frame();
+        const done =
+            (!view.library || view.paletteShown === a.palette.join(',')) &&
+            !view.dirty &&
+            !view.objectsLoading &&
+            [...models.groups.values(), ...models.loaded.values()].length === waiting.length;
+        if (done || performance.now() > end) return done;
+    }
+}
+
+/** The view's point for game point (x, y) at height z. */
+const point = (a, x, y, z) => new THREE.Vector3(x, z, a.sizeY - y);
+
+/**
+ * Pictures of the area shown: `shots`, each `{ from: { x, y, height }, to: { x, y, height }, fov }` (metres; heights above
+ * the ground there; fov degrees top to bottom), the page's size each. JPEG data URLs, in order, and whether everything drawn
+ * had arrived.
+ */
+async function pictures(shots) {
+    const a = shown.area;
+    const complete = await settled();
+    view.resize();
+    const out = [];
+    for (const s of shots) {
+        const eye = point(a, s.from.x, s.from.y, a.groundAt(s.from.x, s.from.y) + s.from.height);
+        const at = point(a, s.to.x, s.to.y, a.groundAt(s.to.x, s.to.y) + (s.to.height ?? 0));
+        view.camera.fov = s.fov ?? 50;
+        view.camera.updateProjectionMatrix();
+        view.camera.position.copy(eye);
+        view.controls.target.copy(at);
+        view.controls.update();
+        view.camera.lookAt(at);
+        // (the fog and the canvas's full-detail window follow the camera: a few frames for them, then the picture, drawn here
+        // and read before the browser clears it)
+        for (let k = 0; k < 3; k++) await frame();
+        // (the editor's tile grid and marks are for working, not for seeing what is there)
+        if (view.grid) view.grid.visible = false;
+        if (view.markers) view.markers.visible = false;
+        view.renderer.render(view.scene, view.camera);
+        out.push(view.renderer.domElement.toDataURL('image/jpeg', 0.85));
+    }
+    return { complete, pictures: out };
+}
+
+/** What is still on its way (for a check by hand). */
+function state() {
+    const a = shown?.area;
+    return {
+        palette: !view.library || view.paletteShown === a?.palette.join(','),
+        dirty: !!view.dirty,
+        objectsLoading: !!view.objectsLoading,
+        models: models.groups.size,
+        textures: models.loaded.size,
+        importLayer: view.uniforms.uImportLayer.value,
+    };
+}
+
+window.landscaperLook = { show, pictures, state, ready: () => ready.then(() => true) };
