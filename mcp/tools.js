@@ -361,7 +361,7 @@ export const TOOLS = {
     stroke: {
         title: 'Brush stroke',
         description:
-            'A brush stroke along `points`, as the editor’s brushes make one. raise and lower move the ground under the brush’s ' +
+            'A brush stroke: one dab of the brush at each of `points`, as the editor’s brushes make one (for a line, put the points no more than `radius` apart; far-apart points are separate dabs). raise and lower move the ground under the brush’s ' +
             'middle by 0.4 × strength m a point, less towards its rim (so a 6 m hill is 15 points on one spot at strength 1, or ' +
             '`repeat`); smooth evens it out; flatten pulls it to `flatten_to` m; paint lays `texture` (`softness` 0 hard to 1 soft ' +
             'edge; `turn` and `mirror` lay it turned); dig cuts a floor at `flatten_to` painted `texture`; chasm drops the ground away (`fill` true fills it in). ' +
