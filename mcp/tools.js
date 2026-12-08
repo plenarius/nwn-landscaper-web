@@ -19,7 +19,7 @@ import { newGroupId } from '../js/groups.js';
 import { byKind, originalsOf, transitions } from './originals.js';
 import { cliffTilesUnder, countKinds, isImport, piecesOf } from './pieces.js';
 import { Looker } from './look.js';
-import { ruleWeights, sampleBits } from '../js/rules.js';
+import { CLIFF_SLOPE, distances, ruleWeights, sampleBits, slopes } from '../js/rules.js';
 import { BUILT, originalGround, SURFACES } from './ground.js';
 
 /** Bounds: points in one stroke (after `repeat`), records in one edit, results in a list, a chat message's characters. */
@@ -35,6 +35,9 @@ const ease = z
     .describe(
         'Metres it eases in over from the part before, centred on its anchor (0: a step; default: as far as the width changes, 2 at least)',
     );
+/** Metres from a cliff within which an import's stone ground is its rock, not paving (edit_by_rule). */
+const CLIFF_FOOT = 3;
+
 /** A rule's range of a measure of the ground (js/rules.js). */
 const range = z
     .object({ min: z.number().finite().optional(), max: z.number().finite().optional(), soft: z.number().min(0).max(100).optional() })
@@ -113,6 +116,14 @@ function edited(a, r) {
     if (out.plan?.error) v.error ??= out.plan.error;
     if (out.kept) v.kept = `${out.kept} part(s) others changed since stay as they left them`;
     return v;
+}
+
+/** The rectangle (metres) objects `list` lie in, or null. */
+function spread(list) {
+    if (!list.length) return null;
+    const xs = list.map(o => o.x),
+        ys = list.map(o => o.y);
+    return { x0: round(Math.min(...xs), 1), y0: round(Math.min(...ys), 1), x1: round(Math.max(...xs), 1), y1: round(Math.max(...ys), 1) };
 }
 
 /** Runs edit `cmd` and answers as edits do. */
@@ -1079,9 +1090,10 @@ export const TOOLS = {
             'ground (water { min: 1, max: 10, soft: 4 }, slope { max: 15 }, original { surfaces: [grass], max: 0 }, noise { scale: ' +
             '12, cover: 0.6 }); dirt worn beside a road (original { surfaces: [dirt], min: 0.3, max: 1.5, soft: 1 }); rocks at ' +
             'cliff feet (cliff { max: 3 }, slope { max: 30 }, height { max: the ground below }); trees in clumps (noise { scale: 25, cover: 0.3 }). On an import a ' +
-            'rule keeps off what was built (ground of wood, stone, metal or carpet: docks, decks, paving) unless `over_built`, ' +
-            'and raise and lower keep 3 m from its cliffs unless `over_cliffs`. The answer says how much ground it covered and ' +
-            'kept: look_around after.',
+            'rule keeps off what was built (ground of wood, metal, carpet or paving stone: docks, decks, squares; the stone at ' +
+            'its cliffs’ feet is rock, not kept off) unless `over_built`; paint keeps off its cliff faces and raise and lower 3 m ' +
+            'from its cliffs unless `over_cliffs`. The answer says how much ground it covered and kept off, and a scatter how many ' +
+            'it placed, where, and why it skipped the rest: look_around after.',
         input: {
             action: z.enum(['paint', 'raise', 'lower', 'scatter']),
             where: z
@@ -1152,10 +1164,27 @@ export const TOOLS = {
                 delete where.original;
                 where.samples = { ...r, bits: sampleBits(n, k => rows.has(ground.rows[k])) };
             }
+            // (what a rule keeps off on an import: what its tiles built, and for paint their cliff faces, which stretch a texture.
+            // Their cliffs' feet are walked as stone too: stone within CLIFF_FOOT m of a cliff is rock, not paving.)
             let keep = null;
-            if (ground?.rows && !args.over_built) {
+            if (isImport(a)) {
+                const steep = slopes(a);
+                const face = k => steep[k] >= CLIFF_SLOPE;
+                const fromCliff = distances(a.nx, a.ny, face);
                 const built = new Set(BUILT.map(x => SURFACES[x]));
-                keep = sampleBits(n, k => built.has(ground.rows[k]));
+                const isBuilt = k =>
+                    !args.over_built &&
+                    !!ground?.rows &&
+                    built.has(ground.rows[k]) &&
+                    !(ground.rows[k] === SURFACES.stone && fromCliff[k] <= CLIFF_FOOT);
+                const off = k => isBuilt(k) || (args.action === 'paint' && !args.over_cliffs && face(k));
+                let any = false;
+                const bits = sampleBits(n, k => {
+                    const v = off(k);
+                    any ||= v;
+                    return v;
+                });
+                if (any) keep = bits;
             }
             const moves = args.action === 'raise' || args.action === 'lower';
             // (an import's cliffs are its ground with the tile's rocks fixed along them: the rule keeps off them)
@@ -1213,7 +1242,7 @@ export const TOOLS = {
                         if (free && free[k] > 0.002 && !(w > 0.002)) kept++;
                     }
             const m2 = SPACING * SPACING;
-            const keptNote = kept ? { kept_built_m2: Math.round(kept * m2) } : {};
+            const keptNote = kept ? { kept_off_m2: Math.round(kept * m2) } : {};
             if (!some)
                 return answer({ changed: false, seq: null, error: 'no ground meets these conditions: nothing was changed', ...keptNote });
             const r = await ctx.p.edit(cmd);
@@ -1222,6 +1251,13 @@ export const TOOLS = {
                 ...v,
                 covers_m2: { fully: Math.round(full * m2), partly: Math.round((some - full) * m2) },
                 ...keptNote,
+                ...(r.result?.skipped
+                    ? {
+                          placed: r.result.added?.length ?? 0,
+                          skipped: { near_a_thing: r.result.skipped.near, too_steep: r.result.skipped.steep },
+                          placed_within: spread(r.result.added ?? []),
+                      }
+                    : {}),
                 ...(cmd.noise ? { noise_seed: cmd.noise.seed } : {}),
                 ...(cmd.seed != null ? { seed: cmd.seed } : {}),
             });

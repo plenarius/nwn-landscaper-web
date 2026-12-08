@@ -127,6 +127,12 @@ test('a rule paints, raises and scatters only where its conditions hold, and und
     a.objects.push({ id: a.nextObjectId++, model: '@import:rules:0000_0', x: 5, y: 5, z: 5 });
     applyCommand(a, cmd);
     assert.ok(!a.objects.some(o => o.model === 'tree_a' && Math.hypot(o.x - 5, o.y - 5) < 1.5), 'not on a thing');
+    a.undo();
+    // (nor is it a thing to measure from)
+    const far = ruleWeights(a, { where: { objects: { min: 3 } } }).weights;
+    assert.equal(far[at(a, 40, 40)], 1);
+    const r = applyCommand(a, cmd);
+    assert.ok(r.skipped.near > 0 && r.added.length > 0, 'it says what it skipped');
 });
 
 test('a rule that cannot be applied is refused', () => {

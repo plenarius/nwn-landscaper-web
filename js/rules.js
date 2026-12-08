@@ -18,6 +18,10 @@ export const CONDITIONS = ['slope', 'height', 'water', 'cliff', 'objects', 'text
 /** How far (metres) distances are measured: further counts as this far. */
 const FAR = 200;
 
+/** Whether object `o` is an import tile's fixed part (`@import:<area>:<xx><yy>`): it stands at the tile's middle but spans the
+ * tile, so it is no thing to measure from or keep clear of. */
+const spans = o => /^@import:[^:]+:\d{4}$/.test(o.model ?? '');
+
 /** Mulberry32: a seeded generator of numbers in [0, 1). */
 export function seededRandom(seed) {
     let s = seed | 0;
@@ -43,7 +47,7 @@ export function within(v, r) {
 }
 
 /** Slope in degrees at each sample, from its neighbours' heights. */
-function slopes(a) {
+export function slopes(a) {
     const { nx, ny, heights: h } = a,
         out = new Float32Array(nx * ny);
     for (let j = 0; j < ny; j++)
@@ -151,7 +155,7 @@ export function ruleWeights(a, rule) {
         const models = w.objects.models?.length ? new Set(w.objects.models) : null;
         const marks = new Uint8Array(nx * ny);
         for (const o of a.objects) {
-            if (models && !models.has(o.model)) continue;
+            if (spans(o) || (models && !models.has(o.model))) continue;
             const i = Math.round(o.x / SPACING),
                 j = Math.round(o.y / SPACING);
             if (i >= 0 && j >= 0 && i < nx && j < ny) marks[j * nx + i] = 1;
@@ -226,7 +230,7 @@ export function checkRule(area, cmd) {
 /**
  * Applies rule `cmd` (checkRule's) to area `a`, with `put` the painter a paint rule lays its texture through (blend.js
  * StrokePaint's put) and `pick` the scatter's model chooser (commands.js pickWeighted). What it changed: `{ rect }` for paint,
- * `{ rect, heights: true }` for raise and lower, `{ added }` for scatter; `weighed` the samples it touched.
+ * `{ rect, heights: true }` for raise and lower, `{ added, skipped }` for scatter (`skipped`: the places its weights kept but that were too near a thing or too steep).
  */
 export function applyRule(a, cmd, { painter, pick, base }) {
     const { weights, rect } = ruleWeights(a, cmd);
@@ -274,8 +278,7 @@ export function applyRule(a, cmd, { painter, pick, base }) {
         y0 = rect.j0 * SPACING,
         y1 = rect.j1 * SPACING;
     const added = [];
-    // (an import tile's fixed part, `@import:<area>:<xx><yy>`, stands at the tile's middle but spans it: not a thing to keep from)
-    const spans = o => /^@import:[^:]+:\d{4}$/.test(o.model ?? '');
+    const skipped = { near: 0, steep: 0 };
     const near = (x, y) => a.objects.some(o => !spans(o) && Math.abs(o.x - x) < spacing * 0.7 && Math.abs(o.y - y) < spacing * 0.7);
     for (let y = y0; y < y1 && added.length < RULE_MAX_OBJECTS; y += spacing)
         for (let x = x0; x < x1 && added.length < RULE_MAX_OBJECTS; x += spacing) {
@@ -288,18 +291,22 @@ export function applyRule(a, cmd, { painter, pick, base }) {
             const i = Math.round(px / SPACING),
                 j = Math.round(py / SPACING);
             if (keep >= weights[j * nx + i]) continue;
-            if (near(px, py)) continue;
+            if (near(px, py)) {
+                skipped.near++;
+                continue;
+            }
             const m = pick(cmd.models, r1);
             const o = { id: a.nextObjectId++, model: m.model, appearance: m.appearance, x: px, y: py, z: 0, bearing, scale };
             o.solid = cmd.solid ?? true;
             o.baked = true;
             if (cmd.steep !== false && !base.firm(a, o, m.base)) {
                 a.nextObjectId--;
+                skipped.steep++;
                 continue;
             }
             o.z = base.z(a, o, m.base);
             a.objects.push(o);
             added.push(o);
         }
-    return { added };
+    return { added, skipped };
 }

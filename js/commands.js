@@ -700,7 +700,7 @@ const HANDLERS = {
                     z: (a, o, b) => Math.min(...pointsOnBase(o, b).map(([u, v]) => a.groundAt(u, v))),
                 },
             });
-            return { rect: r.rect ?? null, added: r.added ?? [], wet: r.heights ? reflood(area) : null };
+            return { rect: r.rect ?? null, added: r.added ?? [], skipped: r.skipped, wet: r.heights ? reflood(area) : null };
         },
     },
     /** `{ pair }`: every tile's two lights. */
