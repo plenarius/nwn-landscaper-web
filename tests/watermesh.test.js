@@ -91,3 +91,29 @@ test('a ford shallower than WET_DEPTH is a film in the river, not a dry gap', ()
     // The far side of the ford is the same body, under water as before.
     assert.ok(!Number.isNaN(a.waterLevel[k(40, 24)]));
 });
+
+test('the water never hangs over a drop', () => {
+    // 3 by 3 tiles: a pool to 3.5 m over a bed at 3 m west of x = 15 m (its bounds stop it there), a cliff down to a bed at
+    // 0.5 m under water to 1 m, and a third body to 2 m whose bounds stop it on that lower bed.
+    const a = Area.create('wd', 3, 'flat', 3);
+    for (let j = 0; j < a.ny; j++) for (let i = 0; i < a.nx; i++) a.heights[j * a.nx + i] = i < 24 ? 3 : 0.5;
+    a.band = null;
+    a.water = [
+        { i: 2, j: 2, level: 3.5, bounds: [0, 0, 23, 48] },
+        { i: 40, j: 2, level: 1, bounds: [24, 0, 48, 30] },
+        { i: 40, j: 40, level: 2, bounds: [24, 36, 48, 48] },
+    ];
+    a.floodWater();
+    const { pos } = waterMesh(a);
+    for (let v = 0; v < pos.length; v += 3) {
+        const [x, y] = [pos[v], a.sizeY - pos[v + 2]];
+        // (the edge scenery's strips past the boundary carry its samples' water out flat)
+        if (x <= 0 || y <= 0 || x >= a.sizeX || y >= a.sizeY) continue;
+        const k = Math.round(y / SPACING) * a.nx + Math.round(x / SPACING),
+            under = Number.isNaN(a.surfaceLevel[k]) ? a.heights[k] : a.surfaceLevel[k];
+        assert.ok(pos[v + 1] <= under + 1e-4, `water at ${pos[v + 1]} over ${under} at (${x}, ${y})`);
+        // (the upper pool ends at the cliff's lip, and the lower water at its bounds over the drop to dry ground past them)
+        if (pos[v + 1] === 3.5) assert.ok(x <= 14.375 + 1e-3, `upper water past the lip at (${x}, ${y})`);
+        if (pos[v + 1] === 1 && x >= 15) assert.ok(y <= 30 * SPACING + 1e-3, `lower water past its bounds at (${x}, ${y})`);
+    }
+});
