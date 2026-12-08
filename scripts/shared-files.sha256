@@ -1,8 +1,8 @@
 # nwn-bake's copies of the files STYLE.md shares, at the release below, as scripts/shared-files.sh --pin wrote them.
 # Change them only with that command (see the top of scripts/shared-files.sh).
-tag v0.7.2
-083265a99480190dac3445ab76df9a7316098eba560a8c66af396c1c57ba8173  STYLE.md
-c03277390ef9c24b5a3549ccc9c02f8af2ce04816f82c1f7868d98f3c12717a3  scripts/check.sh
+tag v0.9.1
+06a2b91003e8ed2464e48d4c640cb47abf0f1047459b2a011be1eee15ad2d3d0  STYLE.md
+7b74eeb1ebe344a2a3a705b7eaaf67d5887ca8ad3e8acec7f82acf92a66b04f1  scripts/check.sh
 372bed1779efc3517beccae19ba8597f8613ae6119958a569dbe46460a2478db  .editorconfig
 0cfc838de758f333008d72a906f52e8fa074c3059885a2fe91710a2d5150c438  _typos.toml
 c64192e439d9639c5c2257bcf766911120f33d6115249e409300ca352f8b0b12  .vale.ini
