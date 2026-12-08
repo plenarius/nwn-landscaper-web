@@ -12,8 +12,8 @@ const LISTED = 100;
 
 const round = (v, d = 2) => Math.round(v * 10 ** d) / 10 ** d;
 
-/** What area `a` holds in `region` (metres). */
-export function inspect(a, region) {
+/** What area `a` holds in `region` (metres); `originals`: the import's own objects (originals.js), described. */
+export function inspect(a, region, originals = []) {
     const r = clampRegion(a, region);
     const i0 = Math.ceil(r.x0 / SPACING),
         i1 = Math.floor(r.x1 / SPACING),
@@ -47,6 +47,8 @@ export function inspect(a, region) {
     const inside = (x, y) => x >= r.x0 && x <= r.x1 && y >= r.y0 && y <= r.y1;
     const objects = a.objects.filter(o => inside(o.x, o.y));
     const things = a.things.filter(t => Number.isFinite(t.x) && inside(t.x, t.y));
+    // (a trigger in it by any corner of its outline)
+    const mine = originals.filter(o => inside(o.x, o.y) || o.outline?.some(([x, y]) => inside(x, y)));
     const water = a.water
         .map((b, body) => ({ body, x: round(b.i * SPACING), y: round(b.j * SPACING), level_m: round(b.level) }))
         .filter(b => inside(b.x, b.y));
@@ -88,6 +90,7 @@ export function inspect(a, region) {
                 y: round(t.y),
             })),
         },
+        originals: { total: mine.length, listed: mine.slice(0, LISTED) },
         entrances: a.entrances.filter(e => inside(e.x, e.y)).map(e => ({ id: e.id, x: round(e.x), y: round(e.y) })),
     };
 }

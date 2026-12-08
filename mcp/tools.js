@@ -16,6 +16,7 @@ import { drawMap, VIEW_MAX, VIEW_SIZE } from './mapview.js';
 import { inspect } from './inspect.js';
 import { TURN, turnOf, turnedId } from '../js/turn.js';
 import { newGroupId } from '../js/groups.js';
+import { byKind, originalsOf, transitions } from './originals.js';
 
 /** Bounds: points in one stroke (after `repeat`), records in one edit, results in a list, a chat message's characters. */
 export const LIMITS = { points: 2000, records: 500, list: 200, chat: 2000 };
@@ -128,13 +129,17 @@ export const TOOLS = {
     },
     session_info: {
         title: 'Session info',
-        description: 'The area joined (its size in metres, kind, textures painted) and who is in the session, with the last chat.',
+        description:
+            'The area joined (its size in metres, kind, textures painted) and who is in the session, with the last chat. An imported ' +
+            'area’s own objects are `originals` (counted by kind); its `transitions` are the doors and triggers that lead to another ' +
+            'area (`leads_to`: the tag they link to and the areas that have it): paths should reach them.',
         input: {},
         async run(ctx) {
             const { p } = ctx,
                 s = p.share,
                 a = p.area;
             if (!a) return answer({ error: 'not in a live session: join_area first', status: s.status });
+            const originals = await originalsOf(ctx, a);
             return answer({
                 area: a.name,
                 size_m: { east: a.sizeX, north: a.sizeY },
@@ -147,7 +152,14 @@ export const TOOLS = {
                 you: { pid: s.pid, name: p.name },
                 participants: s.people.map(x => ({ name: x.by, kind: x.kind ?? 'human', you: x.pid === s.pid })),
                 palette: a.palette,
-                counts: { objects: a.objects.length, things: a.things.length, water_bodies: a.water.length, entrances: a.entrances.length },
+                counts: {
+                    objects: a.objects.length,
+                    things: a.things.length,
+                    water_bodies: a.water.length,
+                    entrances: a.entrances.length,
+                    originals: byKind(originals),
+                },
+                transitions: transitions(originals),
                 roads: a.curves
                     .filter(c => c.featureKind === 'road')
                     .map(c => ({
@@ -235,7 +247,8 @@ export const TOOLS = {
         description:
             'A top-down picture of the area (or a region) drawn from your copy: ground colours from the textures, shaded by slope ' +
             '(lit from the north-west), water blue by depth, chasms black, objects as dark green dots (orange: real placeables), ' +
-            'things as coloured marks, and a grid in metres with its numbers. North is up, east right. Fast: call it often.',
+            'things as coloured marks (an import’s own objects too; transitions outlined in yellow), and a grid in metres with its ' +
+            'numbers. North is up, east right. Fast: call it often.',
         input: {
             region: region.optional(),
             size: z.number().int().min(64).max(VIEW_MAX).optional().describe(`Longest side in pixels (default ${VIEW_SIZE})`),
@@ -246,7 +259,8 @@ export const TOOLS = {
         async run(ctx, args) {
             const a = areaOf(ctx);
             const colour = await ctx.lib.coloursOf(a.palette);
-            const m = drawMap(a, colour, args);
+            const originals = args.things === false ? [] : await originalsOf(ctx, a);
+            const m = drawMap(a, colour, { ...args, originals });
             return answer(
                 {
                     width: m.width,
@@ -263,10 +277,13 @@ export const TOOLS = {
     },
     inspect_region: {
         title: 'Inspect a region',
-        description: 'Numbers for a rectangle: ground height min, max and mean, textures by share, water, objects and things in it.',
+        description:
+            'Numbers for a rectangle: ground height min, max and mean, textures by share, water, and the objects, things and an ' +
+            'import’s own objects (originals) in it.',
         input: { region },
         async run(ctx, { region: r }) {
-            return answer(inspect(areaOf(ctx), r));
+            const a = areaOf(ctx);
+            return answer(inspect(a, r, await originalsOf(ctx, a)));
         },
     },
     list_textures: {
