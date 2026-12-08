@@ -274,7 +274,9 @@ export function applyRule(a, cmd, { painter, pick, base }) {
         y0 = rect.j0 * SPACING,
         y1 = rect.j1 * SPACING;
     const added = [];
-    const near = (x, y) => a.objects.some(o => Math.abs(o.x - x) < spacing * 0.7 && Math.abs(o.y - y) < spacing * 0.7);
+    // (an import tile's fixed part, `@import:<area>:<xx><yy>`, stands at the tile's middle but spans it: not a thing to keep from)
+    const spans = o => /^@import:[^:]+:\d{4}$/.test(o.model ?? '');
+    const near = (x, y) => a.objects.some(o => !spans(o) && Math.abs(o.x - x) < spacing * 0.7 && Math.abs(o.y - y) < spacing * 0.7);
     for (let y = y0; y < y1 && added.length < RULE_MAX_OBJECTS; y += spacing)
         for (let x = x0; x < x1 && added.length < RULE_MAX_OBJECTS; x += spacing) {
             const px = Math.min(x1, x + rand() * spacing),

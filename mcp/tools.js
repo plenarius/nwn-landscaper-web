@@ -1071,14 +1071,14 @@ export const TOOLS = {
             'Paints, raises, lowers or scatters wherever the ground meets conditions, instead of along a stroke: the ground decides ' +
             'where, as it does in nature. Each condition in `where` is a range `{ min?, max?, soft? }` of something the ground has: ' +
             '`slope` (degrees), `height` (m), `water` (m from water 0.1 m deep or more; 0 in it, so min 0.5 keeps out of it), ' +
-            '`cliff` (m from ground steeper than 45°), `objects` (m from an object, or only `models`), `texture` (m from ground ' +
+            '`cliff` (m from ground steeper than 45°, above it as well as below: add a `height` range for its foot alone), `objects` (m from an object, or only `models`), `texture` (m from ground ' +
             'painted one of `ids`; 0 on it), and on an import `original` (m from ground its original tiles had as one of ' +
             '`surfaces`: dirt for its old roads, sand for its beaches; 0 on it). A sample outside any range is left alone; `soft` ' +
             '(in the range’s unit) eases it in from the range’s edge, so edges blend. `noise` breaks it into patches: `scale` m ' +
             'across, keeping `cover` (0 to 1) of the ground. `region` limits it to a rectangle. Examples: long grass on low damp ' +
             'ground (water { min: 1, max: 10, soft: 4 }, slope { max: 15 }, original { surfaces: [grass], max: 0 }, noise { scale: ' +
             '12, cover: 0.6 }); dirt worn beside a road (original { surfaces: [dirt], min: 0.3, max: 1.5, soft: 1 }); rocks at ' +
-            'cliff feet (cliff { max: 3 }, slope { max: 30 }); trees in clumps (noise { scale: 25, cover: 0.3 }). On an import a ' +
+            'cliff feet (cliff { max: 3 }, slope { max: 30 }, height { max: the ground below }); trees in clumps (noise { scale: 25, cover: 0.3 }). On an import a ' +
             'rule keeps off what was built (ground of wood, stone, metal or carpet: docks, decks, paving) unless `over_built`, ' +
             'and raise and lower keep 3 m from its cliffs unless `over_cliffs`. The answer says how much ground it covered and ' +
             'kept: look_around after.',

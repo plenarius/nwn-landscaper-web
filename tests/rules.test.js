@@ -115,6 +115,18 @@ test('a rule paints, raises and scatters only where its conditions hold, and und
         placed.map(o => [o.x, o.y]),
         'the same seed places the same',
     );
+    a.undo();
+    // (an import tile's fixed part spans its tile: the scatter places around its middle all the same; a thing there it keeps from)
+    a.objects.push({ id: a.nextObjectId++, model: '@import:rules:0000', x: 5, y: 5, z: 5 });
+    applyCommand(a, cmd);
+    assert.ok(
+        a.objects.some(o => o.model === 'tree_a' && Math.hypot(o.x - 5, o.y - 5) < 1.5),
+        'beside a tile’s fixed part',
+    );
+    a.undo();
+    a.objects.push({ id: a.nextObjectId++, model: '@import:rules:0000_0', x: 5, y: 5, z: 5 });
+    applyCommand(a, cmd);
+    assert.ok(!a.objects.some(o => o.model === 'tree_a' && Math.hypot(o.x - 5, o.y - 5) < 1.5), 'not on a thing');
 });
 
 test('a rule that cannot be applied is refused', () => {
