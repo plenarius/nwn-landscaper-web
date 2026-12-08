@@ -617,6 +617,7 @@ test('every command type is covered here', () => {
             'waterLevel',
             'waterDrain',
             'heights',
+            'rule',
             'lightFill',
             'ambienceFill',
             'ambienceClear',

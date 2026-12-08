@@ -49,6 +49,7 @@ import { carryChange, revert } from './revert.js';
 import { checkPurge, applyPurge } from './legacy-purge.js';
 import { checkGroupCommand, applyGroupCommand, tidy as tidyGroups } from './groups.js';
 import { planStoneCircle } from './megalith.js';
+import { applyRule, checkRule } from './rules.js';
 import { checkLayerCommand, applyLayerCommand, tidy as tidyLayers, isLayerId } from './layers.js';
 import { checkPictureCommand, applyPictureCommand, tidyPictures } from './pictures.js';
 
@@ -60,7 +61,7 @@ const MOVE_GROUND = new Set(['raise', 'lower', 'smooth', 'flatten', 'dig', 'chas
 const SETTABLE = new Set(UNDO_FIELDS);
 /** The edits besides strokes (MOVE_GROUND) whose ground the objects standing on it follow (grounded). Draw's curves move theirs
  *  in their stack (stacked); undo, redo and a live session's revert put back the objects with the ground. */
-const MOVES_GROUND = new Set(['chasmEdge', 'room', 'ramp', 'descent', 'entranceAdd', 'heights']);
+const MOVES_GROUND = new Set(['chasmEdge', 'room', 'ramp', 'descent', 'entranceAdd', 'heights', 'rule']);
 /** The commands that leave the roads' ground to the roads (roads.js watchCurves): theirs, and those that put a state back. */
 const KEEPS_CURVES = new Set(['curve', 'curveRemove', 'layerImport', 'undo', 'redo', 'revert', 'set', 'legacyPurge']);
 /** The edits after which the streams' heights aren't checked for the builder's changes: theirs, and undo's. */
@@ -683,6 +684,23 @@ const HANDLERS = {
             if (h.length !== area.heights.length) throw new Error('heights of another size');
             area.heights.set(h);
             return { rect: { i0: 0, i1: area.nx - 1, j0: 0, j1: area.ny - 1 }, wet: reflood(area, true) };
+        },
+    },
+    /** `{ action, where?, noise?, region?, ... }`: an edit by rule (rules.js): `paint` (`texture`, `strength?`), `raise` or `lower`
+     *  (`amount` metres) or `scatter` (`models` as Scatter's, `density`, `min?`, `max?`, `seed`, `solid?`, `steep?`) wherever the
+     *  ground meets the conditions `where`, by how far it meets them, broken up by `noise`; within `region` (metres) if given. */
+    rule: {
+        check: (area, cmd) => checkRule(area, cmd),
+        apply(area, cmd) {
+            const r = applyRule(area, cmd, {
+                painter: new StrokePaint(area),
+                pick: pickWeighted,
+                base: {
+                    firm: (a, o, b) => firmUnder(a, o, b),
+                    z: (a, o, b) => Math.min(...pointsOnBase(o, b).map(([u, v]) => a.groundAt(u, v))),
+                },
+            });
+            return { rect: r.rect ?? null, added: r.added ?? [], wet: r.heights ? reflood(area) : null };
         },
     },
     /** `{ pair }`: every tile's two lights. */

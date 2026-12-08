@@ -19,6 +19,8 @@ import { newGroupId } from '../js/groups.js';
 import { byKind, originalsOf, transitions } from './originals.js';
 import { cliffTilesUnder, countKinds, isImport, piecesOf } from './pieces.js';
 import { Looker } from './look.js';
+import { ruleWeights, sampleBits } from '../js/rules.js';
+import { BUILT, originalGround, SURFACES } from './ground.js';
 
 /** Bounds: points in one stroke (after `repeat`), records in one edit, results in a list, a chat message's characters. */
 export const LIMITS = { points: 2000, records: 500, list: 200, chat: 2000 };
@@ -33,6 +35,10 @@ const ease = z
     .describe(
         'Metres it eases in over from the part before, centred on its anchor (0: a step; default: as far as the width changes, 2 at least)',
     );
+/** A rule's range of a measure of the ground (js/rules.js). */
+const range = z
+    .object({ min: z.number().finite().optional(), max: z.number().finite().optional(), soft: z.number().min(0).max(100).optional() })
+    .describe('A range: min and/or max, and soft, how far inside its ends the edit eases in (same unit)');
 const region = z
     .object({ x0: metres, y0: metres, x1: metres, y1: metres })
     .describe('A rectangle in metres: x east, y north, from the area’s south-west corner');
@@ -1056,6 +1062,168 @@ export const TOOLS = {
                 solid: args.solid ?? true,
                 models,
                 points: args.points.map(p => ({ x: p.x, y: p.y, dt: 0.1 })),
+            });
+        },
+    },
+    edit_by_rule: {
+        title: 'Edit by rule',
+        description:
+            'Paints, raises, lowers or scatters wherever the ground meets conditions, instead of along a stroke: the ground decides ' +
+            'where, as it does in nature. Each condition in `where` is a range `{ min?, max?, soft? }` of something the ground has: ' +
+            '`slope` (degrees), `height` (m), `water` (m from water 0.1 m deep or more; 0 in it, so min 0.5 keeps out of it), ' +
+            '`cliff` (m from ground steeper than 45°), `objects` (m from an object, or only `models`), `texture` (m from ground ' +
+            'painted one of `ids`; 0 on it), and on an import `original` (m from ground its original tiles had as one of ' +
+            '`surfaces`: dirt for its old roads, sand for its beaches; 0 on it). A sample outside any range is left alone; `soft` ' +
+            '(in the range’s unit) eases it in from the range’s edge, so edges blend. `noise` breaks it into patches: `scale` m ' +
+            'across, keeping `cover` (0 to 1) of the ground. `region` limits it to a rectangle. Examples: long grass on low damp ' +
+            'ground (water { min: 1, max: 10, soft: 4 }, slope { max: 15 }, original { surfaces: [grass], max: 0 }, noise { scale: ' +
+            '12, cover: 0.6 }); dirt worn beside a road (original { surfaces: [dirt], min: 0.3, max: 1.5, soft: 1 }); rocks at ' +
+            'cliff feet (cliff { max: 3 }, slope { max: 30 }); trees in clumps (noise { scale: 25, cover: 0.3 }). On an import a ' +
+            'rule keeps off what was built (ground of wood, stone, metal or carpet: docks, decks, paving) unless `over_built`, ' +
+            'and raise and lower keep 3 m from its cliffs unless `over_cliffs`. The answer says how much ground it covered and ' +
+            'kept: look_around after.',
+        input: {
+            action: z.enum(['paint', 'raise', 'lower', 'scatter']),
+            where: z
+                .object({
+                    slope: range.optional(),
+                    height: range.optional(),
+                    water: range.optional(),
+                    cliff: range.optional(),
+                    objects: range.extend({ models: z.array(z.string().min(1).max(32)).max(24).optional() }).optional(),
+                    texture: range.extend({ ids: z.array(texture).min(1).max(12) }).optional(),
+                    original: range
+                        .extend({
+                            surfaces: z
+                                .array(z.enum(Object.keys(SURFACES)))
+                                .min(1)
+                                .max(8),
+                        })
+                        .optional()
+                        .describe('An import only: metres from ground its original tiles walked as one of `surfaces`'),
+                })
+                .strict()
+                .optional(),
+            noise: z
+                .object({
+                    scale: z.number().min(1).max(500).describe('Metres across a patch'),
+                    cover: z.number().min(0).max(1).describe('Share of the ground kept'),
+                    soft: z.number().min(0.01).max(0.5).optional().describe('How soft the patches’ edges are (default 0.15)'),
+                    seed: z
+                        .number()
+                        .int()
+                        .min(0)
+                        .max(2 ** 31 - 1)
+                        .optional(),
+                })
+                .optional(),
+            region: region.optional(),
+            texture: texture.optional(),
+            turn,
+            mirror,
+            strength: z.number().min(0.05).max(1).optional().describe('paint: how fully it covers where the rule holds (default 1)'),
+            amount: z.number().min(0.05).max(20).optional().describe('raise and lower: metres where the rule holds fully'),
+            models: z.array(z.string().min(1).max(32)).max(12).optional(),
+            density: z.number().min(0.1).max(60).optional().describe('scatter: objects per 100 m² where the rule holds fully (default 4)'),
+            min_scale: z.number().min(0.4).max(2).optional(),
+            max_scale: z.number().min(0.4).max(2).optional(),
+            seed: z
+                .number()
+                .int()
+                .min(0)
+                .max(2 ** 31 - 1)
+                .optional(),
+            solid: z.boolean().optional(),
+            steep: z.boolean().optional(),
+            over_cliffs: z.boolean().optional(),
+            over_built: z.boolean().optional().describe('On an import, also edit its built ground (docks, decks, paving)'),
+        },
+        async run(ctx, args) {
+            const a = areaOf(ctx);
+            const where = structuredClone(args.where ?? {});
+            const n = a.nx * a.ny;
+            // (an import's ground is one picture to the editor: its original tiles say what was planks, paving or road)
+            const ground = await originalGround(ctx, a);
+            if (where.original) {
+                if (!ground) return answer({ error: 'original is for an imported area' });
+                if (!ground.rows) return answer({ error: `the engine can't say what this import's ground was: ${ground.why}` });
+                const rows = new Set(where.original.surfaces.map(x => SURFACES[x]));
+                const { surfaces: _, ...r } = where.original;
+                delete where.original;
+                where.samples = { ...r, bits: sampleBits(n, k => rows.has(ground.rows[k])) };
+            }
+            let keep = null;
+            if (ground?.rows && !args.over_built) {
+                const built = new Set(BUILT.map(x => SURFACES[x]));
+                keep = sampleBits(n, k => built.has(ground.rows[k]));
+            }
+            const moves = args.action === 'raise' || args.action === 'lower';
+            // (an import's cliffs are its ground with the tile's rocks fixed along them: the rule keeps off them)
+            if (moves && isImport(a) && !args.over_cliffs && !(where.cliff?.min >= 3))
+                where.cliff = { ...where.cliff, min: 3, soft: where.cliff?.soft ?? 2 };
+            if (where.cliff && where.cliff.max != null && where.cliff.min != null && where.cliff.max < where.cliff.min)
+                return answer({
+                    error: `on an import, raise and lower keep 3 m from its cliffs: cliff max ${where.cliff.max} leaves nothing (over_cliffs if asked to reshape them)`,
+                });
+            const cmd = { type: 'rule', action: args.action, where };
+            if (keep) cmd.keep = keep;
+            if (args.noise) cmd.noise = { ...args.noise, seed: args.noise.seed ?? Math.floor(Math.random() * 2 ** 31) };
+            if (args.region) cmd.region = args.region;
+            if (args.action === 'paint') {
+                if (!args.texture) return answer({ error: 'paint needs a texture' });
+                cmd.texture = laid(args.texture, args.turn, args.mirror);
+                cmd.strength = args.strength ?? 1;
+            } else if (args.turn !== undefined || args.mirror !== undefined)
+                return answer({ error: `turn and mirror are for paint, not ${args.action}` });
+            if (moves) {
+                if (!args.amount) return answer({ error: `${args.action} needs an amount` });
+                cmd.amount = args.amount;
+            }
+            if (args.action === 'scatter') {
+                if (!args.models?.length) return answer({ error: 'scatter needs models' });
+                const models = [];
+                for (const m of args.models) {
+                    const row = await ctx.lib.placeable(m);
+                    if (!row) return answer({ error: `no placeable with model ${m}: list_placeables names them` });
+                    models.push({ model: m, appearance: row.row, base: await ctx.lib.base(m) });
+                }
+                Object.assign(cmd, {
+                    models,
+                    density: args.density ?? 4,
+                    min: args.min_scale ?? 0.8,
+                    max: args.max_scale ?? 1.25,
+                    seed: args.seed ?? Math.floor(Math.random() * 2 ** 31),
+                    solid: args.solid ?? true,
+                    steep: args.steep ?? true,
+                });
+            }
+            // (how much ground the rule takes, from this copy before it is sent: an empty rule is said so, not sent)
+            const { weights, rect } = ruleWeights(a, cmd);
+            const free = keep ? ruleWeights(a, { ...cmd, keep: undefined }).weights : null;
+            let full = 0,
+                some = 0,
+                kept = 0;
+            if (rect)
+                for (let j = rect.j0; j <= rect.j1; j++)
+                    for (let i = rect.i0; i <= rect.i1; i++) {
+                        const k = j * a.nx + i;
+                        const w = weights[k];
+                        if (w > 0.002) some++;
+                        if (w > 0.95) full++;
+                        if (free && free[k] > 0.002 && !(w > 0.002)) kept++;
+                    }
+            const m2 = SPACING * SPACING;
+            const keptNote = kept ? { kept_built_m2: Math.round(kept * m2) } : {};
+            if (!some)
+                return answer({ changed: false, seq: null, error: 'no ground meets these conditions: nothing was changed', ...keptNote });
+            const r = await ctx.p.edit(cmd);
+            const v = edited(a, r);
+            return answer({
+                ...v,
+                covers_m2: { fully: Math.round(full * m2), partly: Math.round((some - full) * m2) },
+                ...keptNote,
+                ...(cmd.noise ? { noise_seed: cmd.noise.seed } : {}),
+                ...(cmd.seed != null ? { seed: cmd.seed } : {}),
             });
         },
     },

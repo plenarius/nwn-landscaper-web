@@ -1,0 +1,42 @@
+// SPDX-FileCopyrightText: Copyright (C) 2026 plenarius
+// SPDX-License-Identifier: MIT
+
+// What an imported area's ground was before anyone painted it: the surface each sample of its original tiles walked as. The
+// editor draws an import's ground as one picture, so a dock's planks, a paved square and a sandy beach are all `@import` to
+// the area's materials; this tells them apart, for rules that keep off what was built or follow the old roads.
+
+import { fromBase64 } from '../js/area.js';
+import { isImport } from './pieces.js';
+
+/** The surfaces by name, as their surfacemat.2da rows. */
+export const SURFACES = {
+    dirt: 1,
+    grass: 3,
+    stone: 4,
+    wood: 5,
+    water: 6,
+    carpet: 9,
+    metal: 10,
+    puddles: 11,
+    swamp: 12,
+    mud: 13,
+    leaves: 14,
+    deep_water: 17,
+    snow: 19,
+    sand: 20,
+};
+
+/** What was built, which a rule keeps off on an import unless told otherwise: planks, paving, metal, carpet. */
+export const BUILT = ['wood', 'stone', 'metal', 'carpet'];
+
+/** The surfacemat row of each sample of import `a`'s original ground (0: unknown), asked of the engine once per area; null when
+ * `a` isn't an import or the engine can't say (an import made before it kept its texture map). */
+export async function originalGround(ctx, a) {
+    if (!isImport(a)) return null;
+    if (ctx.ground?.name !== a.name) {
+        const r = await ctx.engine.get(`/api/import-ground?name=${encodeURIComponent(a.name)}`);
+        const ok = r.status === 200 && r.body.nx === a.nx && r.body.ny === a.ny;
+        ctx.ground = { name: a.name, rows: ok ? fromBase64(r.body.surface) : null, why: ok ? null : (r.body.error ?? 'its size differs') };
+    }
+    return ctx.ground;
+}
