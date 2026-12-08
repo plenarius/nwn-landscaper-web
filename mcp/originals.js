@@ -22,11 +22,21 @@ export async function originalsOf(ctx, a) {
             links: l.status === 200 ? (l.body.links ?? []) : [],
         };
     }
+    return now(ctx.originals, a).map(g => describe(g, ctx.originals.links, a.name));
+}
+
+/** The originals of area `a` still in it, where it now has them, as the engine gives them (`key`, `kind`, `x`, `y`,
+ *  `bearing`, `outline`, `fields`...): what a move starts from. */
+export async function placedOriginals(ctx, a) {
+    await originalsOf(ctx, a);
     return now(ctx.originals, a);
 }
 
-/** The originals still in the area, where it now has them (things.js ghosts()), each as the tools describe it. */
-function now({ list, links }, a) {
+/** Whether original `g` (as the engine gives it) leads to another area: a transition. */
+export const leadsAway = g => typeof g.fields?.LinkedTo === 'string' && !!g.fields.LinkedTo;
+
+/** The originals still in the area, where it now has them (things.js ghosts()). */
+function now({ list }, a) {
     const ed = a.originals ?? { removed: [], moved: {} };
     return list
         .filter(g => !ed.removed.includes(g.key))
@@ -42,8 +52,7 @@ function now({ list, links }, a) {
                 bearing: m.bearing ?? g.bearing,
                 outline: m.outline ?? g.outline?.map(([x, y]) => [x + dx, y + dy]),
             };
-        })
-        .map(g => describe(g, links, a.name));
+        });
 }
 
 /** One original as the tools give it: a transition's `leads_to` the tag it links to and the areas that have it. */

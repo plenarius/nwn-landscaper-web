@@ -57,6 +57,15 @@ export function engineAt(base = ENGINE_URL) {
             return { status: res.status, body: await json(res) };
         },
         lookJob: (area, job) => get(`/api/session/look?${q(area)}&job=${job}`),
+        /** The engine's path check of an area as checkRequest (rebuild.js) makes it: `{ status, body }`, body its report. */
+        async check(query, body) {
+            const res = await send(`/api/check?${query}`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/octet-stream' },
+                body,
+            });
+            return { status: res.status, body: await json(res) };
+        },
         /** A file the engine serves (a texture's swatch), as a Response. */
         raw: path => send(path),
         transport: {

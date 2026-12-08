@@ -36,7 +36,17 @@ export async function originalGround(ctx, a) {
     if (ctx.ground?.name !== a.name) {
         const r = await ctx.engine.get(`/api/import-ground?name=${encodeURIComponent(a.name)}`);
         const ok = r.status === 200 && r.body.nx === a.nx && r.body.ny === a.ny;
-        ctx.ground = { name: a.name, rows: ok ? fromBase64(r.body.surface) : null, why: ok ? null : (r.body.error ?? 'its size differs') };
+        ctx.ground = {
+            name: a.name,
+            rows: ok ? fromBase64(r.body.surface) : null,
+            why: ok ? null : (r.body.error ?? 'its size differs'),
+            // (the tileset and its textures by share, for a rebuild's brief: what the area looked like)
+            tileset: r.body.tileset ?? null,
+            textures: ok ? (r.body.textures ?? []) : [],
+        };
     }
     return ctx.ground;
 }
+
+/** A surfacemat row's name (SURFACES), its number when unnamed, or `none` (0: not walked). */
+export const surfaceName = row => (row ? (Object.keys(SURFACES).find(k => SURFACES[k] === row) ?? String(row)) : 'none');

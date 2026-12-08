@@ -16,11 +16,14 @@ import { drawMap, VIEW_MAX, VIEW_SIZE } from './mapview.js';
 import { inspect } from './inspect.js';
 import { TURN, turnOf, turnedId } from '../js/turn.js';
 import { newGroupId } from '../js/groups.js';
-import { byKind, originalsOf, transitions } from './originals.js';
+import { byKind, leadsAway, originalsOf, placedOriginals, transitions } from './originals.js';
 import { cliffTilesUnder, countKinds, isImport, piecesOf } from './pieces.js';
 import { Looker } from './look.js';
 import { CLIFF_SLOPE, distances, ruleWeights, sampleBits, slopes } from '../js/rules.js';
-import { BUILT, originalGround, SURFACES } from './ground.js';
+import { BUILT, originalGround, SURFACES, surfaceName } from './ground.js';
+import { approaches, checkRequest, EDGE_BAND, edgeOf, groupsOf, layout, smoothed } from './rebuild.js';
+import { importOf, planPurge, purgeRefusal } from '../js/legacy-purge.js';
+import { toBase64 } from '../js/area.js';
 
 /** Bounds: points in one stroke (after `repeat`), records in one edit, results in a list, a chat message's characters. */
 export const LIMITS = { points: 2000, records: 500, list: 200, chat: 2000 };
@@ -1260,6 +1263,273 @@ export const TOOLS = {
                     : {}),
                 ...(cmd.noise ? { noise_seed: cmd.noise.seed } : {}),
                 ...(cmd.seed != null ? { seed: cmd.seed } : {}),
+            });
+        },
+    },
+    rebuild_brief: {
+        title: 'Rebuild brief',
+        description:
+            'For rebuilding an imported area rather than reworking it: what must stay joined up and what the area is like, so new ' +
+            'landscape keeps its spirit. `transitions` lead to other areas: each must stay, on its `edge` (it meets the next area ' +
+            'there). The other originals (doors, waypoints, creatures, placeables, sounds, triggers) and the tiles’ `structures` ' +
+            'may move within reason. `character` is the original look: tileset, ground textures by share, what its pieces were ' +
+            'made of, its light and fog. `layout` is a tile to a cell, north row first (~ deep water, - shallows, ^ cliff, . land), ' +
+            'with each cell’s height. Then: clear_for_rebuild, landscape it (draw_coast, draw_cliff, draw_stream, draw_road to ' +
+            'every transition and door, draw_forest_edge, edit_by_rule, scatter), move_originals where the new ground wants them, ' +
+            'and check_paths until every transition joins.',
+        input: {},
+        async run(ctx) {
+            const a = areaOf(ctx);
+            if (!isImport(a)) return answer({ error: 'a rebuild is for an imported area: this one was made in the Landscaper' });
+            const raw = await placedOriginals(ctx, a);
+            const told = new Map((await originalsOf(ctx, a)).map(d => [d.key, d]));
+            const ground = await originalGround(ctx, a);
+            const pieces = await piecesOf(ctx.lib, a.objects);
+            const at = g => ({ x: round(g.x, 1), y: round(g.y, 1) });
+            const others = kind =>
+                raw
+                    .filter(g => g.kind === kind && !leadsAway(g))
+                    .map(g => ({ key: g.key, tag: g.tag || undefined, name: g.name || undefined, model: g.model || undefined, ...at(g) }));
+            const objectOf = new Map(a.objects.map(o => [o.id, o]));
+            const kinds = {};
+            for (const [id, p] of pieces) {
+                kinds[p.kind] ??= { count: 0, textures: {} };
+                const k = kinds[p.kind];
+                k.count++;
+                for (const t of p.textures) k.textures[t] = (k.textures[t] ?? 0) + 1;
+                if (p.kind === 'structure') {
+                    k.list ??= [];
+                    k.list.push({ id, ...at(objectOf.get(id)), size_m: p.size_m, textures: p.textures.slice(0, 4) });
+                }
+            }
+            const top = (o, n) =>
+                Object.entries(o)
+                    .sort((p, q) => q[1] - p[1])
+                    .slice(0, n)
+                    .map(([t]) => t);
+            const samples = (ground?.textures ?? []).reduce((s, t) => s + t.samples, 0) || 1;
+            return answer({
+                area: a.name,
+                size_m: { east: a.sizeX, north: a.sizeY },
+                transitions: raw.filter(leadsAway).map(g => ({ ...told.get(g.key), edge: edgeOf(a, g.x, g.y) ?? 'inside' })),
+                doors: others('door'),
+                waypoints: others('waypoint'),
+                triggers: others('trigger'),
+                sounds: others('sound'),
+                placeables: others('placeable'),
+                creatures: others('creature').map(({ name, ...c }) => ({ name, ...c })),
+                structures: kinds.structure?.list ?? [],
+                character: {
+                    tileset: ground?.tileset ?? null,
+                    ground: (ground?.textures ?? []).slice(0, 10).map(t => ({
+                        texture: t.name,
+                        walks_as: surfaceName(t.surface),
+                        share: `${Math.round((100 * t.samples) / samples)}%`,
+                    })),
+                    pieces: Object.fromEntries(Object.entries(kinds).map(([k, v]) => [k, { count: v.count, made_of: top(v.textures, 5) }])),
+                    atmosphere: a.atmosphere,
+                },
+                layout: layout(a),
+                edge_band_m: EDGE_BAND,
+            });
+        },
+    },
+    clear_for_rebuild: {
+        title: 'Clear for rebuild',
+        description:
+            'Clears an imported area for a rebuild: its tiles’ ground is painted over with `ground_texture` and their baked pieces ' +
+            '(tile rims, trees, rocks, structures) are taken out, but for the pieces in `keep_pieces` (ids: rebuild_brief lists ' +
+            'the structures). Its originals (doors, transitions, creatures, placeables) and their scripts stay, set on the new ' +
+            'ground (one on a deck or a table comes down to it: move_originals them where they belong). `smooth_m` rounds ' +
+            'off the tiles’ steps and terraces over that many metres, keeping the big shape (default 6; 0 keeps the heights). ' +
+            'Undo takes it back in as many steps as it says. The export then builds every tile anew as the Landscaper’s.',
+        input: {
+            ground_texture: texture,
+            smooth_m: z.number().min(0).max(30).optional(),
+            keep_pieces: z.array(z.number().int().min(0)).max(1000).optional(),
+        },
+        async run(ctx, args) {
+            const a = areaOf(ctx);
+            const refused = purgeRefusal(a);
+            if (refused) return answer({ error: refused });
+            if (!(await ctx.lib.textures()).some(t => t.id === args.ground_texture))
+                return answer({ error: `no texture ${args.ground_texture}: list_textures names them` });
+            const src = await ctx.engine.get(`/api/legacy-tiles?name=${encodeURIComponent(importOf(a))}`);
+            if (src.status !== 200) return answer({ error: src.body.error ?? `the engine answered ${src.status}` });
+            const plan = planPurge(a, src.body, { grass: args.ground_texture, scenery: true });
+            if (plan.refused) return answer({ error: plan.refused });
+            const keep = new Set(args.keep_pieces ?? []);
+            const pieces = await piecesOf(ctx.lib, a.objects);
+            let steps = 0;
+            const removed = {};
+            if (plan.command) {
+                plan.command.objects = plan.command.objects.filter(o => !keep.has(o.id));
+                for (const o of plan.command.objects) {
+                    const k = pieces.get(o.id)?.kind ?? 'other';
+                    removed[k] = (removed[k] ?? 0) + 1;
+                }
+                const r = await ctx.p.edit(plan.command);
+                if (!r.changed) return answer({ error: r.error ?? 'the clearing was not taken' });
+                steps++;
+            }
+            const smooth = args.smooth_m ?? 6;
+            if (smooth > 0) {
+                const h = smoothed(a.heights, a.nx, a.ny, Math.max(1, Math.round(smooth / SPACING)));
+                const r = await ctx.p.edit({ type: 'heights', heights: toBase64(new Uint8Array(h.buffer)) });
+                if (!r.changed) return answer({ error: r.error ?? 'the smoothing was not taken', undo_steps: steps });
+                steps++;
+            }
+            // (an original keeps the height it had over the old ground unless moved: each is moved where it is, onto the new ground)
+            const placed = (await placedOriginals(ctx, a)).map(g => ({
+                key: g.key,
+                x: g.x,
+                y: g.y,
+                bearing: g.bearing ?? 0,
+                ...(Array.isArray(g.outline) && g.outline.length > 2 ? { outline: g.outline } : {}),
+            }));
+            if (placed.length) {
+                const r = await ctx.p.edit({ type: 'moveMany', originals: placed });
+                if (!r.changed)
+                    return answer({ error: r.error ?? 'setting the originals on the new ground was not taken', undo_steps: steps });
+                steps++;
+            }
+            return answer({
+                changed: steps > 0,
+                originals_grounded: placed.length,
+                repainted_m2: Math.round(plan.ground.samples * SPACING * SPACING),
+                removed,
+                kept: [...plan.kept.map(k => ({ id: k.id, why: k.why })), ...[...keep].map(id => ({ id, why: 'keep_pieces' }))],
+                smoothed_m: smooth,
+                undo_steps: steps,
+                next: 'look_around, then landscape it; check_paths before you are done',
+            });
+        },
+    },
+    move_originals: {
+        title: 'Move originals',
+        description:
+            'Moves an imported area’s own doors, waypoints, creatures, placeables, sounds and triggers (by `key`, from ' +
+            'rebuild_brief or session_info) to new places, as one change: where the new landscape wants them. A transition ' +
+            `stays within ${EDGE_BAND} m of the edge it was on, since it meets the next area there. A trigger’s outline moves ` +
+            'with it.',
+        input: {
+            moves: z
+                .array(z.object({ key: z.string().min(1).max(200), x: metres, y: metres, bearing_deg: bearing.optional() }))
+                .min(1)
+                .max(200),
+        },
+        async run(ctx, { moves }) {
+            const a = areaOf(ctx);
+            const raw = new Map((await placedOriginals(ctx, a)).map(g => [g.key, g]));
+            const list = [];
+            for (const m of moves) {
+                const g = raw.get(m.key);
+                if (!g) return answer({ error: `no original ${m.key} in the area (taken out, or not this area’s)` });
+                onArea(a, [m]);
+                if (leadsAway(g)) {
+                    const was = edgeOf(a, g.x, g.y);
+                    if (was && edgeOf(a, m.x, m.y) !== was)
+                        return answer({
+                            error: `${g.tag || m.key} leads to another area from the ${was} edge: keep it within ${EDGE_BAND} m of it`,
+                        });
+                }
+                const dx = m.x - g.x,
+                    dy = m.y - g.y;
+                const e = {
+                    key: m.key,
+                    x: round(m.x),
+                    y: round(m.y),
+                    bearing: m.bearing_deg === undefined ? (g.bearing ?? 0) : rad(m.bearing_deg),
+                };
+                if (Array.isArray(g.outline) && g.outline.length > 2) e.outline = g.outline.map(([x, y]) => [round(x + dx), round(y + dy)]);
+                list.push(e);
+            }
+            return editing(ctx, { type: 'moveMany', originals: list });
+        },
+    },
+    remove_originals: {
+        title: 'Remove originals',
+        description:
+            'Takes an imported area’s own placeables, creatures, waypoints, sounds or doors out (by `key`), as one change. ' +
+            'Transitions to other areas can’t be taken out: move them instead. Their scripts may name what you take out: prefer ' +
+            'moving.',
+        input: { keys: z.array(z.string().min(1).max(200)).min(1).max(500) },
+        async run(ctx, { keys }) {
+            const a = areaOf(ctx);
+            const raw = new Map((await placedOriginals(ctx, a)).map(g => [g.key, g]));
+            for (const k of keys) {
+                const g = raw.get(k);
+                if (!g) return answer({ error: `no original ${k} in the area` });
+                if (leadsAway(g)) return answer({ error: `${g.tag || k} leads to another area: it stays (move_originals moves it)` });
+            }
+            return editing(ctx, { type: 'removeMany', originals: keys });
+        },
+    },
+    check_paths: {
+        title: 'Check paths',
+        description:
+            'The engine’s path check of your copy of the area, as the export runs it: a player’s clicks between places across ' +
+            'it, and whether every transition and door can be walked to from the others: `all_joined`, and for each its group ' +
+            '(one group: all joined; a door counts as reached from ground within 4 m of it). `waypoints_apart` lists waypoints the ' +
+            'transitions don’t reach (a bird’s perch may be meant so). `failed_routes` says where routes stopped. Takes a few ' +
+            'seconds; saves nothing.',
+        input: {},
+        async run(ctx) {
+            const a = areaOf(ctx);
+            const raw = await placedOriginals(ctx, a);
+            // (an import's own doors and transitions aren't the check's places: a waypoint where a player stands to use each,
+            // in the copy sent only)
+            const marks = [];
+            const extra = [];
+            let id = Math.max(a.nextThingId, 1) + 100000;
+            for (const g of raw) {
+                if (!(leadsAway(g) || g.kind === 'door' || g.kind === 'waypoint')) continue;
+                const name = g.tag || g.key;
+                approaches(a, g).forEach(([x, y], n) => {
+                    const tag = `ls_chk_${marks.length}_${n}`;
+                    extra.push({ id: id++, kind: 'waypoint', blueprint: '', x, y, bearing: 0, tag });
+                    marks.push({ tag, name, kind: leadsAway(g) ? `transition (${g.kind})` : g.kind });
+                });
+            }
+            const { query, body } = checkRequest(a, extra);
+            const t0 = Date.now();
+            const r = await ctx.engine.check(query, body);
+            if (r.status !== 200) return answer({ error: r.body.error ?? `the engine answered ${r.status}` });
+            const rep = r.body;
+            const points = rep.fixed?.points ?? [];
+            const index = new Map(points.map((p, k) => [p.tag, k]));
+            const pairs = (rep.fixed?.joined ?? [])
+                .map(([p, q]) => [index.get(p), index.get(q)])
+                .filter(([p, q]) => p != null && q != null);
+            const group = groupsOf(points.length, pairs);
+            // (each original: its best side, on the walkmesh first, then in the biggest group)
+            const size = {};
+            for (const gnum of group) size[gnum] = (size[gnum] ?? 0) + 1;
+            const by = new Map();
+            for (const m of marks) {
+                const k = index.get(m.tag);
+                const p = k == null ? null : points[k];
+                const v = { name: m.name, kind: m.kind, on_walkmesh: !!p?.walkmesh, group: p?.walkmesh ? group[k] : null, at: p?.at };
+                const was = by.get(m.name);
+                const better = !was || (v.on_walkmesh && !was.on_walkmesh) || (v.group && was.group && size[v.group] > size[was.group]);
+                if (better) by.set(m.name, v);
+            }
+            const places = [...by.values()].map(v => ({ ...v, at: v.at?.map(c => round(c, 1)) }));
+            // (what a player must reach: the transitions and doors; a waypoint may be a bird's perch or a spawn point)
+            const must = places.filter(p => p.kind !== 'waypoint');
+            const groups = new Set(must.map(p => p.group));
+            const main = places.find(p => p.kind.startsWith('transition') && p.group)?.group ?? null;
+            const failed = (rep.warnings ?? []).filter(w => w.kind === 'failed_route' || w.type === 'failed_route');
+            return answer({
+                all_joined: must.every(p => p.on_walkmesh && p.group) && groups.size <= 1,
+                routes: rep.routes,
+                transitions_and_doors: must,
+                waypoints_apart: places
+                    .filter(p => p.kind === 'waypoint' && p.group !== main)
+                    .map(p => ({ name: p.name, at: p.at, on_walkmesh: p.on_walkmesh })),
+                failed_routes: failed.slice(0, 8),
+                other_warnings: (rep.warnings ?? []).length - failed.length,
+                took_s: round((Date.now() - t0) / 1000, 1),
             });
         },
     },

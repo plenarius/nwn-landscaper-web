@@ -23,8 +23,10 @@ const INSTRUCTIONS = [
     'texture. Judge what you change as someone walking there sees it, not from above. To rework or modernise an area is to keep',
     'its layout, paths, buildings and transitions and make them better, not to replace them. Paths lead to its transitions',
     '(session_info). An import’s cliffs are its steep ground with the tile’s rocks fixed along them: paint and place around',
-    'them, never reshape them unless asked. Make one kind of change, look_around at it, then the next. What you can’t see',
-    'or set, say so and ask; don’t guess.',
+    'them, never reshape them unless asked. To rebuild an imported area (a clean slate, asked for by name) is different:',
+    'rebuild_brief, clear_for_rebuild, then new landscape in its spirit (its tileset’s look, its kinds of plants and',
+    'placeables), with every transition kept on its edge and joined, which check_paths proves. Make one kind of change,',
+    'look_around at it, then the next. What you can’t see or set, say so and ask; don’t guess.',
 ].join(' ');
 
 /** A server for `engine` (engineAt()'s): `{ server, ctx }`. `name`: how the others see this participant. */
