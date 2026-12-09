@@ -21,7 +21,10 @@ import { cliffTilesUnder, countKinds, isImport, piecesOf } from './pieces.js';
 import { Looker } from './look.js';
 import { CLIFF_SLOPE, distances, ruleWeights, sampleBits, slopes } from '../js/rules.js';
 import { BUILT, originalGround, SURFACES, surfaceName } from './ground.js';
-import { approaches, checkRequest, EDGE_BAND, edgeOf, groupsOf, layout, smoothed } from './rebuild.js';
+import { approaches, boxOf, checkRequest, EDGE_BAND, edgeOf, groupsOf, heldUnder, layout, smoothed } from './rebuild.js';
+
+/** Metres round a kept piece over which a rebuild's smoothing eases in. */
+const HELD_MARGIN = 4;
 import { importOf, planPurge, purgeRefusal } from '../js/legacy-purge.js';
 import { toBase64 } from '../js/area.js';
 
@@ -81,6 +84,26 @@ function areaOf(ctx) {
     const a = ctx.p.area;
     if (!a) throw new Error('not in a live session: join_area first');
     return a;
+}
+
+/** Which body of water a tool means: a point in it, or its id (a body's place in the list moves when another is drained). */
+const whichWater = {
+    x: metres.optional(),
+    y: metres.optional(),
+    id: z.number().int().min(1).optional().describe('The body’s id, from inspect_region'),
+};
+
+/** The place in `a`'s water list of the body `args` names (whichWater), or why there is none. */
+function waterBody(a, { x, y, id }) {
+    if (id !== undefined) {
+        const k = a.water.findIndex(w => w.id === id);
+        return k >= 0 ? k : `no water body with id ${id}`;
+    }
+    if (x === undefined || y === undefined) return 'give x and y in the water, or its id';
+    onArea(a, [{ x, y }]);
+    const { i, j } = a.sampleAt(x, y);
+    const b = a.bodyAt(i, j);
+    return b ? a.water.indexOf(b) : `no water at (${x}, ${y})`;
 }
 
 /** Throws unless every point is on the area (or within `band` metres of it: the scenery past its edge). */
@@ -654,7 +677,9 @@ export const TOOLS = {
         description:
             'Cuts a sea bed beside a shore line through `anchors` (as draw_road’s), as the Draw tool’s Coast does: on its `sea` ' +
             'side (left or right, walking it from its first point), out to `width` metres, a `shelf` metres wide falling to a fifth ' +
-            'of `depth`, then on down to `depth` at its far edge. Its ends are square; the land side is left as it is. It may not ' +
+            'of `depth`, then on down to `depth` at its far edge. `depth` is metres cut under the ground at the line, not under the ' +
+            'water: give `floor_below_level` instead (with `level`) for a far edge that many metres under the water. Past each ' +
+            'end the bed eases out over `shelf` metres; the land side is left as it is. It may not ' +
             'cross itself. Dry, or with `level` holding water, as draw_stream’s, with the same refusals, but its sea runs on past ' +
             'the area’s edge into the band, out to sea. `texture` (`turn`, `mirror`) and `fade` paint its bed. With `id` (session_info’s coasts), that coast is cut anew. ' +
             'remove_stream takes it away.',
@@ -671,7 +696,18 @@ export const TOOLS = {
                 .max(99.375)
                 .optional()
                 .describe('Metres of shallow shelf, at least 0.625 m under the width (default: a third of it)'),
-            depth: z.number().min(0.25).max(10).describe('Metres at its far edge (0.25 to 10)'),
+            depth: z
+                .number()
+                .min(0.25)
+                .max(10)
+                .optional()
+                .describe('Metres cut under the ground at the line, at its far edge (0.25 to 10)'),
+            floor_below_level: z
+                .number()
+                .min(0.25)
+                .max(20)
+                .optional()
+                .describe('With level, in place of depth: its far edge this many metres under the water'),
             level: z.number().min(-1000).max(1000).optional().describe('The water’s height in metres; none: a dry bed'),
             texture: texture.optional().describe('A texture id from list_textures to paint the bed with; none: no paint'),
             turn,
@@ -684,8 +720,20 @@ export const TOOLS = {
                 .describe('Metres over which the bed’s paint fades at its edges (at most half its width)'),
             id: z.number().int().min(1).optional().describe('A coast to cut anew'),
         },
-        async run(ctx, { anchors, sea, width, shelf, depth, level, texture: t, turn: d, mirror: m, fade, id }) {
-            onArea(areaOf(ctx), anchors);
+        async run(ctx, { anchors, sea, width, shelf, depth, floor_below_level: below, level, texture: t, turn: d, mirror: m, fade, id }) {
+            const a = areaOf(ctx);
+            onArea(a, anchors);
+            if (below !== undefined) {
+                if (level === undefined) return answer({ error: 'floor_below_level needs level' });
+                // (a coast cuts under the ground at its line: the line's mean height less the floor wanted)
+                const shore = anchors.reduce((sum, p) => sum + a.groundAt(p.x, p.y), 0) / anchors.length;
+                depth = round(shore - (level - below), 2);
+                if (!(depth >= 0.25 && depth <= 10))
+                    return answer({
+                        error: `the line's ground is ${round(shore, 2)} m on average, so a floor ${below} m under ${level} needs a ${depth} m cut (0.25 to 10): move the line or change level`,
+                    });
+            }
+            if (depth === undefined) return answer({ error: 'give depth, or floor_below_level with level' });
             return editing(ctx, {
                 type: 'curve',
                 featureKind: 'stream',
@@ -966,19 +1014,23 @@ export const TOOLS = {
     },
     water_level: {
         title: 'Water level',
-        description: 'Sets body `body`’s level (its number in inspect_region’s water list).',
-        input: { body: z.number().int().min(0), level: z.number().finite().min(-100).max(200) },
-        async run(ctx, { body, level }) {
-            if (!areaOf(ctx).water[body]) return answer({ error: `no water body ${body}` });
-            return editing(ctx, { type: 'waterLevel', body, level });
+        description:
+            'Sets a body of water’s level: the one at (`x`, `y`), or the one with `id` (inspect_region’s water list; ids stay ' +
+            'the same when other water is drained).',
+        input: { ...whichWater, level: z.number().finite().min(-100).max(200) },
+        async run(ctx, args) {
+            const body = waterBody(areaOf(ctx), args);
+            if (typeof body === 'string') return answer({ error: body });
+            return editing(ctx, { type: 'waterLevel', body, level: args.level });
         },
     },
     water_drain: {
         title: 'Drain water',
-        description: 'Drains body `body`.',
-        input: { body: z.number().int().min(0) },
-        async run(ctx, { body }) {
-            if (!areaOf(ctx).water[body]) return answer({ error: `no water body ${body}` });
+        description: 'Drains a body of water: the one at (`x`, `y`), or the one with `id` (inspect_region’s water list).',
+        input: whichWater,
+        async run(ctx, args) {
+            const body = waterBody(areaOf(ctx), args);
+            if (typeof body === 'string') return answer({ error: body });
             return editing(ctx, { type: 'waterDrain', body });
         },
     },
@@ -1342,7 +1394,10 @@ export const TOOLS = {
             'the structures). Its originals (doors, transitions, creatures, placeables) and their scripts stay, set on the new ' +
             'ground (one on a deck or a table comes down to it: move_originals them where they belong). `smooth_m` rounds ' +
             'off the tiles’ steps and terraces over that many metres, keeping the big shape (default 6; 0 keeps the heights). ' +
-            'Undo takes it back in as many steps as it says. The export then builds every tile anew as the Landscaper’s.',
+            'The kept pieces keep their height from then on, whatever is done to the ground under them, and the smoothing ' +
+            `leaves the ground under them and ${HELD_MARGIN} m round them. The band past the edge is filled again from the new ground ` +
+            '(refill_band), after the import’s water, a body a tile, is joined into whole seas that run on past it. Undo takes it back in as many steps as it says. The export then builds every tile anew as the ' +
+            'Landscaper’s.',
         input: {
             ground_texture: texture,
             smooth_m: z.number().min(0).max(30).optional(),
@@ -1372,11 +1427,34 @@ export const TOOLS = {
                 if (!r.changed) return answer({ error: r.error ?? 'the clearing was not taken' });
                 steps++;
             }
+            // (a kept dock or deck keeps its height whatever is done to the ground under it later)
+            const held = a.objects.filter(o => keep.has(o.id));
+            if (held.length) {
+                const r = await ctx.p.edit({
+                    type: 'set',
+                    changes: held.map(o => ({ path: ['objects', { id: o.id }, 'fixed'], value: true })),
+                });
+                if (!r.changed) return answer({ error: r.error ?? 'holding the kept pieces was not taken', undo_steps: steps });
+                steps++;
+            }
             const smooth = args.smooth_m ?? 6;
             if (smooth > 0) {
-                const h = smoothed(a.heights, a.nx, a.ny, Math.max(1, Math.round(smooth / SPACING)));
+                const boxes = [];
+                for (const o of held) {
+                    const m = await ctx.lib.model(o.model);
+                    boxes.push(m?.min ? boxOf(o, m) : { x0: o.x - 5, y0: o.y - 5, x1: o.x + 5, y1: o.y + 5 });
+                }
+                const soft = smoothed(a.heights, a.nx, a.ny, Math.max(1, Math.round(smooth / SPACING)));
+                const h = boxes.length ? heldUnder(a.heights, soft, a.nx, boxes, HELD_MARGIN) : soft;
                 const r = await ctx.p.edit({ type: 'heights', heights: toBase64(new Uint8Array(h.buffer)) });
                 if (!r.changed) return answer({ error: r.error ?? 'the smoothing was not taken', undo_steps: steps });
+                steps++;
+            }
+            // (the import's sea, a body a tile held to its tile, joined into whole seas that run on past the edge)
+            const tiled = a.water.filter(b => b.bounds).length;
+            if (tiled) {
+                const r = await ctx.p.edit({ type: 'waterJoin' });
+                if (!r.changed) return answer({ error: r.error ?? 'joining the water was not taken', undo_steps: steps });
                 steps++;
             }
             // (an original keeps the height it had over the old ground unless moved: each is moved where it is, onto the new ground)
@@ -1393,16 +1471,40 @@ export const TOOLS = {
                     return answer({ error: r.error ?? 'setting the originals on the new ground was not taken', undo_steps: steps });
                 steps++;
             }
+            // (the scenery past the edge goes on with the new ground, not the old tiles')
+            let halo = false;
+            if (a.band) {
+                const r = await ctx.p.edit({ type: 'bandFill' });
+                if (!r.changed) return answer({ error: r.error ?? 'refilling the band was not taken', undo_steps: steps });
+                halo = true;
+                steps++;
+            }
             return answer({
                 changed: steps > 0,
                 originals_grounded: placed.length,
+                pieces_held: held.length,
+                water_bodies_joined: tiled ? { tile_bodies: tiled, now: a.water.length } : undefined,
+                band_refilled: halo,
                 repainted_m2: Math.round(plan.ground.samples * SPACING * SPACING),
                 removed,
                 kept: [...plan.kept.map(k => ({ id: k.id, why: k.why })), ...[...keep].map(id => ({ id, why: 'keep_pieces' }))],
                 smoothed_m: smooth,
                 undo_steps: steps,
-                next: 'look_around, then landscape it; check_paths before you are done',
+                next: 'look_around, then landscape it; refill_band and check_paths before you are done',
             });
+        },
+    },
+    refill_band: {
+        title: 'Refill the band',
+        description:
+            'Fills the band past the area’s edge (the scenery the game shows beyond it, 50 m out) again from the area’s edge as ' +
+            'it is now: its ground, paint and water carried straight out and eased into slopes. Do it when a rebuild’s edge is ' +
+            'done, so the scenery past it goes on with the new land and sea. What was shaped in the band before (a coast’s sea ' +
+            'drawn out past the edge) is replaced by the edge carried out. One undo step.',
+        input: {},
+        async run(ctx) {
+            if (!areaOf(ctx).band) return answer({ error: 'this area has no band (a cave or an interior has none)' });
+            return editing(ctx, { type: 'bandFill' });
         },
     },
     move_originals: {
@@ -1470,8 +1572,9 @@ export const TOOLS = {
         description:
             'The engine’s path check of your copy of the area, as the export runs it: a player’s clicks between places across ' +
             'it, and whether every transition and door can be walked to from the others: `all_joined`, and for each its group ' +
-            '(one group: all joined; a door counts as reached from ground within 4 m of it). `waypoints_apart` lists waypoints the ' +
-            'transitions don’t reach (a bird’s perch may be meant so). `failed_routes` says where routes stopped. Takes a few ' +
+            '(one group: all joined; a door counts as reached from ground within 4 m of it), the Landscaper’s own waypoints, ' +
+            'transition triggers and entrances among them. `apart_from_most` names those cut off from the rest. `waypoints_apart` ' +
+            'lists waypoints the transitions don’t reach (a bird’s perch may be meant so). `failed_routes` says where routes stopped. Takes a few ' +
             'seconds; saves nothing.',
         input: {},
         async run(ctx) {
@@ -1514,18 +1617,30 @@ export const TOOLS = {
                 const better = !was || (v.on_walkmesh && !was.on_walkmesh) || (v.group && was.group && size[v.group] > size[was.group]);
                 if (better) by.set(m.name, v);
             }
+            // (the Landscaper's own places the check knows by their tags: waypoints, transition triggers, entrances, the start)
+            points.forEach((p, k) => {
+                if (p.tag?.startsWith('ls_chk_')) return;
+                const t = a.things.find(t => t.tag === p.tag);
+                const kind =
+                    t?.kind === 'waypoint' ? 'waypoint' : t?.kind === 'trigger' ? 'transition (trigger, added)' : 'entrance or start';
+                by.set(`own:${p.tag}`, { name: p.tag, kind, on_walkmesh: !!p.walkmesh, group: p.walkmesh ? group[k] : null, at: p.at });
+            });
             const places = [...by.values()].map(v => ({ ...v, at: v.at?.map(c => round(c, 1)) }));
             // (what a player must reach: the transitions and doors; a waypoint may be a bird's perch or a spawn point)
             const must = places.filter(p => p.kind !== 'waypoint');
             const groups = new Set(must.map(p => p.group));
-            const main = places.find(p => p.kind.startsWith('transition') && p.group)?.group ?? null;
+            // (the group most of them share: one transition cut off mustn't make every waypoint look apart)
+            const count = {};
+            for (const p of must) if (p.group) count[p.group] = (count[p.group] ?? 0) + 1;
+            const main = Object.keys(count).sort((x, y) => count[y] - count[x])[0] ?? null;
             const failed = (rep.warnings ?? []).filter(w => w.kind === 'failed_route' || w.type === 'failed_route');
             return answer({
                 all_joined: must.every(p => p.on_walkmesh && p.group) && groups.size <= 1,
                 routes: rep.routes,
                 transitions_and_doors: must,
+                apart_from_most: must.filter(p => String(p.group) !== main).map(p => p.name),
                 waypoints_apart: places
-                    .filter(p => p.kind === 'waypoint' && p.group !== main)
+                    .filter(p => p.kind === 'waypoint' && String(p.group) !== main)
                     .map(p => ({ name: p.name, at: p.at, on_walkmesh: p.on_walkmesh })),
                 failed_routes: failed.slice(0, 8),
                 other_warnings: (rep.warnings ?? []).length - failed.length,

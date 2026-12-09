@@ -113,7 +113,7 @@ function steep(a, i, j) {
 
 /**
  * The tiles of import `a` whose cliffs (steep ground) a brush of `radius` along `points` would reach: their keys (`<xx><yy>`, as
- * their pieces are named), at most one each. Empty for an area that isn't an import.
+ * their pieces are named), at most one each, those whose pieces still stand. Empty for an area that isn't an import.
  */
 export function cliffTilesUnder(a, points, radius) {
     if (!isImport(a)) return [];
@@ -139,5 +139,12 @@ export function cliffTilesUnder(a, points, radius) {
                 hits.set(key, (hits.get(key) ?? 0) + 1);
             }
     }
-    return [...hits].filter(([, n]) => n >= STEEP_SAMPLES).map(([key]) => key);
+    // (a tile cleared for a rebuild has no pieces left to stretch, and a kept one holding its height doesn't move: its ground is free)
+    const standing = new Set(
+        a.objects
+            .filter(o => !o.fixed)
+            .map(o => /^@import:[^:]+:(\d{4})/.exec(String(o.model))?.[1])
+            .filter(Boolean),
+    );
+    return [...hits].filter(([key, n]) => n >= STEEP_SAMPLES && standing.has(key)).map(([key]) => key);
 }

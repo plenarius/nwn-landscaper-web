@@ -103,13 +103,14 @@ export function followGround(area, was) {
     return followFrom(area, new Map(area.objects.map((o, n) => [o, [was[n], o.z]])));
 }
 
-/** followGround from `start` (standing's), which may be several changes back: a brush stroke's objects follow from where they
+/** followGround from `start` (standing's), which may be several changes back (an object with `fixed` keeps its height): a brush stroke's objects follow from where they
  *  stood when it began, so its many points don't add up their rounding. `start` follows the records it replaces. */
 export function followFrom(area, start) {
     const out = [];
     area.objects = area.objects.map(o => {
         const s = start.get(o);
-        if (!s) return o;
+        // (one that keeps its height: a kept dock or ship deck, its own floor whatever the ground under it does)
+        if (!s || o.fixed) return o;
         const d = area.groundAt(o.x, o.y) - s[0],
             z = d ? Math.round((s[1] + d) * 1000) / 1000 : s[1];
         if (z === o.z) return o;

@@ -50,7 +50,7 @@ export function inspect(a, region, originals = [], pieces = new Map()) {
     // (a trigger in it by any corner of its outline)
     const mine = originals.filter(o => inside(o.x, o.y) || o.outline?.some(([x, y]) => inside(x, y)));
     const water = a.water
-        .map((b, body) => ({ body, x: round(b.i * SPACING), y: round(b.j * SPACING), level_m: round(b.level) }))
+        .map(b => ({ id: b.id, x: round(b.i * SPACING), y: round(b.j * SPACING), level_m: round(b.level) }))
         .filter(b => inside(b.x, b.y));
     return {
         region: r,

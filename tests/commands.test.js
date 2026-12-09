@@ -599,6 +599,48 @@ test('the log starts again for another area, and an edit begun while another is 
     assert.equal(replayEdits().error !== undefined, true, 'no start kept for it');
 });
 
+test('an import’s water, a body a tile, joins into one body that runs on to the edge; one undo step', () => {
+    const a = flat();
+    // A trough 2 m deep across the area at y 10 to 15 m, and its water a body for each half, each held to its half.
+    for (let j = 16; j <= 24; j++) for (let i = 0; i < a.nx; i++) a.heights[j * a.nx + i] = 3;
+    a.undoBase = null;
+    const half = Math.floor(a.nx / 2);
+    a.water = [
+        { id: 1, i: 5, j: 20, level: 4, bounds: [0, 0, half - 1, a.ny - 1] },
+        { id: 2, i: half + 5, j: 20, level: 4, bounds: [half, 0, a.nx - 1, a.ny - 1] },
+        { id: 3, i: 6, j: 20, level: 3.5, bounds: [0, 0, half - 1, a.ny - 1] },
+    ];
+    a.floodWater();
+    const was = json(a);
+    applyCommand(a, { type: 'waterJoin' });
+    assert.deepEqual(
+        a.water.map(b => [b.id, b.bounds]),
+        [
+            [1, undefined],
+            [3, undefined],
+        ],
+        'one body a level, unbounded',
+    );
+    assert.equal(a.depth(a.nx - 1, 20), 1, 'water to the far edge');
+    a.undo();
+    assert.equal(json(a), was, 'undone');
+});
+
+test('a band fill carries the area’s edge as it is now out past it, as an export builds it; one undo step', () => {
+    const a = flat();
+    applyCommand(a, stroke('raise', line(0.5, 0.5, 20, 2), { radius: 3, strength: 1 }));
+    const k = a.band.n * a.band.nx + a.band.n - 4 + Math.round(20 / 0.625) * a.band.nx;
+    const before = a.band.heights[k],
+        was = json(a);
+    const r = applyCommand(a, { type: 'bandFill' });
+    assert.equal(r.band, true);
+    assert.ok(a.band.heights[k] > before, `the raised edge carried out: ${a.band.heights[k]} against ${before}`);
+    assert.equal(a.band.shaped(a), true, 'left as shaped, so an import’s export sends it');
+    a.undo();
+    assert.equal(json(a), was, 'undone');
+    assert.throws(() => applyCommand(cave(), { type: 'bandFill' }), /no band/);
+});
+
 test('every command type is covered here', () => {
     assert.deepEqual(
         new Set(COMMAND_TYPES),
@@ -616,6 +658,8 @@ test('every command type is covered here', () => {
             'waterAdd',
             'waterLevel',
             'waterDrain',
+            'waterJoin',
+            'bandFill',
             'heights',
             'rule',
             'lightFill',

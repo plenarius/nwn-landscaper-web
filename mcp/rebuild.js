@@ -201,3 +201,37 @@ export function groupsOf(n, pairs) {
         return ids.get(r);
     });
 }
+
+/** The box (area metres) object `o` covers, from its model's `min` and `max` turned by its bearing and sized by its scale. */
+export function boxOf(o, m) {
+    const c = Math.cos(o.bearing ?? 0),
+        s = Math.sin(o.bearing ?? 0),
+        k = o.scale ?? 1;
+    const xs = [],
+        ys = [];
+    for (const x of [m.min[0], m.max[0]])
+        for (const y of [m.min[1], m.max[1]]) {
+            xs.push(o.x + (c * x - s * y) * k);
+            ys.push(o.y + (s * x + c * y) * k);
+        }
+    return { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
+}
+
+/** `smooth` (heights, `nx` a row) where it may change, `h` under `boxes` and blended back to `smooth` over `margin` metres round
+ *  them: a kept dock or deck stays on the ground it was built on. */
+export function heldUnder(h, smooth, nx, boxes, margin) {
+    const out = Float32Array.from(smooth),
+        ny = h.length / nx;
+    for (let j = 0; j < ny; j++)
+        for (let i = 0; i < nx; i++) {
+            const x = i * SPACING,
+                y = j * SPACING;
+            let d = Infinity;
+            for (const b of boxes) d = Math.min(d, Math.hypot(Math.max(b.x0 - x, 0, x - b.x1), Math.max(b.y0 - y, 0, y - b.y1)));
+            if (d >= margin) continue;
+            const k = j * nx + i,
+                t = d / margin;
+            out[k] = h[k] + (smooth[k] - h[k]) * t * t * (3 - 2 * t);
+        }
+    return out;
+}

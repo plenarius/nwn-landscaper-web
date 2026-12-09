@@ -50,6 +50,7 @@ import { checkPurge, applyPurge } from './legacy-purge.js';
 import { checkGroupCommand, applyGroupCommand, tidy as tidyGroups } from './groups.js';
 import { planStoneCircle } from './megalith.js';
 import { applyRule, checkRule } from './rules.js';
+import { Band } from './band.js';
 import { checkLayerCommand, applyLayerCommand, tidy as tidyLayers, isLayerId } from './layers.js';
 import { checkPictureCommand, applyPictureCommand, tidyPictures } from './pictures.js';
 
@@ -675,6 +676,48 @@ const HANDLERS = {
         apply(area, cmd) {
             area.water = area.water.filter((_, k) => k !== cmd.body);
             return { wet: reflood(area, true) };
+        },
+    },
+    /** `{}`: an import's water, kept a body a tile (each held to its tile by `bounds`), joined into whole bodies: those of one
+     *  level whose water meets without their bounds become one, which runs on past the edge into the band as a sea does. */
+    waterJoin: {
+        apply(area) {
+            const joined = [],
+                wets = new Map(),
+                out = [];
+            for (const b of area.water) {
+                if (!b.bounds || streamWater(area, b)) {
+                    out.push(b);
+                    continue;
+                }
+                const k = b.j * area.nx + b.i;
+                if (joined.some(o => o.level === b.level && wets.get(o)[k])) continue;
+                const { bounds: _, ...free } = b;
+                wets.set(free, area.flood(free));
+                joined.push(free);
+                out.push(free);
+            }
+            if (!joined.length) return { wet: null };
+            area.water = out;
+            return { wet: reflood(area, true) };
+        },
+    },
+    /** `{}`: the band round the area filled again from its edge as it is now (Band.fill): the scenery past the edge goes on
+     *  with what the area has become, as a rebuilt import's must (its old tiles' ground would show past its new edge). Left
+     *  as shaped, so an import's export builds it rather than leaving it out. */
+    bandFill: {
+        check(area) {
+            if (!area.band) throw new Error('this area has no band (a cave has none)');
+        },
+        apply(area) {
+            const b = area.band,
+                f = Band.fill(area);
+            if (f.nx !== b.nx || f.ny !== b.ny) throw new Error('the band is another size');
+            b.heights.set(f.heights);
+            b.materials.set(f.materials);
+            b.blend.set(f.blend);
+            b.first = null;
+            return { band: true, wet: reflood(area, true) };
         },
     },
     /** `{ heights }`: the whole ground's heights (base64 of their Float32 bytes, as a save keeps them): a heightmap's. */
