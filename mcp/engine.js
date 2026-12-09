@@ -68,6 +68,11 @@ export function engineAt(base = ENGINE_URL) {
         },
         /** What the game will make of an area before it is exported (its sky, where its links lead): `{ findings, skipped }`. */
         gameCheck: (area, body) => post(`/api/game-check?name=${encodeURIComponent(area)}`, body),
+        /** Keeps `bytes` as picture `path` (references.js picturePath) of an area: `{ status, body }`. */
+        async putPicture(path, bytes) {
+            const res = await send(path, { method: 'PUT', body: bytes });
+            return { status: res.status, body: await json(res) };
+        },
         /** A file the engine serves (a texture's swatch), as a Response. */
         raw: path => send(path),
         transport: {

@@ -27,7 +27,8 @@ const INSTRUCTIONS = [
     'them, never reshape them unless asked. To rebuild an imported area (a clean slate, asked for by name) is different:',
     'rebuild_brief, clear_for_rebuild, then new landscape in its spirit (its tileset’s look, its kinds of plants and',
     'placeables), with every transition kept on its edge and joined, which check_paths proves. Make one kind of change,',
-    'look_around at it, then the next. Before you call any work done, review_area, look at every picture as someone standing',
+    'look_around at it, then the next. The people may have given the area pictures to build it by: look at references before',
+    'you plan, follow its maps and match its looks. Before you call any work done, review_area, look at every picture as someone standing',
     'there and fix what they would object to: your own views judged it good before and missed what a player saw. What you',
     'can’t see or set, say so and ask; don’t guess.',
 ].join(' ');

@@ -22,9 +22,14 @@ import { Looker } from './look.js';
 import { CLIFF_SLOPE, distances, ruleWeights, sampleBits, slopes } from '../js/rules.js';
 import { BUILT, originalGround, SURFACES, surfaceName } from './ground.js';
 import { bandStreaks, emptyCells, gameCheckBody, offGround, reviewShots, steepFaces } from './review.js';
+import { imageOf, KEPT_MAX, picturePath, picturesOf, SHOWN_MAX, SHOWN_SIDE } from './references.js';
+import { newPictureId, NOTE_MAX, PICTURES_MAX } from '../js/pictures.js';
+import { readFile } from 'node:fs/promises';
 import { approaches, boxOf, checkRequest, EDGE_BAND, edgeOf, groupsOf, heldUnder, layout, smoothed } from './rebuild.js';
 
 /** Metres round a kept piece over which a rebuild's smoothing eases in. */
+/** The most looks to match review_area shows beside its own pictures. */
+const REVIEW_LOOKS = 4;
 const HELD_MARGIN = 4;
 import { importOf, planPurge, purgeRefusal } from '../js/legacy-purge.js';
 import { toBase64 } from '../js/area.js';
@@ -157,6 +162,23 @@ function spread(list) {
 async function editing(ctx, cmd) {
     const a = areaOf(ctx);
     return answer(edited(a, await ctx.p.edit(cmd)));
+}
+
+/** The images of area `a`'s pictures `list` (references.js picturesOf), in its order, from the engine: `{ images, missing }`, those
+ *  too large to show or not on the engine named in `missing`. */
+async function pictureImages(ctx, a, list) {
+    const images = [],
+        missing = [];
+    for (const p of list) {
+        const res = await ctx.engine.raw(picturePath(a.name, p.id));
+        const bytes = res.ok ? Buffer.from(await res.arrayBuffer()) : null;
+        const img = bytes && imageOf(bytes);
+        if (!img) missing.push({ n: p.n, why: bytes ? 'not a picture the model can see' : 'not on the engine' });
+        else if (bytes.length > SHOWN_MAX || Math.max(img.w, img.h) > SHOWN_SIDE)
+            missing.push({ n: p.n, why: `over ${SHOWN_MAX >> 20} MB or ${SHOWN_SIDE} pixels a side: too large to show` });
+        else images.push({ data: bytes.toString('base64'), mimeType: img.mime });
+    }
+    return { images, missing };
 }
 
 /** Each tool: `title`, `description`, `input` (a zod shape) and `run(ctx, args)`. */
@@ -1869,6 +1891,81 @@ export const TOOLS = {
             );
         },
     },
+    references: {
+        title: 'The area’s reference pictures',
+        description:
+            'The pictures the people gave the area to build it by (the editor’s Underlay panel, or add_reference): a `look to ' +
+            'match` is a photo of what the area should feel like, with a `note` of what to take from it; a `map on the ground` ' +
+            'is a sketch or map laid over the area to trace, with where it lies (`centre` and `size` in metres, `turn` in ' +
+            'degrees). Look at them before you plan, follow the maps’ paths and places, and judge your own pictures against ' +
+            'the looks. review_area shows the looks again beside its pictures.',
+        input: {},
+        async run(ctx) {
+            const a = areaOf(ctx);
+            const list = picturesOf(a);
+            if (!list.length)
+                return answer({
+                    pictures: [],
+                    note: 'The area has no reference pictures. Ask the people for some if a look was asked for.',
+                });
+            const { images, missing } = await pictureImages(ctx, a, list);
+            return answer({ pictures: list, ...(missing.length ? { not_shown: missing } : {}) }, images);
+        },
+    },
+    add_reference: {
+        title: 'Add a reference picture',
+        description:
+            'Keeps a picture (PNG, JPEG, GIF or WebP, a file on this machine) with the area, where everyone in the session ' +
+            'sees it in the Underlay panel and you get it back from references and review_area. `look` (the default): a ' +
+            'picture of what the area should look like, not laid on the ground; say in `note` what to take from it. ' +
+            '`look: false`: a map or sketch laid over the whole area, to be moved and scaled in the editor. Use it for ' +
+            'pictures a person gave you outside the session, so they stay with the area.',
+        input: {
+            path: z.string().min(1).max(1024).describe('The picture’s file, an absolute path on the machine this server runs on'),
+            look: z.boolean().optional().describe('A look to match (default) or, false, a map laid on the ground'),
+            note: z.string().max(NOTE_MAX).optional().describe('What to take from it: “the hedged lanes”, “round doors in the hills”'),
+            name: z.string().max(120).optional().describe('A short name for it (default the file’s)'),
+        },
+        async run(ctx, { path, look = true, note, name }) {
+            const a = areaOf(ctx);
+            if ((a.underlays ?? []).length >= PICTURES_MAX) return answer({ error: `the area keeps at most ${PICTURES_MAX} pictures` });
+            let bytes;
+            try {
+                bytes = await readFile(path);
+            } catch (err) {
+                return answer({ error: `can't read ${path}: ${err.code ?? err.message}` });
+            }
+            if (bytes.length > KEPT_MAX) return answer({ error: `${path} is over ${KEPT_MAX >> 20} MB: make it smaller first` });
+            const img = imageOf(bytes);
+            if (!img?.w || !img?.h) return answer({ error: `${path} isn't a PNG, JPEG, GIF or WebP picture` });
+            const id = newPictureId();
+            const put = await ctx.engine.putPicture(picturePath(a.name, id), bytes);
+            if (put.status >= 300) return answer({ error: put.body.error ?? `the engine answered ${put.status}` });
+            // (laid over the whole area, as large as fits, as the editor lays a new one)
+            const aspect = img.w / img.h;
+            let w = a.sizeX,
+                h = w / aspect;
+            if (h > a.sizeY) {
+                h = a.sizeY;
+                w = h * aspect;
+            }
+            const value = {
+                x: a.sizeX / 2,
+                y: a.sizeY / 2,
+                w,
+                h,
+                angle: 0,
+                opacity: 0.6,
+                shown: true,
+                name: (name || path.split(/[\\/]/).pop()).slice(0, 120),
+                ...(look ? { look: true } : {}),
+                ...(note?.trim() ? { note: note.trim() } : {}),
+            };
+            const r = await editing(ctx, { type: 'picture', action: 'put', id, value });
+            const done = JSON.parse(r.content[0].text);
+            return answer({ ...done, picture: { id, kind: look ? 'look to match' : 'map on the ground', pixels: [img.w, img.h] } });
+        },
+    },
     review_area: {
         title: 'Review the area',
         description:
@@ -1878,7 +1975,8 @@ export const TOOLS = {
             'faces with no rock on them, ground with one texture and nothing in it, and the path check. It also checks what ' +
             'the game itself will make of the area, which no picture here shows: its sky as the module’s tables give it (a ' +
             'row with no model is no sky, only the fog’s colour), where each door and transition leads, and models the ' +
-            'engine can’t load (`game`). `problems` lists ' +
+            'engine can’t load (`game`). The area’s looks to match (references) come after its pictures, to judge them ' +
+            'against (`compare_with`). `problems` lists ' +
             'what it found. Look at every picture as someone standing there and say what they would object to; fix it and ' +
             'review again. Takes several seconds; saves nothing.',
         input: {},
@@ -1938,10 +2036,30 @@ export const TOOLS = {
             } catch (err) {
                 note = `no pictures: ${err.message}`;
             }
+            // (the looks to match after the shots, at most four: what the people asked it to look like)
+            const looks = picturesOf(a)
+                .filter(p => p.kind === 'look to match')
+                .slice(0, REVIEW_LOOKS);
+            const ref = looks.length ? await pictureImages(ctx, a, looks) : { images: [], missing: [] };
+            const compareWith = looks
+                .filter(p => !ref.missing.some(m => m.n === p.n))
+                .map((p, k) => ({
+                    picture: pictures.length + k + 1,
+                    ...(p.name ? { name: p.name } : {}),
+                    ...(p.note ? { note: p.note } : {}),
+                }));
             return answer(
                 {
                     problems,
                     pictures: shots.map((s, k) => ({ n: k + 1, of: s.why, from: [round(s.from.x), round(s.from.y)] })),
+                    ...(compareWith.length
+                        ? {
+                              compare_with: compareWith,
+                              compare_note:
+                                  'The last pictures are the looks the people asked for. Say how your pictures differ from them ' +
+                                  '(colours, landform, what fills the scene) and fix what you can.',
+                          }
+                        : {}),
                     band_streaks: streaks,
                     off_ground: off,
                     steep_faces: faces,
@@ -1951,7 +2069,7 @@ export const TOOLS = {
                     ...(note ? { note } : {}),
                     took_s: round((Date.now() - t0) / 1000, 1),
                 },
-                pictures.map(b => ({ data: b.toString('base64'), mimeType: 'image/jpeg' })),
+                [...pictures.map(b => ({ data: b.toString('base64'), mimeType: 'image/jpeg' })), ...ref.images],
             );
         },
     },
