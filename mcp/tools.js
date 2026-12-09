@@ -21,6 +21,7 @@ import { cliffTilesUnder, countKinds, isImport, piecesOf } from './pieces.js';
 import { Looker } from './look.js';
 import { CLIFF_SLOPE, distances, ruleWeights, sampleBits, slopes } from '../js/rules.js';
 import { BUILT, originalGround, SURFACES, surfaceName } from './ground.js';
+import { bandStreaks, emptyCells, offGround, reviewShots, steepFaces } from './review.js';
 import { approaches, boxOf, checkRequest, EDGE_BAND, edgeOf, groupsOf, heldUnder, layout, smoothed } from './rebuild.js';
 
 /** Metres round a kept piece over which a rebuild's smoothing eases in. */
@@ -1865,6 +1866,77 @@ export const TOOLS = {
                     shots: args.shots.map(s => ({ from: s.from, to: s.to, height: s.height ?? 1.7 })),
                 },
                 r.pictures.map(b => ({ data: b.toString('base64'), mimeType: 'image/jpeg' })),
+            );
+        },
+    },
+    review_area: {
+        title: 'Review the area',
+        description:
+            'Reviews your copy of the area as a player would find it, before you call the work done: pictures at a person’s eye ' +
+            'on the way to each transition, past each edge (the scenery the game shows beyond it) and along the roads, and ' +
+            'checks your own pictures may not show: the band past the edge in streaks, objects floating or buried, steep ' +
+            'faces with no rock on them, ground with one texture and nothing in it, and the path check. `problems` lists ' +
+            'what it found. Look at every picture as someone standing there and say what they would object to; fix it and ' +
+            'review again. Takes several seconds; saves nothing.',
+        input: {},
+        async run(ctx) {
+            const a = areaOf(ctx);
+            const t0 = Date.now();
+            const catalog = new Map((await ctx.lib.textures()).map(t => [t.id, t.category]));
+            const raw = await placedOriginals(ctx, a);
+            const ways = raw.filter(g => leadsAway(g) || g.kind === 'door').map(g => ({ name: g.tag || g.key, x: g.x, y: g.y }));
+            for (const t of a.things)
+                if (t.kind === 'trigger' && t.fields?.LinkedTo && Number.isFinite(t.x)) ways.push({ name: t.tag, x: t.x, y: t.y });
+            const roads = a.curves.filter(c => c.featureKind === 'road');
+            const streaks = bandStreaks(a),
+                boxes = new Map();
+            for (const o of a.objects)
+                if (!o.fixed && !String(o.model).startsWith('@import:') && !boxes.has(o.model))
+                    boxes.set(o.model, await ctx.lib.model(o.model));
+            const off = offGround(a, o => (boxes.get(o.model)?.min ? boxes.get(o.model) : null)),
+                faces = steepFaces(a, id => catalog.get(id)),
+                empty = emptyCells(a);
+            const paths = JSON.parse((await TOOLS.check_paths.run(ctx, {})).content[0].text);
+            const problems = [];
+            for (const [side, v] of Object.entries(streaks ?? {}))
+                if (v.streaked) problems.push(`the band past the ${side} edge is in streaks: refill_band`);
+            if (off.floating) problems.push(`${off.floating} object(s) float over the ground (off_ground.worst)`);
+            if (off.sunk) problems.push(`${off.sunk} object(s) are sunk into the ground (off_ground.worst)`);
+            if (faces.not_rock) problems.push(`${faces.not_rock} steep face(s) have no rock on them (steep_faces.worst)`);
+            if (empty.share > 0.4)
+                problems.push(`${Math.round(empty.share * 100)}% of the land is one texture with nothing in it (empty_ground.some)`);
+            if (paths.error) problems.push(`the path check failed: ${paths.error}`);
+            else if (!paths.all_joined)
+                problems.push(`not every transition and door is joined: ${(paths.apart_from_most ?? []).join(', ')}`);
+            const shots = reviewShots(a, ways, roads);
+            ctx.looker ??= new Looker(ctx.engine.base);
+            let pictures = [],
+                note;
+            try {
+                const r = await ctx.looker.shots(
+                    a,
+                    `${a.name}:${ctx.p.share.seq}:${ctx.p.share.pid}`,
+                    shots.map(s => ({ from: { ...s.from, height: s.height ?? 1.7 }, to: { ...s.to, height: 1.2 }, fov: 60 })),
+                    { width: 768, height: 480 },
+                );
+                pictures = r.pictures;
+                if (!r.complete) note = 'some textures or models had not arrived: those may be missing from the pictures';
+            } catch (err) {
+                note = `no pictures: ${err.message}`;
+            }
+            return answer(
+                {
+                    problems,
+                    pictures: shots.map((s, k) => ({ n: k + 1, of: s.why, from: [round(s.from.x), round(s.from.y)] })),
+                    band_streaks: streaks,
+                    off_ground: off,
+                    steep_faces: faces,
+                    empty_ground: empty,
+                    paths: paths.error ? { error: paths.error } : { all_joined: paths.all_joined, apart_from_most: paths.apart_from_most },
+                    ...(note ? { note } : {}),
+                    took_s: round((Date.now() - t0) / 1000, 1),
+                },
+                pictures.map(b => ({ data: b.toString('base64'), mimeType: 'image/jpeg' })),
             );
         },
     },

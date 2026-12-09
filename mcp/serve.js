@@ -16,6 +16,7 @@ const INSTRUCTIONS = [
     'Places are metres, x east and y north from the area’s south-west corner. Look before and after you change something',
     '(view_map and look_around are fast; look_in_game is the game’s own drawing and slow). Edits are the editor’s own',
     'commands; undo takes back only yours. Talk to the people through chat_send, and wait_for_chat to hear them.',
+    // (and what the first rebuild got wrong: the band past the edge in streaks, seen at once in the game, missed by its views)
     // (what a first run on imported areas got wrong: it edited a map it had only seen as grey, led paths to exits it couldn't
     // see, and smoothed cliffs it took for plain ground)
     'Before your first edit, look at the area and say what is there: look_around from a few places at a person’s eye height',
@@ -26,7 +27,9 @@ const INSTRUCTIONS = [
     'them, never reshape them unless asked. To rebuild an imported area (a clean slate, asked for by name) is different:',
     'rebuild_brief, clear_for_rebuild, then new landscape in its spirit (its tileset’s look, its kinds of plants and',
     'placeables), with every transition kept on its edge and joined, which check_paths proves. Make one kind of change,',
-    'look_around at it, then the next. What you can’t see or set, say so and ask; don’t guess.',
+    'look_around at it, then the next. Before you call any work done, review_area, look at every picture as someone standing',
+    'there and fix what they would object to: your own views judged it good before and missed what a player saw. What you',
+    'can’t see or set, say so and ask; don’t guess.',
 ].join(' ');
 
 /** A server for `engine` (engineAt()'s): `{ server, ctx }`. `name`: how the others see this participant. */
