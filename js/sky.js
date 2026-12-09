@@ -51,12 +51,14 @@ export function chosenSky(a) {
     return { kept: Number.isInteger(r) ? r : null };
 }
 
-/** The engine's picture of sky `c` (chosenSky) by day or `night`: `strip` (the panel's) or `panorama` (the view's); null for none. */
-export function skyPicture(c, night, kind) {
+/** The engine's picture of sky `c` (chosenSky) by day or `night` over area `area` (its name: an imported area's sky rows are its
+ *  module's): `strip` (the panel's) or `panorama` (the view's); null for none. */
+export function skyPicture(c, night, kind, area) {
     const key = c.sky ?? c.row ?? c.kept ?? null;
     if (key === null) return null;
     const name = typeof key === 'string' ? key : `row-${key}`;
-    return `/api/sky-picture/${encodeURIComponent(name)}?time=${night ? 'night' : 'day'}&kind=${kind}`;
+    const where = area ? `&area=${encodeURIComponent(area)}` : '';
+    return `/api/sky-picture/${encodeURIComponent(name)}?time=${night ? 'night' : 'day'}&kind=${kind}${where}`;
 }
 
 const gameSkyName = row => gameSkies.find(r => r.row === row)?.name ?? `Row ${row}`;
@@ -89,7 +91,7 @@ function showSkyRow() {
     pick.value = c.sky ? `sky:${c.sky}` : c.row != null ? `row:${c.row}` : '';
 
     const strip = $('skyStrip'),
-        url = skyPicture(c, skyNight, 'strip');
+        url = skyPicture(c, skyNight, 'strip', a.name);
     // (Shown once loaded: an <img> shown again with the same failed src gets no second error, and stays a broken image.)
     if (url !== shownStrip) {
         shownStrip = url;
@@ -106,7 +108,7 @@ function showSkyRow() {
         note = `${p.name}'s own sky comes with the Preset skies pack (landscaper skies get preset-skies): until it is installed, the game's ${gameSkyName(c.row)}.`;
     $('skyNote').textContent = note;
     $('skyNote').hidden = !note;
-    ctx.view.setSky?.($('skyPreview').checked ? skyPicture(c, skyNight, 'panorama') : null);
+    ctx.view.setSky?.($('skyPreview').checked ? skyPicture(c, skyNight, 'panorama', ctx.area().name) : null);
 }
 
 function showSky() {

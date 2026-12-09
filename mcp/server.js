@@ -27,7 +27,7 @@ if (area) {
 const transport = new StdioServerTransport();
 // (Leaving says goodbye to the session at once, rather than after the engine's grace.)
 const bye = async () => {
-    await ctx.p.leave().catch(() => {});
+    await Promise.all([ctx.p.leave().catch(() => {}), ctx.looker?.close()]);
     process.exit(0);
 };
 transport.onclose = bye;

@@ -49,6 +49,8 @@ import { carryChange, revert } from './revert.js';
 import { checkPurge, applyPurge } from './legacy-purge.js';
 import { checkGroupCommand, applyGroupCommand, tidy as tidyGroups } from './groups.js';
 import { planStoneCircle } from './megalith.js';
+import { applyRule, checkRule } from './rules.js';
+import { Band } from './band.js';
 import { checkLayerCommand, applyLayerCommand, tidy as tidyLayers, isLayerId } from './layers.js';
 import { checkPictureCommand, applyPictureCommand, tidyPictures } from './pictures.js';
 
@@ -60,7 +62,7 @@ const MOVE_GROUND = new Set(['raise', 'lower', 'smooth', 'flatten', 'dig', 'chas
 const SETTABLE = new Set(UNDO_FIELDS);
 /** The edits besides strokes (MOVE_GROUND) whose ground the objects standing on it follow (grounded). Draw's curves move theirs
  *  in their stack (stacked); undo, redo and a live session's revert put back the objects with the ground. */
-const MOVES_GROUND = new Set(['chasmEdge', 'room', 'ramp', 'descent', 'entranceAdd', 'heights']);
+const MOVES_GROUND = new Set(['chasmEdge', 'room', 'ramp', 'descent', 'entranceAdd', 'heights', 'rule']);
 /** The commands that leave the roads' ground to the roads (roads.js watchCurves): theirs, and those that put a state back. */
 const KEEPS_CURVES = new Set(['curve', 'curveRemove', 'layerImport', 'undo', 'redo', 'revert', 'set', 'legacyPurge']);
 /** The edits after which the streams' heights aren't checked for the builder's changes: theirs, and undo's. */
@@ -676,6 +678,48 @@ const HANDLERS = {
             return { wet: reflood(area, true) };
         },
     },
+    /** `{}`: an import's water, kept a body a tile (each held to its tile by `bounds`), joined into whole bodies: those of one
+     *  level whose water meets without their bounds become one, which runs on past the edge into the band as a sea does. */
+    waterJoin: {
+        apply(area) {
+            const joined = [],
+                wets = new Map(),
+                out = [];
+            for (const b of area.water) {
+                if (!b.bounds || streamWater(area, b)) {
+                    out.push(b);
+                    continue;
+                }
+                const k = b.j * area.nx + b.i;
+                if (joined.some(o => o.level === b.level && wets.get(o)[k])) continue;
+                const { bounds: _, ...free } = b;
+                wets.set(free, area.flood(free));
+                joined.push(free);
+                out.push(free);
+            }
+            if (!joined.length) return { wet: null };
+            area.water = out;
+            return { wet: reflood(area, true) };
+        },
+    },
+    /** `{}`: the band round the area grown again from the ground near its edge (Band.grown): the scenery past the edge goes on
+     *  with what the area has become, as a rebuilt import's must (its old tiles' ground would show past its new edge). Left
+     *  as shaped, so an import's export builds it rather than leaving it out. */
+    bandFill: {
+        check(area) {
+            if (!area.band) throw new Error('this area has no band (a cave has none)');
+        },
+        apply(area) {
+            const b = area.band,
+                f = Band.grown(area);
+            if (f.nx !== b.nx || f.ny !== b.ny) throw new Error('the band is another size');
+            b.heights.set(f.heights);
+            b.materials.set(f.materials);
+            b.blend.set(f.blend);
+            b.first = null;
+            return { band: true, wet: reflood(area, true) };
+        },
+    },
     /** `{ heights }`: the whole ground's heights (base64 of their Float32 bytes, as a save keeps them): a heightmap's. */
     heights: {
         apply(area, cmd) {
@@ -683,6 +727,23 @@ const HANDLERS = {
             if (h.length !== area.heights.length) throw new Error('heights of another size');
             area.heights.set(h);
             return { rect: { i0: 0, i1: area.nx - 1, j0: 0, j1: area.ny - 1 }, wet: reflood(area, true) };
+        },
+    },
+    /** `{ action, where?, noise?, region?, ... }`: an edit by rule (rules.js): `paint` (`texture`, `strength?`), `raise` or `lower`
+     *  (`amount` metres) or `scatter` (`models` as Scatter's, `density`, `min?`, `max?`, `seed`, `solid?`, `steep?`) wherever the
+     *  ground meets the conditions `where`, by how far it meets them, broken up by `noise`; within `region` (metres) if given. */
+    rule: {
+        check: (area, cmd) => checkRule(area, cmd),
+        apply(area, cmd) {
+            const r = applyRule(area, cmd, {
+                painter: new StrokePaint(area),
+                pick: pickWeighted,
+                base: {
+                    firm: (a, o, b) => firmUnder(a, o, b),
+                    z: (a, o, b) => Math.min(...pointsOnBase(o, b).map(([u, v]) => a.groundAt(u, v))),
+                },
+            });
+            return { rect: r.rect ?? null, added: r.added ?? [], skipped: r.skipped, wet: r.heights ? reflood(area) : null };
         },
     },
     /** `{ pair }`: every tile's two lights. */

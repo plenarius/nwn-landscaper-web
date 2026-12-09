@@ -86,3 +86,19 @@ test("the underlay lies at a cave's floor, dug or not, and at an outdoor area's 
     hills.heights.fill(7, 0, hills.heights.length / 2);
     assert.ok(Math.abs(underlayHeight(hills) - 5) < 0.2);
 });
+
+test('a look to match keeps its note, saves as underlays, and a put can turn it back into a laid picture', async () => {
+    const { applyPictureCommand, checkPictureCommand } = await import('../js/pictures.js');
+    const a = Area.create('aa', 4, 'flat', 0);
+    const cmd = { type: 'picture', action: 'put', id: 'main', value: { ...fitToArea(a, 1.5), look: true, note: '  hedged lanes  ' } };
+    checkPictureCommand(cmd);
+    applyPictureCommand(a, cmd);
+    assert.equal(a.underlays[0].look, true);
+    const saved = JSON.parse(JSON.stringify(a.toJSON()));
+    assert.equal(saved.underlay, undefined, 'one look picture is not the old single underlay');
+    assert.deepEqual(Area.fromJSON(saved).underlays, a.underlays);
+    applyPictureCommand(a, { type: 'picture', action: 'put', id: 'main', value: { look: false, note: '' } });
+    assert.equal(a.underlays[0].look, undefined);
+    assert.equal(a.underlays[0].note, undefined);
+    assert.throws(() => checkPictureCommand({ type: 'picture', action: 'put', id: 'main', value: { look: 'yes' } }));
+});

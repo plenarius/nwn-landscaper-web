@@ -630,6 +630,33 @@ test('view_map is a PNG of the size asked, of the area or a region', async () =>
     assert.deepEqual([part.width, part.height], [200, 100]);
 });
 
+test('an import’s own objects: its transitions in session_info, where they lead; in inspect_region and on the map', async () => {
+    const s = await call('session_info');
+    assert.deepEqual(s.counts.originals, { trigger: 1, placeable: 1 });
+    assert.equal(s.transitions.length, 1);
+    const t = s.transitions[0];
+    assert.equal(t.tag, 'town_to_bay');
+    assert.deepEqual(t.leads_to, { tag: 'bay_from_town', to: 'waypoint', areas: ['bay'] });
+    assert.equal(t.outline.length, 4);
+    const r = await call('inspect_region', { region: { x0: 10, y0: 10, x1: 20, y1: 20 } });
+    assert.deepEqual(
+        r.originals.listed.map(o => o.tag),
+        ['well'],
+    );
+    // The transition's outline is yellow on the map (its corner at 0.5 m, 1 m from the area's south-west, is on it).
+    const m = await call('view_map', { region: { x0: 0, y0: 0, x1: 10, y1: 10 }, size: 200, grid: false, objects: false });
+    const png = decodePng(Buffer.from(m.images[0].data, 'base64'));
+    const yellow = [];
+    for (let y = 0; y < png.height; y++)
+        for (let x = 0; x < png.width; x++) {
+            const k = (y * png.width + x) * 4;
+            if (png.rgba[k] === 255 && png.rgba[k + 1] === 215 && png.rgba[k + 2] === 0) yellow.push([x, y]);
+        }
+    assert.ok(yellow.length > 100, `${yellow.length} yellow pixels`);
+    // (its outline runs from 0.5 m to 4 m: pixels 10 to 80, the top edge at 4 m north, pixel 120)
+    assert.ok(yellow.every(([x, y]) => x >= 9 && x <= 81 && y >= 119 && y <= 191));
+});
+
 test('chat goes both ways, and wait_for_chat returns what a person said', async () => {
     const sent = await call('chat_send', { text: 'Raised a hill at (15, 15).' });
     assert.equal(sent.sent, true);

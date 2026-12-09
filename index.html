@@ -170,7 +170,7 @@
         <section id="underlayPanel" class="side-panel" hidden>
             <button type="button" class="panel-close" id="underlayClose" title="Close">×</button>
             <h3>Underlay</h3>
-            <p class="note">See-through pictures laid flat over the ground to trace over: a battlemat, a map from a book. They aren't exported. Draw &gt; Layers can hold them.</p>
+            <p class="note">See-through pictures laid flat over the ground to trace over: a battlemat, a map from a book. Or a look to match: a photo of what the area should feel like, kept with it and shown to an AI building it. They aren't exported. Draw &gt; Layers can hold them.</p>
             <div class="underlay-row">
                 <button type="button" id="underlayPick">Choose picture…</button>
                 <button type="button" id="underlayAdd" hidden title="Another picture, over the others">Add picture…</button>
@@ -183,6 +183,9 @@
             </div>
             <input type="file" id="underlayFile" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp" hidden>
             <div id="underlayControls">
+                <label class="check" title="Not laid on the ground: a picture of what the area should look like"><input type="checkbox" id="underlayLook"> A look to match</label>
+                <label class="underlay-say">What to take from it <textarea id="underlayLookNote" rows="2" maxlength="500" placeholder="e.g. hedged lanes, round doors in the hillsides"></textarea></label>
+                <div id="underlayPlaced">
                 <label class="check"><input type="checkbox" id="underlayShown" checked> Show <small>(U)</small></label>
                 <label title="The Draw layer that holds it: hidden or locked with it">Layer <select id="underlayLayer"></select></label>
                 <div class="slider"><label for="underlayOpacity">See-through</label> <output id="underlayOpacityOut"></output>
@@ -196,6 +199,7 @@
                 <div class="underlay-fields">
                     <label>Width <input type="number" id="underlayWidth" min="1" max="2000" step="0.5"> <small>m</small></label>
                     <label>Turn <input type="number" id="underlayAngle" min="-360" max="360" step="1"> <small>°</small></label>
+                </div>
                 </div>
                 <p class="note" id="underlayNote"></p>
             </div>

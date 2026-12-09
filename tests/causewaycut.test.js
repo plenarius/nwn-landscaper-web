@@ -21,7 +21,7 @@ const area = f => {
 };
 const k = (a, x, y) => Math.round(y / S) * a.nx + Math.round(x / S);
 // A stream along y = 20 in a valley, or stepping down a cliff at x = 22 (section at x = 20); a road across it at x = `rx`.
-const slope = (x, y) => 10 + 0.5 * Math.abs(y - 20),
+const slope = (_x, y) => 10 + 0.5 * Math.abs(y - 20),
     cliff = (x, y) => (x < 20 ? 10 : x < 22 ? 10.5 : x < 24 ? 10.5 - 3.75 * (x - 22) : 3) + 0.5 * Math.abs(y - 20);
 const plain = {
     type: 'curve',

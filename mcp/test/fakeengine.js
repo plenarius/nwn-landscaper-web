@@ -61,6 +61,43 @@ export async function fakeEngine(area) {
             res.writeHead(200, { 'Content-Type': 'image/png' });
             return res.end(swatch);
         }
+        // (an import's own objects: a transition to another area's waypoint, and a well)
+        if (p('GET /api/originals'))
+            return send(200, {
+                originals: [
+                    {
+                        key: 'TriggerList:0:town_to_bay',
+                        list: 'TriggerList',
+                        kind: 'trigger',
+                        tag: 'town_to_bay',
+                        name: 'To the bay',
+                        x: 2,
+                        y: 2,
+                        bearing: 0,
+                        outline: [
+                            [0.5, 0.5],
+                            [4, 0.5],
+                            [4, 4],
+                            [0.5, 4],
+                        ],
+                        fields: { LinkedTo: 'bay_from_town', LinkedToFlags: 2 },
+                    },
+                    {
+                        key: 'Placeable List:0:well',
+                        list: 'Placeable List',
+                        kind: 'placeable',
+                        tag: 'well',
+                        name: 'Well',
+                        x: 15,
+                        y: 15,
+                        bearing: 0,
+                        fields: {},
+                        model: 'plc_n04',
+                    },
+                ],
+            });
+        if (p('GET /api/links'))
+            return send(200, { links: [{ tag: 'bay_from_town', area: 'bay', kind: 'waypoint', module: 'm', created: null }] });
         if (p('GET /api/placeables'))
             return send(200, {
                 placeables: [

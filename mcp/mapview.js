@@ -16,7 +16,7 @@ export const VIEW_MAX = 1024;
 /** Each kind of thing's mark (RGB). Objects: baked scenery dark green, real placeables orange. */
 const MARKS = {
     creature: [230, 40, 40],
-    waypoint: [250, 220, 40],
+    waypoint: [255, 140, 200],
     trigger: [230, 60, 230],
     sound: [60, 140, 255],
     encounter: [255, 90, 60],
@@ -25,6 +25,8 @@ const MARKS = {
     door: [60, 230, 230],
     placeable: [255, 150, 40],
 };
+/** A transition (a door or trigger leading to another area): as the editor outlines them. */
+const TRANSITION = [255, 215, 0];
 const SCENERY = [20, 70, 25];
 const PLACEABLE = [255, 150, 40];
 const WATER = [40, 90, 150];
@@ -57,7 +59,7 @@ export function gridStep(span) {
  * Area `a` drawn from above: `{ png, width, height, region, scale, grid }`. `colour(id)`: a texture id's RGB. `region`: `{ x0,
  * y0, x1, y1 }` in metres (east, north), clamped to the area; the whole area when not given. `size`: the longest side in pixels.
  */
-export function drawMap(a, colour, { region = null, size = VIEW_SIZE, objects = true, things = true, grid = true } = {}) {
+export function drawMap(a, colour, { region = null, size = VIEW_SIZE, objects = true, things = true, grid = true, originals = [] } = {}) {
     const r = clampRegion(a, region);
     const span = Math.max(r.x1 - r.x0, r.y1 - r.y0);
     const scale = Math.min(VIEW_MAX, Math.max(64, size)) / span;
@@ -123,14 +125,28 @@ export function drawMap(a, colour, { region = null, size = VIEW_SIZE, objects = 
         for (const o of a.objects) if (inside(o.x, o.y)) dot(o.x, o.y, o.baked === false ? PLACEABLE : SCENERY, rad);
     }
     if (things) {
-        for (const t of a.things) {
-            const col = MARKS[t.kind] ?? [255, 255, 255];
+        // (an import's own objects first, under the things the editors added; a transition yellow and drawn thick)
+        for (const t of [...originals, ...a.things]) {
+            const col = t.leads_to ? TRANSITION : (MARKS[t.kind] ?? [255, 255, 255]);
             if (Array.isArray(t.outline) && t.outline.length > 2) {
                 const pts = t.outline.map(([x, y]) => at(x, y));
-                for (let n = 0; n < pts.length; n++) line(rgb, width, height, pts[n], pts[(n + 1) % pts.length], col);
+                for (let n = 0; n < pts.length; n++) {
+                    line(rgb, width, height, pts[n], pts[(n + 1) % pts.length], col);
+                    if (t.leads_to)
+                        line(
+                            rgb,
+                            width,
+                            height,
+                            [pts[n][0] + 1, pts[n][1]],
+                            [pts[(n + 1) % pts.length][0] + 1, pts[(n + 1) % pts.length][1]],
+                            col,
+                        );
+                }
             } else if (Number.isFinite(t.x) && inside(t.x, t.y)) {
-                dot(t.x, t.y, [0, 0, 0], Math.max(3, Math.round(scale * 0.9)));
-                dot(t.x, t.y, col, Math.max(2, Math.round(scale * 0.7)));
+                // (a door that leads elsewhere twice the size, so it can't be missed)
+                const big = t.leads_to ? 2 : 1;
+                dot(t.x, t.y, [0, 0, 0], big * Math.max(3, Math.round(scale * 0.9)));
+                dot(t.x, t.y, col, big * Math.max(2, Math.round(scale * 0.7)));
             }
         }
     }

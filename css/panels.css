@@ -541,6 +541,9 @@ input[type="color"] {
     gap: 6px;
     margin: 6px 0;
 }
+.underlay-row[hidden] {
+    display: none;
+}
 .underlay-fields {
     display: flex;
     flex-wrap: wrap;
@@ -555,6 +558,19 @@ input[type="color"] {
 }
 .underlay-fields input {
     width: 5.5em;
+}
+/* A look picture's note: what to take from it, the panel's width. */
+.underlay-say {
+    display: block;
+    margin: 6px 0;
+}
+.underlay-say textarea {
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    margin-top: 3px;
+    font: inherit;
+    resize: vertical;
 }
 #underlayMove.active,
 #underlayMeasure.active {

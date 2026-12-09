@@ -3,7 +3,9 @@
 // SPDX-License-Identifier: MIT
 
 // The underlay's pictures (underlay.js), several to an area: `area.underlays` is `[{ id, order, x, y, w, h, angle, opacity, shown,
-// name? }]`, the lowest `order` drawn first. Each picture's bytes the engine keeps beside the area (/api/underlay?picture=<id>);
+// name?, look?, note? }]`, the lowest `order` drawn first. A `look` picture is one to match (a photo of the place it should feel
+// like), not laid on the ground; `note` says what to take from it. Both are for whoever builds the area, an AI too (the MCP's
+// references). Each picture's bytes the engine keeps beside the area (/api/underlay?picture=<id>);
 // picture `main` is the one file an area had before there could be several, so an area saved then opens as it was, and one with
 // only that picture saves as before (its `underlay` key). Every change is the `picture` command (commands.js), one undo step.
 
@@ -16,6 +18,8 @@ const ID = /^[a-z0-9]{1,16}$/;
 export const isPictureId = s => typeof s === 'string' && ID.test(s);
 
 const finite = v => Number.isFinite(v);
+/** The longest note a picture keeps. */
+export const NOTE_MAX = 500;
 const FIELDS = ['x', 'y', 'w', 'h', 'angle', 'opacity'];
 
 /** Picture record `u` as kept: its fields checked, or null when it isn't one. */
@@ -34,6 +38,8 @@ function picture(u, id = u?.id, order = u?.order) {
         shown: u.shown !== false,
     };
     if (typeof u.name === 'string' && u.name) r.name = u.name.slice(0, 120);
+    if (u.look === true) r.look = true;
+    if (typeof u.note === 'string' && u.note.trim()) r.note = u.note.slice(0, NOTE_MAX);
     return r;
 }
 
@@ -58,7 +64,7 @@ export function readPictures(o) {
 export function picturesForSave(pictures) {
     if (!pictures.length) return { underlay: null };
     const [u] = pictures;
-    if (pictures.length === 1 && u.id === MAIN && !u.name)
+    if (pictures.length === 1 && u.id === MAIN && !u.name && !u.look && !u.note)
         return { underlay: { x: u.x, y: u.y, w: u.w, h: u.h, angle: u.angle, opacity: u.opacity, shown: u.shown } };
     return { underlays: pictures };
 }
@@ -78,8 +84,10 @@ export function checkPictureCommand(cmd) {
     if (cmd.action === 'put') {
         if (!cmd.value || typeof cmd.value !== 'object') throw new Error('put takes a value');
         const v = cmd.value;
-        for (const k of [...FIELDS, 'shown', 'name'])
-            if (k in v && (k === 'shown' ? typeof v[k] !== 'boolean' : k === 'name' ? typeof v[k] !== 'string' : !finite(v[k])))
+        const flag = k => k === 'shown' || k === 'look',
+            text = k => k === 'name' || k === 'note';
+        for (const k of [...FIELDS, 'shown', 'name', 'look', 'note'])
+            if (k in v && (flag(k) ? typeof v[k] !== 'boolean' : text(k) ? typeof v[k] !== 'string' : !finite(v[k])))
                 throw new Error(`a picture's ${k} isn't one`);
         if (('w' in v && !(v.w > 0)) || ('h' in v && !(v.h > 0))) throw new Error("a picture's size is over 0");
     } else if (cmd.action === 'move') {

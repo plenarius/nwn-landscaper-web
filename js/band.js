@@ -21,6 +21,35 @@ const CM = 100;
 const toCm = (h, base) => Math.round((h - base) * CM);
 const fromCm = (base, cm) => (base * CM + cm) / CM;
 
+/** How far a grown band's paint wanders along the edge as it is mirrored, per sample out (Band.grown). */
+const WARP = 0.6;
+/** Samples a grown band's wandering noise varies over (7.5 m). */
+const CELL = 12;
+/** Samples over which a grown band's mirrored slope levels off. */
+const FALL = 24;
+/** How far above the highest water a grown band keeps ground whose edge is dry (m): no new lagoons past a beach. */
+const DRY = 0.3;
+
+/** A number from 0 to 1 for whole (x, y) and stream `s`, the same everywhere: a live session's editors grow the same band. */
+function hash(x, y, s) {
+    let h = Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(s, 1442695041);
+    h = Math.imul(h ^ (h >>> 13), 1274126177);
+    return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
+/** Smooth value noise from -1 to 1 at (x, y), stream `s`. */
+function wander(x, y, s) {
+    const x0 = Math.floor(x),
+        y0 = Math.floor(y),
+        fx = x - x0,
+        fy = y - y0,
+        u = fx * fx * (3 - 2 * fx),
+        v = fy * fy * (3 - 2 * fy);
+    const a = hash(x0, y0, s) + (hash(x0 + 1, y0, s) - hash(x0, y0, s)) * u,
+        b = hash(x0, y0 + 1, s) + (hash(x0 + 1, y0 + 1, s) - hash(x0, y0 + 1, s)) * u;
+    return (a + (b - a) * v) * 2 - 1;
+}
+
 export class Band {
     /** The band round `area`, `n` samples a side; its grids given, or empty. */
     constructor(area, n = BAND, heights = null, materials = null) {
@@ -51,6 +80,51 @@ export class Band {
             from,
         };
         return b;
+    }
+
+    /** The band grown on from the ground near the area's edge, rather than the edge carried straight out (fill), whose every
+     *  detail runs on 50 m as a streak: each band sample takes the paint the area has as far in as it is out, mirrored and
+     *  wandering along the edge so its patches go on as patches; its height goes on with the slope at the edge (the ground
+     *  mirrored through the edge's height), levelling off farther out, then eased as the fill is. Dry ground at the edge
+     *  stays above the water. Not a fill: an import's export builds it. */
+    static grown(area) {
+        const b = new Band(area),
+            { n, nx, ny } = b,
+            ax = area.nx,
+            ay = area.ny;
+        const wet = Band.seed(area).wet,
+            top = area.water.length ? Math.max(...area.water.map(w => w.level)) + DRY : -Infinity;
+        const clamp = (v, hi) => Math.min(hi, Math.max(0, v));
+        for (let j = 0, k = 0; j < ny; j++)
+            for (let i = 0; i < nx; i++, k++) {
+                const ai = i - n,
+                    aj = j - n,
+                    ei = clamp(ai, ax - 1),
+                    ej = clamp(aj, ay - 1),
+                    e = ej * ax + ei;
+                const dx = ai - ei,
+                    dy = aj - ej,
+                    t = Math.max(Math.abs(dx), Math.abs(dy));
+                if (!t) {
+                    b.heights[k] = area.heights[e];
+                    b.materials[k] = area.materials[e];
+                    b.blend[k] = area.blend[e];
+                    continue;
+                }
+                const w = t * WARP,
+                    mi = clamp(Math.round(ei - dx + wander(i / CELL, j / CELL, 1) * w), ax - 1),
+                    mj = clamp(Math.round(ej - dy + wander(i / CELL, j / CELL, 2) * w), ay - 1),
+                    m = mj * ax + mi;
+                b.materials[k] = area.materials[m];
+                b.blend[k] = area.blend[m];
+                // (the slope mirrored through the edge: inside it rises, so out here it goes on falling, and the other way)
+                const he = area.heights[e],
+                    hm = area.heights[clamp(ej - dy, ay - 1) * ax + clamp(ei - dx, ax - 1)];
+                let h = he + (he - hm) * Math.exp(-t / FALL);
+                if (!wet[k] && he >= top && h < top) h = top;
+                b.heights[k] = h;
+            }
+        return b.ease(area).asSaved(area);
     }
 
     /** What the fill of `area` is made from, all of it the band's own samples: the area's edge carried out (extruded), and

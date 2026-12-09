@@ -156,3 +156,13 @@ test('past the edge, on the band, an object follows the brush too', () => {
     near(zOf(a, 1), a.groundAt(-2, 20), 'on the raised band');
     assert.ok(zOf(a, 1) > 5.5);
 });
+
+test('an object that keeps its height (fixed: a kept dock or deck) stays when the ground under it is raised', () => {
+    const a = fresh();
+    put(a, 1, 20, 20, 5);
+    applyCommand(a, { type: 'set', changes: [{ path: ['objects', { id: 1 }, 'fixed'], value: true }] });
+    const r = applyCommand(a, stroke('raise', 20, 20));
+    assert.ok(a.groundAt(20, 20) > 6, 'the ground rose');
+    assert.equal(zOf(a, 1), 5, 'it keeps its height');
+    assert.equal(r.objects, undefined, 'nothing moved');
+});

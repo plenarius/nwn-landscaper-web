@@ -16,6 +16,23 @@ import { drawMap, VIEW_MAX, VIEW_SIZE } from './mapview.js';
 import { inspect } from './inspect.js';
 import { TURN, turnOf, turnedId } from '../js/turn.js';
 import { newGroupId } from '../js/groups.js';
+import { byKind, leadsAway, originalsOf, placedOriginals, transitions } from './originals.js';
+import { cliffTilesUnder, countKinds, isImport, piecesOf } from './pieces.js';
+import { Looker } from './look.js';
+import { CLIFF_SLOPE, distances, ruleWeights, sampleBits, slopes } from '../js/rules.js';
+import { BUILT, originalGround, SURFACES, surfaceName } from './ground.js';
+import { bandStreaks, emptyCells, gameCheckBody, offGround, reviewShots, steepFaces } from './review.js';
+import { imageOf, KEPT_MAX, picturePath, picturesOf, SHOWN_MAX, SHOWN_SIDE } from './references.js';
+import { newPictureId, NOTE_MAX, PICTURES_MAX } from '../js/pictures.js';
+import { readFile } from 'node:fs/promises';
+import { approaches, boxOf, checkRequest, EDGE_BAND, edgeOf, groupsOf, heldUnder, layout, smoothed } from './rebuild.js';
+
+/** Metres round a kept piece over which a rebuild's smoothing eases in. */
+/** The most looks to match review_area shows beside its own pictures. */
+const REVIEW_LOOKS = 4;
+const HELD_MARGIN = 4;
+import { importOf, planPurge, purgeRefusal } from '../js/legacy-purge.js';
+import { toBase64 } from '../js/area.js';
 
 /** Bounds: points in one stroke (after `repeat`), records in one edit, results in a list, a chat message's characters. */
 export const LIMITS = { points: 2000, records: 500, list: 200, chat: 2000 };
@@ -30,6 +47,13 @@ const ease = z
     .describe(
         'Metres it eases in over from the part before, centred on its anchor (0: a step; default: as far as the width changes, 2 at least)',
     );
+/** Metres from a cliff within which an import's stone ground is its rock, not paving (edit_by_rule). */
+const CLIFF_FOOT = 3;
+
+/** A rule's range of a measure of the ground (js/rules.js). */
+const range = z
+    .object({ min: z.number().finite().optional(), max: z.number().finite().optional(), soft: z.number().min(0).max(100).optional() })
+    .describe('A range: min and/or max, and soft, how far inside its ends the edit eases in (same unit)');
 const region = z
     .object({ x0: metres, y0: metres, x1: metres, y1: metres })
     .describe('A rectangle in metres: x east, y north, from the area’s south-west corner');
@@ -56,7 +80,7 @@ const AREA_NAME = /^[a-z0-9_]{1,9}$/;
 const answer = (v, images = []) => ({
     content: [
         { type: 'text', text: JSON.stringify(v, null, 1) },
-        ...images.map(png => ({ type: 'image', data: png, mimeType: 'image/png' })),
+        ...images.map(i => (typeof i === 'string' ? { type: 'image', data: i, mimeType: 'image/png' } : { type: 'image', ...i })),
     ],
     ...(v?.error ? { isError: true } : {}),
 });
@@ -66,6 +90,26 @@ function areaOf(ctx) {
     const a = ctx.p.area;
     if (!a) throw new Error('not in a live session: join_area first');
     return a;
+}
+
+/** Which body of water a tool means: a point in it, or its id (a body's place in the list moves when another is drained). */
+const whichWater = {
+    x: metres.optional(),
+    y: metres.optional(),
+    id: z.number().int().min(1).optional().describe('The body’s id, from inspect_region'),
+};
+
+/** The place in `a`'s water list of the body `args` names (whichWater), or why there is none. */
+function waterBody(a, { x, y, id }) {
+    if (id !== undefined) {
+        const k = a.water.findIndex(w => w.id === id);
+        return k >= 0 ? k : `no water body with id ${id}`;
+    }
+    if (x === undefined || y === undefined) return 'give x and y in the water, or its id';
+    onArea(a, [{ x, y }]);
+    const { i, j } = a.sampleAt(x, y);
+    const b = a.bodyAt(i, j);
+    return b ? a.water.indexOf(b) : `no water at (${x}, ${y})`;
 }
 
 /** Throws unless every point is on the area (or within `band` metres of it: the scenery past its edge). */
@@ -106,10 +150,35 @@ function edited(a, r) {
     return v;
 }
 
+/** The rectangle (metres) objects `list` lie in, or null. */
+function spread(list) {
+    if (!list.length) return null;
+    const xs = list.map(o => o.x),
+        ys = list.map(o => o.y);
+    return { x0: round(Math.min(...xs), 1), y0: round(Math.min(...ys), 1), x1: round(Math.max(...xs), 1), y1: round(Math.max(...ys), 1) };
+}
+
 /** Runs edit `cmd` and answers as edits do. */
 async function editing(ctx, cmd) {
     const a = areaOf(ctx);
     return answer(edited(a, await ctx.p.edit(cmd)));
+}
+
+/** The images of area `a`'s pictures `list` (references.js picturesOf), in its order, from the engine: `{ images, missing }`, those
+ *  too large to show or not on the engine named in `missing`. */
+async function pictureImages(ctx, a, list) {
+    const images = [],
+        missing = [];
+    for (const p of list) {
+        const res = await ctx.engine.raw(picturePath(a.name, p.id));
+        const bytes = res.ok ? Buffer.from(await res.arrayBuffer()) : null;
+        const img = bytes && imageOf(bytes);
+        if (!img) missing.push({ n: p.n, why: bytes ? 'not a picture the model can see' : 'not on the engine' });
+        else if (bytes.length > SHOWN_MAX || Math.max(img.w, img.h) > SHOWN_SIDE)
+            missing.push({ n: p.n, why: `over ${SHOWN_MAX >> 20} MB or ${SHOWN_SIDE} pixels a side: too large to show` });
+        else images.push({ data: bytes.toString('base64'), mimeType: img.mime });
+    }
+    return { images, missing };
 }
 
 /** Each tool: `title`, `description`, `input` (a zod shape) and `run(ctx, args)`. */
@@ -128,13 +197,20 @@ export const TOOLS = {
     },
     session_info: {
         title: 'Session info',
-        description: 'The area joined (its size in metres, kind, textures painted) and who is in the session, with the last chat.',
+        description:
+            'The area joined (its size in metres, kind, textures painted) and who is in the session, with the last chat. An imported ' +
+            'area’s own objects are `originals` (counted by kind); its `transitions` are the doors and triggers that lead to another ' +
+            'area (`leads_to`: the tag they link to and the areas that have it): paths should reach them. `import_pieces` counts an ' +
+            'import’s baked pieces by kind: `tile` is a tile’s fixed part (the rocks and rims along its cliffs, at fixed heights), ' +
+            'the rest trees, plants, rocks and structures standing on the ground.',
         input: {},
         async run(ctx) {
             const { p } = ctx,
                 s = p.share,
                 a = p.area;
             if (!a) return answer({ error: 'not in a live session: join_area first', status: s.status });
+            const originals = await originalsOf(ctx, a);
+            const pieces = isImport(a) ? countKinds(await piecesOf(ctx.lib, a.objects)) : undefined;
             return answer({
                 area: a.name,
                 size_m: { east: a.sizeX, north: a.sizeY },
@@ -147,7 +223,15 @@ export const TOOLS = {
                 you: { pid: s.pid, name: p.name },
                 participants: s.people.map(x => ({ name: x.by, kind: x.kind ?? 'human', you: x.pid === s.pid })),
                 palette: a.palette,
-                counts: { objects: a.objects.length, things: a.things.length, water_bodies: a.water.length, entrances: a.entrances.length },
+                counts: {
+                    objects: a.objects.length,
+                    things: a.things.length,
+                    water_bodies: a.water.length,
+                    entrances: a.entrances.length,
+                    originals: byKind(originals),
+                    ...(pieces && { import_pieces: pieces }),
+                },
+                transitions: transitions(originals),
                 roads: a.curves
                     .filter(c => c.featureKind === 'road')
                     .map(c => ({
@@ -235,7 +319,8 @@ export const TOOLS = {
         description:
             'A top-down picture of the area (or a region) drawn from your copy: ground colours from the textures, shaded by slope ' +
             '(lit from the north-west), water blue by depth, chasms black, objects as dark green dots (orange: real placeables), ' +
-            'things as coloured marks, and a grid in metres with its numbers. North is up, east right. Fast: call it often.',
+            'things as coloured marks (an import’s own objects too; transitions outlined in yellow), and a grid in metres with its ' +
+            'numbers. North is up, east right. Fast: call it often.',
         input: {
             region: region.optional(),
             size: z.number().int().min(64).max(VIEW_MAX).optional().describe(`Longest side in pixels (default ${VIEW_SIZE})`),
@@ -246,7 +331,8 @@ export const TOOLS = {
         async run(ctx, args) {
             const a = areaOf(ctx);
             const colour = await ctx.lib.coloursOf(a.palette);
-            const m = drawMap(a, colour, args);
+            const originals = args.things === false ? [] : await originalsOf(ctx, a);
+            const m = drawMap(a, colour, { ...args, originals });
             return answer(
                 {
                     width: m.width,
@@ -263,10 +349,21 @@ export const TOOLS = {
     },
     inspect_region: {
         title: 'Inspect a region',
-        description: 'Numbers for a rectangle: ground height min, max and mean, textures by share, water, objects and things in it.',
+        description:
+            'Numbers for a rectangle: ground height min, max and mean, textures by share, water, and the objects, things and an ' +
+            'import’s own objects (originals) in it. An import’s baked pieces say their `kind` (tile: a tile’s fixed part, along ' +
+            'its cliffs; tree, plant, rock, structure, other), `size_m` (east, north, up) and textures.',
         input: { region },
         async run(ctx, { region: r }) {
-            return answer(inspect(areaOf(ctx), r));
+            const a = areaOf(ctx);
+            const objects = a.objects.filter(
+                o =>
+                    o.x >= Math.min(r.x0, r.x1) &&
+                    o.x <= Math.max(r.x0, r.x1) &&
+                    o.y >= Math.min(r.y0, r.y1) &&
+                    o.y <= Math.max(r.y0, r.y1),
+            );
+            return answer(inspect(a, r, await originalsOf(ctx, a), await piecesOf(ctx.lib, objects)));
         },
     },
     list_textures: {
@@ -331,11 +428,13 @@ export const TOOLS = {
     stroke: {
         title: 'Brush stroke',
         description:
-            'A brush stroke along `points`, as the editor’s brushes make one. raise and lower move the ground under the brush’s ' +
+            'A brush stroke: one dab of the brush at each of `points`, as the editor’s brushes make one (for a line, put the points no more than `radius` apart; far-apart points are separate dabs). raise and lower move the ground under the brush’s ' +
             'middle by 0.4 × strength m a point, less towards its rim (so a 6 m hill is 15 points on one spot at strength 1, or ' +
             '`repeat`); smooth evens it out; flatten pulls it to `flatten_to` m; paint lays `texture` (`softness` 0 hard to 1 soft ' +
             'edge; `turn` and `mirror` lay it turned); dig cuts a floor at `flatten_to` painted `texture`; chasm drops the ground away (`fill` true fills it in). ' +
-            'Objects standing on the ground it moves move up or down with it.',
+            'Objects standing on the ground it moves move up or down with it. On an imported area the cliffs are its ground, steep ' +
+            'and painted with the tile’s cliff texture, with the tile’s fixed rocks and rims along them at fixed heights: a stroke ' +
+            'that would move that ground is refused (it stretches the cliff and strands the rocks) unless `over_cliffs` is true.',
         input: {
             tool: z.enum(['raise', 'lower', 'smooth', 'flatten', 'paint', 'dig', 'chasm']),
             points: z.array(point).min(1).max(LIMITS.points),
@@ -348,9 +447,24 @@ export const TOOLS = {
             mirror,
             softness: z.number().min(0).max(1).optional(),
             fill: z.boolean().optional(),
+            over_cliffs: z
+                .boolean()
+                .optional()
+                .describe('Move the ground of an import’s cliffs anyway (default false: refused). Only when asked to reshape them.'),
         },
         async run(ctx, args) {
             const a = areaOf(ctx);
+            if (args.tool !== 'paint' && !args.over_cliffs) {
+                const tiles = cliffTilesUnder(a, args.points, args.radius);
+                if (tiles.length)
+                    return answer({
+                        error:
+                            `this ${args.tool} would move the cliffs of the imported tile(s) ${tiles.join(', ')}: an import’s cliffs ` +
+                            'are its steep ground, with the tile’s rocks fixed along them, so moving it stretches the cliff and leaves ' +
+                            'the rocks hanging or buried. Paint, place or work around them; over_cliffs: true only if asked to reshape them.',
+                        cliff_tiles: tiles,
+                    });
+            }
             const n = args.points.length * (args.repeat ?? 1);
             if (n > LIMITS.points) return answer({ error: `${n} points: at most ${LIMITS.points} in one stroke` });
             onArea(a, args.points, args.radius + (a.band?.offset ?? 0));
@@ -586,7 +700,9 @@ export const TOOLS = {
         description:
             'Cuts a sea bed beside a shore line through `anchors` (as draw_road’s), as the Draw tool’s Coast does: on its `sea` ' +
             'side (left or right, walking it from its first point), out to `width` metres, a `shelf` metres wide falling to a fifth ' +
-            'of `depth`, then on down to `depth` at its far edge. Its ends are square; the land side is left as it is. It may not ' +
+            'of `depth`, then on down to `depth` at its far edge. `depth` is metres cut under the ground at the line, not under the ' +
+            'water: give `floor_below_level` instead (with `level`) for a far edge that many metres under the water. Past each ' +
+            'end the bed eases out over `shelf` metres; the land side is left as it is. It may not ' +
             'cross itself. Dry, or with `level` holding water, as draw_stream’s, with the same refusals, but its sea runs on past ' +
             'the area’s edge into the band, out to sea. `texture` (`turn`, `mirror`) and `fade` paint its bed. With `id` (session_info’s coasts), that coast is cut anew. ' +
             'remove_stream takes it away.',
@@ -603,7 +719,18 @@ export const TOOLS = {
                 .max(99.375)
                 .optional()
                 .describe('Metres of shallow shelf, at least 0.625 m under the width (default: a third of it)'),
-            depth: z.number().min(0.25).max(10).describe('Metres at its far edge (0.25 to 10)'),
+            depth: z
+                .number()
+                .min(0.25)
+                .max(10)
+                .optional()
+                .describe('Metres cut under the ground at the line, at its far edge (0.25 to 10)'),
+            floor_below_level: z
+                .number()
+                .min(0.25)
+                .max(20)
+                .optional()
+                .describe('With level, in place of depth: its far edge this many metres under the water'),
             level: z.number().min(-1000).max(1000).optional().describe('The water’s height in metres; none: a dry bed'),
             texture: texture.optional().describe('A texture id from list_textures to paint the bed with; none: no paint'),
             turn,
@@ -616,8 +743,20 @@ export const TOOLS = {
                 .describe('Metres over which the bed’s paint fades at its edges (at most half its width)'),
             id: z.number().int().min(1).optional().describe('A coast to cut anew'),
         },
-        async run(ctx, { anchors, sea, width, shelf, depth, level, texture: t, turn: d, mirror: m, fade, id }) {
-            onArea(areaOf(ctx), anchors);
+        async run(ctx, { anchors, sea, width, shelf, depth, floor_below_level: below, level, texture: t, turn: d, mirror: m, fade, id }) {
+            const a = areaOf(ctx);
+            onArea(a, anchors);
+            if (below !== undefined) {
+                if (level === undefined) return answer({ error: 'floor_below_level needs level' });
+                // (a coast cuts under the ground at its line: the line's mean height less the floor wanted)
+                const shore = anchors.reduce((sum, p) => sum + a.groundAt(p.x, p.y), 0) / anchors.length;
+                depth = round(shore - (level - below), 2);
+                if (!(depth >= 0.25 && depth <= 10))
+                    return answer({
+                        error: `the line's ground is ${round(shore, 2)} m on average, so a floor ${below} m under ${level} needs a ${depth} m cut (0.25 to 10): move the line or change level`,
+                    });
+            }
+            if (depth === undefined) return answer({ error: 'give depth, or floor_below_level with level' });
             return editing(ctx, {
                 type: 'curve',
                 featureKind: 'stream',
@@ -898,19 +1037,23 @@ export const TOOLS = {
     },
     water_level: {
         title: 'Water level',
-        description: 'Sets body `body`’s level (its number in inspect_region’s water list).',
-        input: { body: z.number().int().min(0), level: z.number().finite().min(-100).max(200) },
-        async run(ctx, { body, level }) {
-            if (!areaOf(ctx).water[body]) return answer({ error: `no water body ${body}` });
-            return editing(ctx, { type: 'waterLevel', body, level });
+        description:
+            'Sets a body of water’s level: the one at (`x`, `y`), or the one with `id` (inspect_region’s water list; ids stay ' +
+            'the same when other water is drained).',
+        input: { ...whichWater, level: z.number().finite().min(-100).max(200) },
+        async run(ctx, args) {
+            const body = waterBody(areaOf(ctx), args);
+            if (typeof body === 'string') return answer({ error: body });
+            return editing(ctx, { type: 'waterLevel', body, level: args.level });
         },
     },
     water_drain: {
         title: 'Drain water',
-        description: 'Drains body `body`.',
-        input: { body: z.number().int().min(0) },
-        async run(ctx, { body }) {
-            if (!areaOf(ctx).water[body]) return answer({ error: `no water body ${body}` });
+        description: 'Drains a body of water: the one at (`x`, `y`), or the one with `id` (inspect_region’s water list).',
+        input: whichWater,
+        async run(ctx, args) {
+            const body = waterBody(areaOf(ctx), args);
+            if (typeof body === 'string') return answer({ error: body });
             return editing(ctx, { type: 'waterDrain', body });
         },
     },
@@ -1008,6 +1151,523 @@ export const TOOLS = {
                 solid: args.solid ?? true,
                 models,
                 points: args.points.map(p => ({ x: p.x, y: p.y, dt: 0.1 })),
+            });
+        },
+    },
+    edit_by_rule: {
+        title: 'Edit by rule',
+        description:
+            'Paints, raises, lowers or scatters wherever the ground meets conditions, instead of along a stroke: the ground decides ' +
+            'where, as it does in nature. Each condition in `where` is a range `{ min?, max?, soft? }` of something the ground has: ' +
+            '`slope` (degrees), `height` (m), `water` (m from water 0.1 m deep or more; 0 in it, so min 0.5 keeps out of it), ' +
+            '`cliff` (m from ground steeper than 45°, above it as well as below: add a `height` range for its foot alone), `objects` (m from an object, or only `models`), `texture` (m from ground ' +
+            'painted one of `ids`; 0 on it), and on an import `original` (m from ground its original tiles had as one of ' +
+            '`surfaces`: dirt for its old roads, sand for its beaches; 0 on it). A sample outside any range is left alone; `soft` ' +
+            '(in the range’s unit) eases it in from the range’s edge, so edges blend. `noise` breaks it into patches: `scale` m ' +
+            'across, keeping `cover` (0 to 1) of the ground. `region` limits it to a rectangle. Examples: long grass on low damp ' +
+            'ground (water { min: 1, max: 10, soft: 4 }, slope { max: 15 }, original { surfaces: [grass], max: 0 }, noise { scale: ' +
+            '12, cover: 0.6 }); dirt worn beside a road (original { surfaces: [dirt], min: 0.3, max: 1.5, soft: 1 }); rocks at ' +
+            'cliff feet (cliff { max: 3 }, slope { max: 30 }, height { max: the ground below }); trees in clumps (noise { scale: 25, cover: 0.3 }). On an import a ' +
+            'rule keeps off what was built (ground of wood, metal, carpet or paving stone: docks, decks, squares; the stone at ' +
+            'its cliffs’ feet is rock, not kept off) unless `over_built`; paint keeps off its cliff faces and raise and lower 3 m ' +
+            'from its cliffs unless `over_cliffs`. The answer says how much ground it covered and kept off, and a scatter how many ' +
+            'it placed, where, and why it skipped the rest: look_around after.',
+        input: {
+            action: z.enum(['paint', 'raise', 'lower', 'scatter']),
+            where: z
+                .object({
+                    slope: range.optional(),
+                    height: range.optional(),
+                    water: range.optional(),
+                    cliff: range.optional(),
+                    objects: range.extend({ models: z.array(z.string().min(1).max(32)).max(24).optional() }).optional(),
+                    texture: range.extend({ ids: z.array(texture).min(1).max(12) }).optional(),
+                    original: range
+                        .extend({
+                            surfaces: z
+                                .array(z.enum(Object.keys(SURFACES)))
+                                .min(1)
+                                .max(8),
+                        })
+                        .optional()
+                        .describe('An import only: metres from ground its original tiles walked as one of `surfaces`'),
+                })
+                .strict()
+                .optional(),
+            noise: z
+                .object({
+                    scale: z.number().min(1).max(500).describe('Metres across a patch'),
+                    cover: z.number().min(0).max(1).describe('Share of the ground kept'),
+                    soft: z.number().min(0.01).max(0.5).optional().describe('How soft the patches’ edges are (default 0.15)'),
+                    seed: z
+                        .number()
+                        .int()
+                        .min(0)
+                        .max(2 ** 31 - 1)
+                        .optional(),
+                })
+                .optional(),
+            region: region.optional(),
+            texture: texture.optional(),
+            turn,
+            mirror,
+            strength: z.number().min(0.05).max(1).optional().describe('paint: how fully it covers where the rule holds (default 1)'),
+            amount: z.number().min(0.05).max(20).optional().describe('raise and lower: metres where the rule holds fully'),
+            models: z.array(z.string().min(1).max(32)).max(12).optional(),
+            density: z.number().min(0.1).max(60).optional().describe('scatter: objects per 100 m² where the rule holds fully (default 4)'),
+            min_scale: z.number().min(0.4).max(2).optional(),
+            max_scale: z.number().min(0.4).max(2).optional(),
+            seed: z
+                .number()
+                .int()
+                .min(0)
+                .max(2 ** 31 - 1)
+                .optional(),
+            solid: z.boolean().optional(),
+            steep: z.boolean().optional(),
+            over_cliffs: z.boolean().optional(),
+            over_built: z.boolean().optional().describe('On an import, also edit its built ground (docks, decks, paving)'),
+        },
+        async run(ctx, args) {
+            const a = areaOf(ctx);
+            const where = structuredClone(args.where ?? {});
+            const n = a.nx * a.ny;
+            // (an import's ground is one picture to the editor: its original tiles say what was planks, paving or road)
+            const ground = await originalGround(ctx, a);
+            if (where.original) {
+                if (!ground) return answer({ error: 'original is for an imported area' });
+                if (!ground.rows) return answer({ error: `the engine can't say what this import's ground was: ${ground.why}` });
+                const rows = new Set(where.original.surfaces.map(x => SURFACES[x]));
+                const { surfaces: _, ...r } = where.original;
+                delete where.original;
+                where.samples = { ...r, bits: sampleBits(n, k => rows.has(ground.rows[k])) };
+            }
+            // (what a rule keeps off on an import: what its tiles built, and for paint their cliff faces, which stretch a texture.
+            // Their cliffs' feet are walked as stone too: stone within CLIFF_FOOT m of a cliff is rock, not paving.)
+            let keep = null;
+            if (isImport(a)) {
+                const steep = slopes(a);
+                const face = k => steep[k] >= CLIFF_SLOPE;
+                const fromCliff = distances(a.nx, a.ny, face);
+                const built = new Set(BUILT.map(x => SURFACES[x]));
+                const isBuilt = k =>
+                    !args.over_built &&
+                    !!ground?.rows &&
+                    built.has(ground.rows[k]) &&
+                    !(ground.rows[k] === SURFACES.stone && fromCliff[k] <= CLIFF_FOOT);
+                const off = k => isBuilt(k) || (args.action === 'paint' && !args.over_cliffs && face(k));
+                let any = false;
+                const bits = sampleBits(n, k => {
+                    const v = off(k);
+                    any ||= v;
+                    return v;
+                });
+                if (any) keep = bits;
+            }
+            const moves = args.action === 'raise' || args.action === 'lower';
+            // (an import's cliffs are its ground with the tile's rocks fixed along them: the rule keeps off them)
+            if (moves && isImport(a) && !args.over_cliffs && !(where.cliff?.min >= 3))
+                where.cliff = { ...where.cliff, min: 3, soft: where.cliff?.soft ?? 2 };
+            if (where.cliff && where.cliff.max != null && where.cliff.min != null && where.cliff.max < where.cliff.min)
+                return answer({
+                    error: `on an import, raise and lower keep 3 m from its cliffs: cliff max ${where.cliff.max} leaves nothing (over_cliffs if asked to reshape them)`,
+                });
+            const cmd = { type: 'rule', action: args.action, where };
+            if (keep) cmd.keep = keep;
+            if (args.noise) cmd.noise = { ...args.noise, seed: args.noise.seed ?? Math.floor(Math.random() * 2 ** 31) };
+            if (args.region) cmd.region = args.region;
+            if (args.action === 'paint') {
+                if (!args.texture) return answer({ error: 'paint needs a texture' });
+                cmd.texture = laid(args.texture, args.turn, args.mirror);
+                cmd.strength = args.strength ?? 1;
+            } else if (args.turn !== undefined || args.mirror !== undefined)
+                return answer({ error: `turn and mirror are for paint, not ${args.action}` });
+            if (moves) {
+                if (!args.amount) return answer({ error: `${args.action} needs an amount` });
+                cmd.amount = args.amount;
+            }
+            if (args.action === 'scatter') {
+                if (!args.models?.length) return answer({ error: 'scatter needs models' });
+                const models = [];
+                for (const m of args.models) {
+                    const row = await ctx.lib.placeable(m);
+                    if (!row) return answer({ error: `no placeable with model ${m}: list_placeables names them` });
+                    models.push({ model: m, appearance: row.row, base: await ctx.lib.base(m) });
+                }
+                Object.assign(cmd, {
+                    models,
+                    density: args.density ?? 4,
+                    min: args.min_scale ?? 0.8,
+                    max: args.max_scale ?? 1.25,
+                    seed: args.seed ?? Math.floor(Math.random() * 2 ** 31),
+                    solid: args.solid ?? true,
+                    steep: args.steep ?? true,
+                });
+            }
+            // (how much ground the rule takes, from this copy before it is sent: an empty rule is said so, not sent)
+            const { weights, rect } = ruleWeights(a, cmd);
+            const free = keep ? ruleWeights(a, { ...cmd, keep: undefined }).weights : null;
+            let full = 0,
+                some = 0,
+                kept = 0;
+            if (rect)
+                for (let j = rect.j0; j <= rect.j1; j++)
+                    for (let i = rect.i0; i <= rect.i1; i++) {
+                        const k = j * a.nx + i;
+                        const w = weights[k];
+                        if (w > 0.002) some++;
+                        if (w > 0.95) full++;
+                        if (free && free[k] > 0.002 && !(w > 0.002)) kept++;
+                    }
+            const m2 = SPACING * SPACING;
+            const keptNote = kept ? { kept_off_m2: Math.round(kept * m2) } : {};
+            if (!some)
+                return answer({ changed: false, seq: null, error: 'no ground meets these conditions: nothing was changed', ...keptNote });
+            const r = await ctx.p.edit(cmd);
+            const v = edited(a, r);
+            return answer({
+                ...v,
+                covers_m2: { fully: Math.round(full * m2), partly: Math.round((some - full) * m2) },
+                ...keptNote,
+                ...(r.result?.skipped
+                    ? {
+                          placed: r.result.added?.length ?? 0,
+                          skipped: { near_a_thing: r.result.skipped.near, too_steep: r.result.skipped.steep },
+                          placed_within: spread(r.result.added ?? []),
+                      }
+                    : {}),
+                ...(cmd.noise ? { noise_seed: cmd.noise.seed } : {}),
+                ...(cmd.seed != null ? { seed: cmd.seed } : {}),
+            });
+        },
+    },
+    rebuild_brief: {
+        title: 'Rebuild brief',
+        description:
+            'For rebuilding an imported area rather than reworking it: what must stay joined up and what the area is like, so new ' +
+            'landscape keeps its spirit. `transitions` lead to other areas: each must stay, on its `edge` (it meets the next area ' +
+            'there). The other originals (doors, waypoints, creatures, placeables, sounds, triggers) and the tiles’ `structures` ' +
+            'may move within reason. `character` is the original look: tileset, ground textures by share, what its pieces were ' +
+            'made of, its light and fog. `layout` is a tile to a cell, north row first (~ deep water, - shallows, ^ cliff, . land), ' +
+            'with each cell’s height. Then: clear_for_rebuild, landscape it (draw_coast, draw_cliff, draw_stream, draw_road to ' +
+            'every transition and door, draw_forest_edge, edit_by_rule, scatter), move_originals where the new ground wants them, ' +
+            'and check_paths until every transition joins.',
+        input: {},
+        async run(ctx) {
+            const a = areaOf(ctx);
+            if (!isImport(a)) return answer({ error: 'a rebuild is for an imported area: this one was made in the Landscaper' });
+            const raw = await placedOriginals(ctx, a);
+            const told = new Map((await originalsOf(ctx, a)).map(d => [d.key, d]));
+            const ground = await originalGround(ctx, a);
+            const pieces = await piecesOf(ctx.lib, a.objects);
+            const at = g => ({ x: round(g.x, 1), y: round(g.y, 1) });
+            const others = kind =>
+                raw
+                    .filter(g => g.kind === kind && !leadsAway(g))
+                    .map(g => ({ key: g.key, tag: g.tag || undefined, name: g.name || undefined, model: g.model || undefined, ...at(g) }));
+            const objectOf = new Map(a.objects.map(o => [o.id, o]));
+            const kinds = {};
+            for (const [id, p] of pieces) {
+                kinds[p.kind] ??= { count: 0, textures: {} };
+                const k = kinds[p.kind];
+                k.count++;
+                for (const t of p.textures) k.textures[t] = (k.textures[t] ?? 0) + 1;
+                if (p.kind === 'structure') {
+                    k.list ??= [];
+                    k.list.push({ id, ...at(objectOf.get(id)), size_m: p.size_m, textures: p.textures.slice(0, 4) });
+                }
+            }
+            const top = (o, n) =>
+                Object.entries(o)
+                    .sort((p, q) => q[1] - p[1])
+                    .slice(0, n)
+                    .map(([t]) => t);
+            const samples = (ground?.textures ?? []).reduce((s, t) => s + t.samples, 0) || 1;
+            return answer({
+                area: a.name,
+                size_m: { east: a.sizeX, north: a.sizeY },
+                transitions: raw.filter(leadsAway).map(g => ({ ...told.get(g.key), edge: edgeOf(a, g.x, g.y) ?? 'inside' })),
+                doors: others('door'),
+                waypoints: others('waypoint'),
+                triggers: others('trigger'),
+                sounds: others('sound'),
+                placeables: others('placeable'),
+                creatures: others('creature').map(({ name, ...c }) => ({ name, ...c })),
+                structures: kinds.structure?.list ?? [],
+                character: {
+                    tileset: ground?.tileset ?? null,
+                    ground: (ground?.textures ?? []).slice(0, 10).map(t => ({
+                        texture: t.name,
+                        walks_as: surfaceName(t.surface),
+                        share: `${Math.round((100 * t.samples) / samples)}%`,
+                    })),
+                    pieces: Object.fromEntries(Object.entries(kinds).map(([k, v]) => [k, { count: v.count, made_of: top(v.textures, 5) }])),
+                    atmosphere: a.atmosphere,
+                },
+                layout: layout(a),
+                edge_band_m: EDGE_BAND,
+            });
+        },
+    },
+    clear_for_rebuild: {
+        title: 'Clear for rebuild',
+        description:
+            'Clears an imported area for a rebuild: its tiles’ ground is painted over with `ground_texture` and their baked pieces ' +
+            '(tile rims, trees, rocks, structures) are taken out, but for the pieces in `keep_pieces` (ids: rebuild_brief lists ' +
+            'the structures). Its originals (doors, transitions, creatures, placeables) and their scripts stay, set on the new ' +
+            'ground (one on a deck or a table comes down to it: move_originals them where they belong). `smooth_m` rounds ' +
+            'off the tiles’ steps and terraces over that many metres, keeping the big shape (default 6; 0 keeps the heights). ' +
+            'The kept pieces keep their height from then on, whatever is done to the ground under them, and the smoothing ' +
+            `leaves the ground under them and ${HELD_MARGIN} m round them. The band past the edge is filled again from the new ground ` +
+            '(refill_band), after the import’s water, a body a tile, is joined into whole seas that run on past it. Undo takes it back in as many steps as it says. The export then builds every tile anew as the ' +
+            'Landscaper’s.',
+        input: {
+            ground_texture: texture,
+            smooth_m: z.number().min(0).max(30).optional(),
+            keep_pieces: z.array(z.number().int().min(0)).max(1000).optional(),
+        },
+        async run(ctx, args) {
+            const a = areaOf(ctx);
+            const refused = purgeRefusal(a);
+            if (refused) return answer({ error: refused });
+            if (!(await ctx.lib.textures()).some(t => t.id === args.ground_texture))
+                return answer({ error: `no texture ${args.ground_texture}: list_textures names them` });
+            const src = await ctx.engine.get(`/api/legacy-tiles?name=${encodeURIComponent(importOf(a))}`);
+            if (src.status !== 200) return answer({ error: src.body.error ?? `the engine answered ${src.status}` });
+            const plan = planPurge(a, src.body, { grass: args.ground_texture, scenery: true });
+            if (plan.refused) return answer({ error: plan.refused });
+            const keep = new Set(args.keep_pieces ?? []);
+            const pieces = await piecesOf(ctx.lib, a.objects);
+            let steps = 0;
+            const removed = {};
+            if (plan.command) {
+                plan.command.objects = plan.command.objects.filter(o => !keep.has(o.id));
+                for (const o of plan.command.objects) {
+                    const k = pieces.get(o.id)?.kind ?? 'other';
+                    removed[k] = (removed[k] ?? 0) + 1;
+                }
+                const r = await ctx.p.edit(plan.command);
+                if (!r.changed) return answer({ error: r.error ?? 'the clearing was not taken' });
+                steps++;
+            }
+            // (a kept dock or deck keeps its height whatever is done to the ground under it later)
+            const held = a.objects.filter(o => keep.has(o.id));
+            if (held.length) {
+                const r = await ctx.p.edit({
+                    type: 'set',
+                    changes: held.map(o => ({ path: ['objects', { id: o.id }, 'fixed'], value: true })),
+                });
+                if (!r.changed) return answer({ error: r.error ?? 'holding the kept pieces was not taken', undo_steps: steps });
+                steps++;
+            }
+            const smooth = args.smooth_m ?? 6;
+            if (smooth > 0) {
+                const boxes = [];
+                for (const o of held) {
+                    const m = await ctx.lib.model(o.model);
+                    boxes.push(m?.min ? boxOf(o, m) : { x0: o.x - 5, y0: o.y - 5, x1: o.x + 5, y1: o.y + 5 });
+                }
+                const soft = smoothed(a.heights, a.nx, a.ny, Math.max(1, Math.round(smooth / SPACING)));
+                const h = boxes.length ? heldUnder(a.heights, soft, a.nx, boxes, HELD_MARGIN) : soft;
+                const r = await ctx.p.edit({ type: 'heights', heights: toBase64(new Uint8Array(h.buffer)) });
+                if (!r.changed) return answer({ error: r.error ?? 'the smoothing was not taken', undo_steps: steps });
+                steps++;
+            }
+            // (the import's sea, a body a tile held to its tile, joined into whole seas that run on past the edge)
+            const tiled = a.water.filter(b => b.bounds).length;
+            if (tiled) {
+                const r = await ctx.p.edit({ type: 'waterJoin' });
+                if (!r.changed) return answer({ error: r.error ?? 'joining the water was not taken', undo_steps: steps });
+                steps++;
+            }
+            // (an original keeps the height it had over the old ground unless moved: each is moved where it is, onto the new ground)
+            const placed = (await placedOriginals(ctx, a)).map(g => ({
+                key: g.key,
+                x: g.x,
+                y: g.y,
+                bearing: g.bearing ?? 0,
+                ...(Array.isArray(g.outline) && g.outline.length > 2 ? { outline: g.outline } : {}),
+            }));
+            if (placed.length) {
+                const r = await ctx.p.edit({ type: 'moveMany', originals: placed });
+                if (!r.changed)
+                    return answer({ error: r.error ?? 'setting the originals on the new ground was not taken', undo_steps: steps });
+                steps++;
+            }
+            // (the scenery past the edge goes on with the new ground, not the old tiles')
+            let halo = false;
+            if (a.band) {
+                const r = await ctx.p.edit({ type: 'bandFill' });
+                if (!r.changed) return answer({ error: r.error ?? 'refilling the band was not taken', undo_steps: steps });
+                halo = true;
+                steps++;
+            }
+            return answer({
+                changed: steps > 0,
+                originals_grounded: placed.length,
+                pieces_held: held.length,
+                water_bodies_joined: tiled ? { tile_bodies: tiled, now: a.water.length } : undefined,
+                band_refilled: halo,
+                repainted_m2: Math.round(plan.ground.samples * SPACING * SPACING),
+                removed,
+                kept: [...plan.kept.map(k => ({ id: k.id, why: k.why })), ...[...keep].map(id => ({ id, why: 'keep_pieces' }))],
+                smoothed_m: smooth,
+                undo_steps: steps,
+                next: 'look_around, then landscape it; refill_band and check_paths before you are done',
+            });
+        },
+    },
+    refill_band: {
+        title: 'Refill the band',
+        description:
+            'Grows the band past the area’s edge (the scenery the game shows beyond it, 50 m out) again from the ground near ' +
+            'the edge as it is now: its slopes going on and levelling off, its paint’s patches going on as patches, its water ' +
+            'running on. Do it when a rebuild’s edge is done, so the scenery past it goes on with the new land and sea. What was ' +
+            'shaped in the band before (a coast’s sea drawn out past the edge) is replaced. One undo step.',
+        input: {},
+        async run(ctx) {
+            if (!areaOf(ctx).band) return answer({ error: 'this area has no band (a cave or an interior has none)' });
+            return editing(ctx, { type: 'bandFill' });
+        },
+    },
+    move_originals: {
+        title: 'Move originals',
+        description:
+            'Moves an imported area’s own doors, waypoints, creatures, placeables, sounds and triggers (by `key`, from ' +
+            'rebuild_brief or session_info) to new places, as one change: where the new landscape wants them. A transition ' +
+            `stays within ${EDGE_BAND} m of the edge it was on, since it meets the next area there. A trigger’s outline moves ` +
+            'with it.',
+        input: {
+            moves: z
+                .array(z.object({ key: z.string().min(1).max(200), x: metres, y: metres, bearing_deg: bearing.optional() }))
+                .min(1)
+                .max(200),
+        },
+        async run(ctx, { moves }) {
+            const a = areaOf(ctx);
+            const raw = new Map((await placedOriginals(ctx, a)).map(g => [g.key, g]));
+            const list = [];
+            for (const m of moves) {
+                const g = raw.get(m.key);
+                if (!g) return answer({ error: `no original ${m.key} in the area (taken out, or not this area’s)` });
+                onArea(a, [m]);
+                if (leadsAway(g)) {
+                    const was = edgeOf(a, g.x, g.y);
+                    if (was && edgeOf(a, m.x, m.y) !== was)
+                        return answer({
+                            error: `${g.tag || m.key} leads to another area from the ${was} edge: keep it within ${EDGE_BAND} m of it`,
+                        });
+                }
+                const dx = m.x - g.x,
+                    dy = m.y - g.y;
+                const e = {
+                    key: m.key,
+                    x: round(m.x),
+                    y: round(m.y),
+                    bearing: m.bearing_deg === undefined ? (g.bearing ?? 0) : rad(m.bearing_deg),
+                };
+                if (Array.isArray(g.outline) && g.outline.length > 2) e.outline = g.outline.map(([x, y]) => [round(x + dx), round(y + dy)]);
+                list.push(e);
+            }
+            return editing(ctx, { type: 'moveMany', originals: list });
+        },
+    },
+    remove_originals: {
+        title: 'Remove originals',
+        description:
+            'Takes an imported area’s own placeables, creatures, waypoints, sounds or doors out (by `key`), as one change. ' +
+            'Transitions to other areas can’t be taken out: move them instead. Their scripts may name what you take out: prefer ' +
+            'moving.',
+        input: { keys: z.array(z.string().min(1).max(200)).min(1).max(500) },
+        async run(ctx, { keys }) {
+            const a = areaOf(ctx);
+            const raw = new Map((await placedOriginals(ctx, a)).map(g => [g.key, g]));
+            for (const k of keys) {
+                const g = raw.get(k);
+                if (!g) return answer({ error: `no original ${k} in the area` });
+                if (leadsAway(g)) return answer({ error: `${g.tag || k} leads to another area: it stays (move_originals moves it)` });
+            }
+            return editing(ctx, { type: 'removeMany', originals: keys });
+        },
+    },
+    check_paths: {
+        title: 'Check paths',
+        description:
+            'The engine’s path check of your copy of the area, as the export runs it: a player’s clicks between places across ' +
+            'it, and whether every transition and door can be walked to from the others: `all_joined`, and for each its group ' +
+            '(one group: all joined; a door counts as reached from ground within 4 m of it), the Landscaper’s own waypoints, ' +
+            'transition triggers and entrances among them. `apart_from_most` names those cut off from the rest. `waypoints_apart` ' +
+            'lists waypoints the transitions don’t reach (a bird’s perch may be meant so). `failed_routes` says where routes stopped. Takes a few ' +
+            'seconds; saves nothing.',
+        input: {},
+        async run(ctx) {
+            const a = areaOf(ctx);
+            const raw = await placedOriginals(ctx, a);
+            // (an import's own doors and transitions aren't the check's places: a waypoint where a player stands to use each,
+            // in the copy sent only)
+            const marks = [];
+            const extra = [];
+            let id = Math.max(a.nextThingId, 1) + 100000;
+            for (const g of raw) {
+                if (!(leadsAway(g) || g.kind === 'door' || g.kind === 'waypoint')) continue;
+                const name = g.tag || g.key;
+                approaches(a, g).forEach(([x, y], n) => {
+                    const tag = `ls_chk_${marks.length}_${n}`;
+                    extra.push({ id: id++, kind: 'waypoint', blueprint: '', x, y, bearing: 0, tag });
+                    marks.push({ tag, name, kind: leadsAway(g) ? `transition (${g.kind})` : g.kind });
+                });
+            }
+            const { query, body } = checkRequest(a, extra);
+            const t0 = Date.now();
+            const r = await ctx.engine.check(query, body);
+            if (r.status !== 200) return answer({ error: r.body.error ?? `the engine answered ${r.status}` });
+            const rep = r.body;
+            const points = rep.fixed?.points ?? [];
+            const index = new Map(points.map((p, k) => [p.tag, k]));
+            const pairs = (rep.fixed?.joined ?? [])
+                .map(([p, q]) => [index.get(p), index.get(q)])
+                .filter(([p, q]) => p != null && q != null);
+            const group = groupsOf(points.length, pairs);
+            // (each original: its best side, on the walkmesh first, then in the biggest group)
+            const size = {};
+            for (const gnum of group) size[gnum] = (size[gnum] ?? 0) + 1;
+            const by = new Map();
+            for (const m of marks) {
+                const k = index.get(m.tag);
+                const p = k == null ? null : points[k];
+                const v = { name: m.name, kind: m.kind, on_walkmesh: !!p?.walkmesh, group: p?.walkmesh ? group[k] : null, at: p?.at };
+                const was = by.get(m.name);
+                const better = !was || (v.on_walkmesh && !was.on_walkmesh) || (v.group && was.group && size[v.group] > size[was.group]);
+                if (better) by.set(m.name, v);
+            }
+            // (the Landscaper's own places the check knows by their tags: waypoints, transition triggers, entrances, the start)
+            points.forEach((p, k) => {
+                if (p.tag?.startsWith('ls_chk_')) return;
+                const t = a.things.find(t => t.tag === p.tag);
+                const kind =
+                    t?.kind === 'waypoint' ? 'waypoint' : t?.kind === 'trigger' ? 'transition (trigger, added)' : 'entrance or start';
+                by.set(`own:${p.tag}`, { name: p.tag, kind, on_walkmesh: !!p.walkmesh, group: p.walkmesh ? group[k] : null, at: p.at });
+            });
+            const places = [...by.values()].map(v => ({ ...v, at: v.at?.map(c => round(c, 1)) }));
+            // (what a player must reach: the transitions and doors; a waypoint may be a bird's perch or a spawn point)
+            const must = places.filter(p => p.kind !== 'waypoint');
+            const groups = new Set(must.map(p => p.group));
+            // (the group most of them share: one transition cut off mustn't make every waypoint look apart)
+            const count = {};
+            for (const p of must) if (p.group) count[p.group] = (count[p.group] ?? 0) + 1;
+            const main = Object.keys(count).sort((x, y) => count[y] - count[x])[0] ?? null;
+            const failed = (rep.warnings ?? []).filter(w => w.kind === 'failed_route' || w.type === 'failed_route');
+            return answer({
+                all_joined: must.every(p => p.on_walkmesh && p.group) && groups.size <= 1,
+                routes: rep.routes,
+                transitions_and_doors: must,
+                apart_from_most: must.filter(p => String(p.group) !== main).map(p => p.name),
+                waypoints_apart: places
+                    .filter(p => p.kind === 'waypoint' && String(p.group) !== main)
+                    .map(p => ({ name: p.name, at: p.at, on_walkmesh: p.on_walkmesh })),
+                failed_routes: failed.slice(0, 8),
+                other_warnings: (rep.warnings ?? []).length - failed.length,
+                took_s: round((Date.now() - t0) / 1000, 1),
             });
         },
     },
@@ -1174,6 +1834,243 @@ export const TOOLS = {
                 messages: r.messages.map(m => ({ by: m.by, kind: m.kind, text: m.text, at: new Date(m.at).toISOString() })),
                 timed_out: r.timedOut,
             });
+        },
+    },
+    look_around: {
+        title: 'Look around',
+        description:
+            'Pictures of your copy of the area from cameras you place, as the editor’s 3D view draws it: its ground, water, ' +
+            'objects and the import’s own doors and placeables, in the area’s light. Fast (a fraction of a second a picture once ' +
+            'the first has loaded the area’s models): look after every change. Each shot stands at `from`, `height` m above the ' +
+            'ground there, and looks at `to`. A height of 1.7 is a person’s eye: judge a path, a shore or a meadow from there, ' +
+            'as someone walking it sees it. 8 to 15 m is about where the game’s camera sits behind a player. Higher shows more ' +
+            'and less of what it is like to be there. It is the editor’s drawing, not the game’s: look_in_game for that.',
+        input: {
+            shots: z
+                .array(
+                    z.object({
+                        from: point,
+                        to: point,
+                        height: z.number().min(0.3).max(300).optional().describe('Metres above the ground at `from` (default 1.7)'),
+                        fov: z.number().min(10).max(120).optional().describe('Degrees, top to bottom (default 60)'),
+                    }),
+                )
+                .min(1)
+                .max(8),
+            width: z.number().int().min(256).max(1600).optional().describe('Pixels (default 1024)'),
+            height: z.number().int().min(256).max(1200).optional().describe('Pixels (default 640)'),
+        },
+        async run(ctx, args) {
+            const a = areaOf(ctx);
+            for (const s of args.shots) onArea(a, [s.from, s.to], 0);
+            ctx.looker ??= new Looker(ctx.engine.base);
+            const t = Date.now();
+            const shots = args.shots.map(s => ({
+                from: { ...s.from, height: s.height ?? 1.7 },
+                to: { ...s.to, height: 1.2 },
+                fov: s.fov ?? 60,
+            }));
+            let r;
+            try {
+                r = await ctx.looker.shots(a, `${a.name}:${ctx.p.share.seq}:${ctx.p.share.pid}`, shots, {
+                    width: args.width,
+                    height: args.height,
+                });
+            } catch (err) {
+                return answer({ error: err.message });
+            }
+            return answer(
+                {
+                    seq: ctx.p.share.seq,
+                    took_s: round((Date.now() - t) / 1000, 1),
+                    ...(r.complete ? {} : { note: 'some textures or models had not arrived: those may be missing from the pictures' }),
+                    ...(ctx.looker.gl?.kind === 'software' ? { note_gl: 'no GPU: drawn in software, a few seconds a picture' } : {}),
+                    shots: args.shots.map(s => ({ from: s.from, to: s.to, height: s.height ?? 1.7 })),
+                },
+                r.pictures.map(b => ({ data: b.toString('base64'), mimeType: 'image/jpeg' })),
+            );
+        },
+    },
+    references: {
+        title: 'The area’s reference pictures',
+        description:
+            'The pictures the people gave the area to build it by (the editor’s Underlay panel, or add_reference): a `look to ' +
+            'match` is a photo of what the area should feel like, with a `note` of what to take from it; a `map on the ground` ' +
+            'is a sketch or map laid over the area to trace, with where it lies (`centre` and `size` in metres, `turn` in ' +
+            'degrees). Look at them before you plan, follow the maps’ paths and places, and judge your own pictures against ' +
+            'the looks. review_area shows the looks again beside its pictures.',
+        input: {},
+        async run(ctx) {
+            const a = areaOf(ctx);
+            const list = picturesOf(a);
+            if (!list.length)
+                return answer({
+                    pictures: [],
+                    note: 'The area has no reference pictures. Ask the people for some if a look was asked for.',
+                });
+            const { images, missing } = await pictureImages(ctx, a, list);
+            return answer({ pictures: list, ...(missing.length ? { not_shown: missing } : {}) }, images);
+        },
+    },
+    add_reference: {
+        title: 'Add a reference picture',
+        description:
+            'Keeps a picture (PNG, JPEG, GIF or WebP, a file on this machine) with the area, where everyone in the session ' +
+            'sees it in the Underlay panel and you get it back from references and review_area. `look` (the default): a ' +
+            'picture of what the area should look like, not laid on the ground; say in `note` what to take from it. ' +
+            '`look: false`: a map or sketch laid over the whole area, to be moved and scaled in the editor. Use it for ' +
+            'pictures a person gave you outside the session, so they stay with the area.',
+        input: {
+            path: z.string().min(1).max(1024).describe('The picture’s file, an absolute path on the machine this server runs on'),
+            look: z.boolean().optional().describe('A look to match (default) or, false, a map laid on the ground'),
+            note: z.string().max(NOTE_MAX).optional().describe('What to take from it: “the hedged lanes”, “round doors in the hills”'),
+            name: z.string().max(120).optional().describe('A short name for it (default the file’s)'),
+        },
+        async run(ctx, { path, look = true, note, name }) {
+            const a = areaOf(ctx);
+            if ((a.underlays ?? []).length >= PICTURES_MAX) return answer({ error: `the area keeps at most ${PICTURES_MAX} pictures` });
+            let bytes;
+            try {
+                bytes = await readFile(path);
+            } catch (err) {
+                return answer({ error: `can't read ${path}: ${err.code ?? err.message}` });
+            }
+            if (bytes.length > KEPT_MAX) return answer({ error: `${path} is over ${KEPT_MAX >> 20} MB: make it smaller first` });
+            const img = imageOf(bytes);
+            if (!img?.w || !img?.h) return answer({ error: `${path} isn't a PNG, JPEG, GIF or WebP picture` });
+            const id = newPictureId();
+            const put = await ctx.engine.putPicture(picturePath(a.name, id), bytes);
+            if (put.status >= 300) return answer({ error: put.body.error ?? `the engine answered ${put.status}` });
+            // (laid over the whole area, as large as fits, as the editor lays a new one)
+            const aspect = img.w / img.h;
+            let w = a.sizeX,
+                h = w / aspect;
+            if (h > a.sizeY) {
+                h = a.sizeY;
+                w = h * aspect;
+            }
+            const value = {
+                x: a.sizeX / 2,
+                y: a.sizeY / 2,
+                w,
+                h,
+                angle: 0,
+                opacity: 0.6,
+                shown: true,
+                name: (name || path.split(/[\\/]/).pop()).slice(0, 120),
+                ...(look ? { look: true } : {}),
+                ...(note?.trim() ? { note: note.trim() } : {}),
+            };
+            const r = await editing(ctx, { type: 'picture', action: 'put', id, value });
+            const done = JSON.parse(r.content[0].text);
+            return answer({ ...done, picture: { id, kind: look ? 'look to match' : 'map on the ground', pixels: [img.w, img.h] } });
+        },
+    },
+    review_area: {
+        title: 'Review the area',
+        description:
+            'Reviews your copy of the area as a player would find it, before you call the work done: pictures at a person’s eye ' +
+            'on the way to each transition, past each edge (the scenery the game shows beyond it) and along the roads, and ' +
+            'checks your own pictures may not show: the band past the edge in streaks, objects floating or buried, steep ' +
+            'faces with no rock on them, ground with one texture and nothing in it, and the path check. It also checks what ' +
+            'the game itself will make of the area, which no picture here shows: its sky as the module’s tables give it (a ' +
+            'row with no model is no sky, only the fog’s colour), where each door and transition leads, and models the ' +
+            'engine can’t load (`game`). The area’s looks to match (references) come after its pictures, to judge them ' +
+            'against (`compare_with`). `problems` lists ' +
+            'what it found. Look at every picture as someone standing there and say what they would object to; fix it and ' +
+            'review again. Takes several seconds; saves nothing.',
+        input: {},
+        async run(ctx) {
+            const a = areaOf(ctx);
+            const t0 = Date.now();
+            const catalog = new Map((await ctx.lib.textures()).map(t => [t.id, t.category]));
+            const raw = await placedOriginals(ctx, a);
+            const ways = raw.filter(g => leadsAway(g) || g.kind === 'door').map(g => ({ name: g.tag || g.key, x: g.x, y: g.y }));
+            for (const t of a.things)
+                if (t.kind === 'trigger' && t.fields?.LinkedTo && Number.isFinite(t.x)) ways.push({ name: t.tag, x: t.x, y: t.y });
+            const roads = a.curves.filter(c => c.featureKind === 'road');
+            const streaks = bandStreaks(a),
+                boxes = new Map();
+            for (const o of a.objects)
+                if (!o.fixed && !String(o.model).startsWith('@import:') && !boxes.has(o.model))
+                    boxes.set(o.model, await ctx.lib.model(o.model));
+            const off = offGround(a, o => (boxes.get(o.model)?.min ? boxes.get(o.model) : null)),
+                faces = steepFaces(a, id => catalog.get(id)),
+                empty = emptyCells(a);
+            const paths = JSON.parse((await TOOLS.check_paths.run(ctx, {})).content[0].text);
+            const gc = await ctx.engine.gameCheck(a.name, gameCheckBody(a, raw));
+            const game =
+                gc.status === 200
+                    ? { findings: gc.body.findings ?? [], skipped: gc.body.skipped ?? [] }
+                    : { findings: [], skipped: [`the game check: ${gc.body.error ?? `the engine answered ${gc.status}`}`] };
+            const missing = [...boxes].filter(([, b]) => !b).map(([m]) => m);
+            if (missing.length) game.missing_models = missing;
+            const problems = [];
+            for (const f of game.findings)
+                problems.push(`${f.level === 'error' ? 'in game' : 'in game (look at it)'}: ${f.what ? `${f.what}: ` : ''}${f.msg}`);
+            if (missing.length)
+                problems.push(`in game: the engine can't load the model(s) ${missing.slice(0, 8).join(', ')}: they won't show`);
+            for (const [side, v] of Object.entries(streaks ?? {}))
+                if (v.streaked) problems.push(`the band past the ${side} edge is in streaks: refill_band`);
+            if (off.floating) problems.push(`${off.floating} object(s) float over the ground (off_ground.worst)`);
+            if (off.sunk) problems.push(`${off.sunk} object(s) are sunk into the ground (off_ground.worst)`);
+            if (faces.not_rock) problems.push(`${faces.not_rock} steep face(s) have no rock on them (steep_faces.worst)`);
+            if (empty.share > 0.4)
+                problems.push(`${Math.round(empty.share * 100)}% of the land is one texture with nothing in it (empty_ground.some)`);
+            if (paths.error) problems.push(`the path check failed: ${paths.error}`);
+            else if (!paths.all_joined)
+                problems.push(`not every transition and door is joined: ${(paths.apart_from_most ?? []).join(', ')}`);
+            const shots = reviewShots(a, ways, roads);
+            ctx.looker ??= new Looker(ctx.engine.base);
+            let pictures = [],
+                note;
+            try {
+                const r = await ctx.looker.shots(
+                    a,
+                    `${a.name}:${ctx.p.share.seq}:${ctx.p.share.pid}`,
+                    shots.map(s => ({ from: { ...s.from, height: s.height ?? 1.7 }, to: { ...s.to, height: 1.2 }, fov: 60 })),
+                    { width: 768, height: 480 },
+                );
+                pictures = r.pictures;
+                if (!r.complete) note = 'some textures or models had not arrived: those may be missing from the pictures';
+            } catch (err) {
+                note = `no pictures: ${err.message}`;
+            }
+            // (the looks to match after the shots, at most four: what the people asked it to look like)
+            const looks = picturesOf(a)
+                .filter(p => p.kind === 'look to match')
+                .slice(0, REVIEW_LOOKS);
+            const ref = looks.length ? await pictureImages(ctx, a, looks) : { images: [], missing: [] };
+            const compareWith = looks
+                .filter(p => !ref.missing.some(m => m.n === p.n))
+                .map((p, k) => ({
+                    picture: pictures.length + k + 1,
+                    ...(p.name ? { name: p.name } : {}),
+                    ...(p.note ? { note: p.note } : {}),
+                }));
+            return answer(
+                {
+                    problems,
+                    pictures: shots.map((s, k) => ({ n: k + 1, of: s.why, from: [round(s.from.x), round(s.from.y)] })),
+                    ...(compareWith.length
+                        ? {
+                              compare_with: compareWith,
+                              compare_note:
+                                  'The last pictures are the looks the people asked for. Say how your pictures differ from them ' +
+                                  '(colours, landform, what fills the scene) and fix what you can.',
+                          }
+                        : {}),
+                    band_streaks: streaks,
+                    off_ground: off,
+                    steep_faces: faces,
+                    empty_ground: empty,
+                    paths: paths.error ? { error: paths.error } : { all_joined: paths.all_joined, apart_from_most: paths.apart_from_most },
+                    game,
+                    ...(note ? { note } : {}),
+                    took_s: round((Date.now() - t0) / 1000, 1),
+                },
+                [...pictures.map(b => ({ data: b.toString('base64'), mimeType: 'image/jpeg' })), ...ref.images],
+            );
         },
     },
     look_in_game: {

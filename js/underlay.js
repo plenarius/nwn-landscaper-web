@@ -111,7 +111,8 @@ function place() {
     ctx.view.setPictures(
         list.map(u => ({
             id: u.id,
-            u: u.shown && itemShown(a, `picture:${u.id}`) ? u : null,
+            // (a look to match isn't laid on the ground)
+            u: u.shown && !u.look && itemShown(a, `picture:${u.id}`) ? u : null,
             image: shown.images.get(u.id)?.image ?? null,
         })),
     );
@@ -160,6 +161,8 @@ function refreshPanel() {
         'underlayAngle',
         'underlayShown',
         'underlayOpacity',
+        'underlayLook',
+        'underlayLookNote',
     ])
         $(id).disabled = locked || (id !== 'underlayPick' && !!u && !free);
     const layerSel = $('underlayLayer'),
@@ -175,6 +178,9 @@ function refreshPanel() {
     $('underlayMove').classList.toggle('active', mode === 'move');
     $('underlayMeasure').classList.toggle('active', mode === 'measure');
     if (!u) return;
+    $('underlayLook').checked = !!u.look;
+    $('underlayPlaced').hidden = !!u.look;
+    if (document.activeElement !== $('underlayLookNote')) $('underlayLookNote').value = u.note ?? '';
     $('underlayShown').checked = u.shown;
     $('underlayOpacity').value = u.opacity;
     $('underlayOpacityOut').textContent = `${Math.round(u.opacity * 100)}% solid`;
@@ -183,9 +189,11 @@ function refreshPanel() {
     const hiddenBy = itemShown(a, `picture:${u.id}`) ? null : 'its layer is hidden';
     $('underlayNote').textContent = shown.images.get(u.id)?.failed
         ? 'The picture could not be loaded from the engine: choose it again.'
-        : !free
-          ? `Its layer is ${hiddenBy ? 'hidden' : 'locked'} (Draw > Layers).`
-          : `${u.w.toFixed(1)} × ${u.h.toFixed(1)} m.`;
+        : u.look
+          ? 'Not on the ground: kept with the area as a look to match.'
+          : !free
+            ? `Its layer is ${hiddenBy ? 'hidden' : 'locked'} (Draw > Layers).`
+            : `${u.w.toFixed(1)} × ${u.h.toFixed(1)} m.`;
 }
 
 /** Image `blob`, decoded. */
@@ -465,6 +473,21 @@ export function initUnderlay(c) {
         const u = current();
         if (!u || ctx.readOnly()) return;
         edit(ctx.area(), { type: 'layer', action: 'put', id: $('underlayLayer').value || null, items: [`picture:${u.id}`] });
+        place();
+        ctx.saveSoon();
+    };
+    $('underlayLook').onchange = () => {
+        if (!current() || ctx.readOnly()) return;
+        // (read first: setMode redraws the panel from the picture as it was)
+        const look = $('underlayLook').checked;
+        setMode(null);
+        setPicture({ look });
+        place();
+        ctx.saveSoon();
+    };
+    $('underlayLookNote').onchange = () => {
+        if (!current() || ctx.readOnly()) return;
+        setPicture({ note: $('underlayLookNote').value.trim() });
         place();
         ctx.saveSoon();
     };
