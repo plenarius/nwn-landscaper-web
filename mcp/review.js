@@ -198,7 +198,7 @@ export function reviewShots(a, transitions, roads, most = 12) {
             to: inside(g.x, g.y),
         });
     }
-    // (from just inside each edge's middle, a little up, looking 35 m out over the band: a hill inside can't block it)
+    // (from 3 m inside each edge's middle, a little up, looking 35 m out over the band: a hill inside can't block it)
     const m = 3,
         out = 35;
     for (const [side, from, to] of [
