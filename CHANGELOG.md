@@ -5,6 +5,65 @@ tagged with the same `vX.Y.Z` as the engine's, [nwn-landscaper](https://github.c
 of that release; before 1.0, a minor version may change the HTTP API between them. The engine has its own changelog. Changes
 not released yet wait in `changelog.d/`, a file each, until the release puts them in its section.
 
+## 0.14.0
+
+- **Edit by rule:** a `rule` edit paints, raises, lowers or scatters wherever the ground meets conditions (its slope, height,
+  or distance from water, cliffs, objects or a texture), fading in at the edges and broken into patches by seeded noise. The
+  AI's `edit_by_rule` tool uses it, so grass follows the damp ground and rocks gather at cliff feet instead of following a
+  brush. On an imported area it can follow the original tiles' ground (their dirt roads, their beaches) and keeps off what
+  they built (docks, decks, paving) and, when painting, their cliff faces, unless told otherwise. A scatter says how many it
+  placed and why it skipped the rest. Every editor in a live session works out the same edit, and one
+  undo takes it back.
+- **AI: `review_area` checks what the game will make of the area.** Besides its pictures, it asks the engine about what
+  no picture in the editor shows: a sky row with no model (the game draws only the fog's colour), doors and transitions
+  that lead to no tag in the module, and models the engine can't load. These come first in its `problems`.
+- **AI in a live session:** it now knows what an import's baked pieces are. `inspect_region` gives each its kind (a tile's
+  fixed part along its cliffs, or a tree, plant, rock or structure), its size and textures, and counts them by kind;
+  `session_info` counts the whole area's. A brush stroke that would move an import's cliffs (steep ground falling 1.5 m or
+  more) is refused, naming the tiles, unless `over_cliffs` says to: moving that ground stretches the cliff and leaves the
+  tile's rocks hanging. The server's instructions now say to look in game before the first edit, to keep an area's layout
+  when reworking it, to lead paths to its transitions, and to ask about what it can't see.
+- **AI in a live session:** `look_around` takes pictures of its copy of the area from cameras it places, as the editor's 3D
+  view draws it: from a person's eye height on a path, or from higher up. It uses the machine's GPU when it can, so a picture
+  takes a fraction of a second once the first has loaded the area's models, and the AI can look after every change and judge
+  the area as someone walking there sees it. It needs Chrome or Chromium installed (or `LANDSCAPER_BROWSER` naming one).
+- **AI in a live session:** it now sees an imported area's own objects as the editor shows them, taken out and moved ones as they
+  are now. `session_info` counts them by kind and lists the area's transitions (the doors and triggers that lead elsewhere,
+  with the tag and the areas they lead to), `inspect_region` lists those in its rectangle, and `view_map` draws them, the
+  transitions outlined in yellow. Before, the AI saw none of them, so it couldn't lead a path to an exit.
+- **AI rebuild, from its first trial.** Pieces a rebuild keeps (a dock, a ship) keep their height whatever is done to the
+  ground under them, and the clearing's rounding leaves their ground alone. The clearing joins an import's water, a body a
+  tile, into whole seas, and grows the band past the edge from the new ground near it (`refill_band` does it again when
+  the edge is done): its slopes go on and level off and its paint goes on in patches, rather than every detail on the edge
+  running out 50 m as a streak, and it is the new land and sea, not the old tiles. The cliff guard lets cleared tiles
+  be reshaped. `water_level` and `water_drain` take a point in the water or its id, which stay the same when other water is
+  drained. `draw_coast` takes `floor_below_level` for a sea floor under the water rather than under the ground.
+  `check_paths` names what is cut off from most of the rest and counts the Landscaper's own waypoints, transitions and
+  entrances.
+- **AI: rebuild an imported area.** Besides reworking an import, the AI can start it again: `rebuild_brief` reads what the
+  area connects to and what it is like, `clear_for_rebuild` clears its tiles' ground and pieces and rounds off their
+  terraces, `move_originals` and `remove_originals` place the area's own things in the new landscape (its transitions stay
+  on their edges), and `check_paths` runs the export's path check to show every transition and door is still joined.
+- **AI: `review_area`.** Before it calls work done, the AI reviews the area as a player would find it: pictures at a
+  person's eye on the way to each transition, past each edge and along the roads, and checks its own pictures may not
+  show: the band past the edge in streaks, objects floating or sunk into the ground (by their model's size), steep faces
+  with no rock on them, ground of one texture with nothing in it, and the path check. Its instructions say to end every
+  piece of work with it.
+- **The view's waterfall beside a higher bank no longer climbs it.** A curtain stands off the highest rock across its width,
+  so where a bank rose beside a stream's step, the sheet's edge was lifted up the bank, metres over the pool it fell from. It
+  now stays under its own water, as landscaper's export draws it.
+- **A look to match.** An underlay picture can be marked as a look to match: a photo of what the area should feel like,
+  not laid on the ground, with a note of what to take from it (Area > Underlay).
+- **AI: reference pictures.** `references` shows the AI the area's pictures, the maps with where they lie and the looks with
+  their notes; `add_reference` keeps a picture file with the area; `review_area` sets its own views beside the looks.
+- **The Underlay panel's Picture row** no longer shows, empty, before the area has two pictures.
+- **The view's water no longer hangs in the air at a stream's step.** Where a stream stepped down to lower water, or a body's
+  bounds stopped it on lower ground, a piece of the upper surface stood out past the lip, up to a cell wide. It now ends at
+  the lip, and the lower water runs on under the step, as landscaper's export draws it.
+- **A browser without WebGL 2 says so instead of showing a blank editor.** Firefox with WebGL 2 turned off, or with its
+  graphics driver blocked, opened the editor with no tools and an empty view. It now gets the page that explains why and
+  how to turn 3D graphics on, which covers Firefox and the browsers built on it as well as Chrome and Brave.
+
 ## 0.13.0
 
 - **A stream with water runs on through a levelled road across it, whichever you drew first.** A road drawn over such a
