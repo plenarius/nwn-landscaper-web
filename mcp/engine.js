@@ -66,6 +66,8 @@ export function engineAt(base = ENGINE_URL) {
             });
             return { status: res.status, body: await json(res) };
         },
+        /** What the game will make of an area before it is exported (its sky, where its links lead): `{ findings, skipped }`. */
+        gameCheck: (area, body) => post(`/api/game-check?name=${encodeURIComponent(area)}`, body),
         /** A file the engine serves (a texture's swatch), as a Response. */
         raw: path => send(path),
         transport: {

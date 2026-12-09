@@ -21,7 +21,7 @@ import { cliffTilesUnder, countKinds, isImport, piecesOf } from './pieces.js';
 import { Looker } from './look.js';
 import { CLIFF_SLOPE, distances, ruleWeights, sampleBits, slopes } from '../js/rules.js';
 import { BUILT, originalGround, SURFACES, surfaceName } from './ground.js';
-import { bandStreaks, emptyCells, offGround, reviewShots, steepFaces } from './review.js';
+import { bandStreaks, emptyCells, gameCheckBody, offGround, reviewShots, steepFaces } from './review.js';
 import { approaches, boxOf, checkRequest, EDGE_BAND, edgeOf, groupsOf, heldUnder, layout, smoothed } from './rebuild.js';
 
 /** Metres round a kept piece over which a rebuild's smoothing eases in. */
@@ -1875,7 +1875,10 @@ export const TOOLS = {
             'Reviews your copy of the area as a player would find it, before you call the work done: pictures at a person’s eye ' +
             'on the way to each transition, past each edge (the scenery the game shows beyond it) and along the roads, and ' +
             'checks your own pictures may not show: the band past the edge in streaks, objects floating or buried, steep ' +
-            'faces with no rock on them, ground with one texture and nothing in it, and the path check. `problems` lists ' +
+            'faces with no rock on them, ground with one texture and nothing in it, and the path check. It also checks what ' +
+            'the game itself will make of the area, which no picture here shows: its sky as the module’s tables give it (a ' +
+            'row with no model is no sky, only the fog’s colour), where each door and transition leads, and models the ' +
+            'engine can’t load (`game`). `problems` lists ' +
             'what it found. Look at every picture as someone standing there and say what they would object to; fix it and ' +
             'review again. Takes several seconds; saves nothing.',
         input: {},
@@ -1897,7 +1900,18 @@ export const TOOLS = {
                 faces = steepFaces(a, id => catalog.get(id)),
                 empty = emptyCells(a);
             const paths = JSON.parse((await TOOLS.check_paths.run(ctx, {})).content[0].text);
+            const gc = await ctx.engine.gameCheck(a.name, gameCheckBody(a, raw));
+            const game =
+                gc.status === 200
+                    ? { findings: gc.body.findings ?? [], skipped: gc.body.skipped ?? [] }
+                    : { findings: [], skipped: [`the game check: ${gc.body.error ?? `the engine answered ${gc.status}`}`] };
+            const missing = [...boxes].filter(([, b]) => !b).map(([m]) => m);
+            if (missing.length) game.missing_models = missing;
             const problems = [];
+            for (const f of game.findings)
+                problems.push(`${f.level === 'error' ? 'in game' : 'in game (look at it)'}: ${f.what ? `${f.what}: ` : ''}${f.msg}`);
+            if (missing.length)
+                problems.push(`in game: the engine can't load the model(s) ${missing.slice(0, 8).join(', ')}: they won't show`);
             for (const [side, v] of Object.entries(streaks ?? {}))
                 if (v.streaked) problems.push(`the band past the ${side} edge is in streaks: refill_band`);
             if (off.floating) problems.push(`${off.floating} object(s) float over the ground (off_ground.worst)`);
@@ -1933,6 +1947,7 @@ export const TOOLS = {
                     steep_faces: faces,
                     empty_ground: empty,
                     paths: paths.error ? { error: paths.error } : { all_joined: paths.all_joined, apart_from_most: paths.apart_from_most },
+                    game,
                     ...(note ? { note } : {}),
                     took_s: round((Date.now() - t0) / 1000, 1),
                 },

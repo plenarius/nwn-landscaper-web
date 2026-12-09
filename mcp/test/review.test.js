@@ -7,7 +7,7 @@ import '../modules.js';
 
 const { Area } = await import('../../js/area.js');
 const { Band } = await import('../../js/band.js');
-const { bandStreaks, offGround, steepFaces, emptyCells, reviewShots } = await import('../review.js');
+const { bandStreaks, offGround, steepFaces, emptyCells, reviewShots, gameCheckBody } = await import('../review.js');
 
 /** A 3-tile area whose edges are striped across with two textures, so its band shows how it carries them on. */
 function striped() {
@@ -98,4 +98,27 @@ test('the review looks at each transition from inside, past each edge, and along
     assert.ok(shots[0].from.y < 29, 'from inside');
     for (const s of shots) assert.ok(s.from.x >= 0 && s.from.x <= 30 && s.from.y >= 0 && s.from.y <= 30, 'standing on the area');
     assert.deepEqual(shots[1].to, { x: 15, y: 65 }, 'looking out over the band');
+});
+
+test('the game check is sent the sky, every link and whether the import brought it, and the area’s own tags', () => {
+    const a = Area.create('rv', 3, 'flat', 5);
+    a.atmosphere = { time: 'night', skyRow: 13 };
+    a.things.push(
+        { id: 1, kind: 'trigger', tag: 'to_town', fields: { LinkedTo: 'wp_town', LinkedToFlags: 2 } },
+        { id: 2, kind: 'waypoint', tag: 'wp_here' },
+    );
+    const originals = [
+        { key: 'door1', kind: 'door', tag: 'd_inn', fields: { LinkedTo: 'd_inn_in', LinkedToFlags: '1' } },
+        { key: 'plc', kind: 'placeable', tag: 'barrel', fields: {} },
+    ];
+    assert.deepEqual(gameCheckBody(a, originals), {
+        kind: a.kind,
+        atmosphere: { time: 'night', skyRow: 13 },
+        links: [
+            { what: 'd_inn', to: 'd_inn_in', flags: 1, original: true },
+            { what: 'to_town', to: 'wp_town', flags: 2, original: false },
+        ],
+        waypoints: ['wp_here'],
+        doors: ['d_inn'],
+    });
 });

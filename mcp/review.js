@@ -216,3 +216,22 @@ export function reviewShots(a, transitions, roads, most = 12) {
     }
     return shots.slice(0, most);
 }
+
+/** What the engine's game check (/api/game-check) is sent of area `a`, its import's placed `originals` among them: the sky as the
+ *  export reads it, every door and transition that leads somewhere, and the area's own waypoint and door tags (a link to one of
+ *  them stays inside the area). */
+export function gameCheckBody(a, originals) {
+    const links = [],
+        waypoints = [],
+        doors = [];
+    const add = (g, original) => {
+        const f = g.fields ?? {};
+        if (g.kind === 'waypoint' && g.tag) waypoints.push(g.tag);
+        if (g.kind === 'door' && g.tag) doors.push(g.tag);
+        if (typeof f.LinkedTo === 'string' && f.LinkedTo)
+            links.push({ what: g.tag || g.key || g.blueprint || g.kind, to: f.LinkedTo, flags: Number(f.LinkedToFlags) || 0, original });
+    };
+    for (const g of originals) add(g, true);
+    for (const t of a.things) add(t, false);
+    return { kind: a.kind, atmosphere: a.atmosphere ?? {}, links, waypoints, doors };
+}
