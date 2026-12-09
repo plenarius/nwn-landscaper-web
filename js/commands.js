@@ -702,7 +702,7 @@ const HANDLERS = {
             return { wet: reflood(area, true) };
         },
     },
-    /** `{}`: the band round the area filled again from its edge as it is now (Band.fill): the scenery past the edge goes on
+    /** `{}`: the band round the area grown again from the ground near its edge (Band.grown): the scenery past the edge goes on
      *  with what the area has become, as a rebuilt import's must (its old tiles' ground would show past its new edge). Left
      *  as shaped, so an import's export builds it rather than leaving it out. */
     bandFill: {
@@ -711,7 +711,7 @@ const HANDLERS = {
         },
         apply(area) {
             const b = area.band,
-                f = Band.fill(area);
+                f = Band.grown(area);
             if (f.nx !== b.nx || f.ny !== b.ny) throw new Error('the band is another size');
             b.heights.set(f.heights);
             b.materials.set(f.materials);

@@ -209,3 +209,20 @@ test('easing a band whose rows ran out on their own takes the steps out and keep
     assert.ok(step(10) < 0.2, `steps ${step(10)}`);
     assert.ok(Math.abs(mean(10) - rise) < 0.5, `rise ${rise} now ${mean(10)}`);
 });
+
+test('a grown band carries a detail at the edge on as a patch, not as a streak to its far side; its slope goes on falling', () => {
+    const a = Area.create('bg', 3, 'flat', 5);
+    const dirt = a.materialIndex('dirt');
+    // One dirt sample on the west edge, and the ground rising 2 m over the 5 m in from the edge.
+    const j = Math.round(a.ny / 2);
+    a.materials[j * a.nx] = dirt;
+    for (let jj = 0; jj < a.ny; jj++) for (let i = 0; i <= 8; i++) a.heights[jj * a.nx + i] = 5 + (8 - i) * -0.25 + 2;
+    const fill = Band.fill(a),
+        grown = Band.grown(a),
+        n = BAND;
+    const along = b => Array.from({ length: n }, (_, t) => b.materials[(j + n) * b.nx + n - 1 - t] === dirt).filter(Boolean).length;
+    assert.equal(along(fill), n, 'the fill: a streak all the way out');
+    assert.ok(along(grown) < 4, `grown: ${along(grown)} of ${n} samples out`);
+    const k = (j + n) * grown.nx + n;
+    assert.ok(grown.heights[k - 8] < grown.heights[k], 'the ground goes on falling past the edge');
+});

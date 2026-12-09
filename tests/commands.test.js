@@ -626,7 +626,7 @@ test('an import’s water, a body a tile, joins into one body that runs on to th
     assert.equal(json(a), was, 'undone');
 });
 
-test('a band fill carries the area’s edge as it is now out past it, as an export builds it; one undo step', () => {
+test('a band fill grows the band from the ground near the edge as it is now, as an export builds it; one undo step', () => {
     const a = flat();
     applyCommand(a, stroke('raise', line(0.5, 0.5, 20, 2), { radius: 3, strength: 1 }));
     const k = a.band.n * a.band.nx + a.band.n - 4 + Math.round(20 / 0.625) * a.band.nx;

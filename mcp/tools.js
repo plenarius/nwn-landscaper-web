@@ -1497,10 +1497,10 @@ export const TOOLS = {
     refill_band: {
         title: 'Refill the band',
         description:
-            'Fills the band past the area’s edge (the scenery the game shows beyond it, 50 m out) again from the area’s edge as ' +
-            'it is now: its ground, paint and water carried straight out and eased into slopes. Do it when a rebuild’s edge is ' +
-            'done, so the scenery past it goes on with the new land and sea. What was shaped in the band before (a coast’s sea ' +
-            'drawn out past the edge) is replaced by the edge carried out. One undo step.',
+            'Grows the band past the area’s edge (the scenery the game shows beyond it, 50 m out) again from the ground near ' +
+            'the edge as it is now: its slopes going on and levelling off, its paint’s patches going on as patches, its water ' +
+            'running on. Do it when a rebuild’s edge is done, so the scenery past it goes on with the new land and sea. What was ' +
+            'shaped in the band before (a coast’s sea drawn out past the edge) is replaced. One undo step.',
         input: {},
         async run(ctx) {
             if (!areaOf(ctx).band) return answer({ error: 'this area has no band (a cave or an interior has none)' });
