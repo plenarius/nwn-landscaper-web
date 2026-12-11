@@ -73,6 +73,17 @@ test('the pack gives each kind its hours, live counts and day and night colours'
     assert.deepEqual(kindsOf({}), []);
 });
 
+test('a flock is drawn dark, keeps nothing alive, and the brush keeps one a 60 m stretch', () => {
+    const [flock] = kindsOf({ kinds: [{ id: 'murmuration', name: 'Murmuration', shows: 'always', flock: { birds: 240 } }] });
+    assert.deepEqual([flock.day, flock.night, flock.live], ['#211f1f', '#211f1f', { day: 0, night: 0 }]);
+    const a = area(12);
+    const rand = seeded(3);
+    for (let k = 0; k < 40; k++) ambienceStamp(a, flock, 60, 60, 50, { rand });
+    assert.ok(a.ambience.length >= 1 && a.ambience.length <= 4, `${a.ambience.length}`);
+    for (const p of a.ambience) for (const q of a.ambience) if (p !== q) assert.ok(Math.hypot(p.x - q.x, p.y - q.y) >= 60);
+    assert.deepEqual(propose(a, 'murmuration', { rand }), [], 'Fill has no rule for it: a flock is placed by hand');
+});
+
 test('mist lies on the water, at its surface, more of it far from the shore', () => {
     const a = lake();
     const mist = propose(a, 'mist', { density: 4, rand: seeded(1) });

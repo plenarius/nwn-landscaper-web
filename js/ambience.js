@@ -48,6 +48,7 @@ export const SPACINGS = {
     embers: 2,
     shafts: 10,
     groundfog: 10,
+    murmuration: 60,
 };
 const DEFAULT_SPACING = 8;
 
@@ -100,7 +101,10 @@ export function kindsOf(pack) {
     return (pack?.kinds ?? [])
         .filter(k => typeof k?.id === 'string' && k.id)
         .map(k => {
-            const look = Object.values(k.emitters ?? {})[0] ?? {};
+            // A flock is birds, not particles: drawn in its birds' near-black.
+            const look = k.flock
+                ? { day: { colorStart: [0.13, 0.12, 0.12] }, night: { colorStart: [0.13, 0.12, 0.12] } }
+                : (Object.values(k.emitters ?? {})[0] ?? {});
             return {
                 id: k.id.toLowerCase(),
                 name: k.name || k.id,
