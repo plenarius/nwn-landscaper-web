@@ -161,10 +161,61 @@ test("a stream is refused, changing nothing and taking no undo step, where it ca
     applyCommand(c, { type: 'stroke', tool: 'chasm', radius: 2, fill: false, points: [{ x: 20, y: 20 }] });
     refused(c, across(), /chasm/);
     // (into a pond, or through another stream: they join, joins.test.js)
-    // Indoors.
+    // A coast in a cave: it runs into the land round the area, and a cave has none.
     const cave = Area.create('cv', 4, 'cave', 0);
-    assert.throws(() => applyCommand(cave, across()), /outdoors/);
+    assert.throws(
+        () =>
+            applyCommand(cave, {
+                ...across(),
+                shape: 'coast',
+                anchors: [
+                    { x: 20, y: 0 },
+                    { x: 20, y: 40 },
+                ],
+                sea: 'east',
+            }),
+        /a cave has none/,
+    );
     assert.ok(STREAM_SAMPLES_MAX >= 12000);
+});
+
+test('in a cave, a stream or a lake is cut into the floor, holds water there and leaves the rock as it was', () => {
+    for (const shape of [null, 'lake']) {
+        const a = Area.create('cv', 4, 'cave', 0);
+        applyCommand(a, { type: 'room', from: { x: 4, y: 12 }, to: { x: 24, y: 28 }, texture: 'woodOld' });
+        const floor = h(a, 14, 20),
+            rock = a.heights.map((_, k) => a.void(k % a.nx, Math.floor(k / a.nx))),
+            was = a.heights.slice();
+        // (running from the room on into the rock, the lake's square half in it)
+        const spec = shape
+            ? {
+                  type: 'curve',
+                  featureKind: 'stream',
+                  shape,
+                  anchors: [
+                      { x: 10, y: 15 },
+                      { x: 34, y: 15 },
+                      { x: 34, y: 25 },
+                      { x: 10, y: 25 },
+                  ],
+                  depth: 1,
+                  bank: 2,
+                  level: floor - 0.1,
+              }
+            : across({
+                  anchors: [
+                      { x: 8, y: 20 },
+                      { x: 36, y: 20 },
+                  ],
+                  width: 3,
+                  depth: 0.6,
+                  level: floor - 0.1,
+              });
+        applyCommand(a, spec);
+        assert.ok(h(a, 14, 20) < floor - 0.5, `${shape ?? 'stream'}: its bed cut into the floor`);
+        assert.equal(a.waterLevel[k(a, 14, 20)], Math.fround(floor - 0.1));
+        for (let k = 0; k < was.length; k++) if (rock[k]) assert.equal(a.heights[k], was[k], `${shape ?? 'stream'}: rock at ${k} kept`);
+    }
 });
 
 test('changing a stream brings back the ground it left, but not ground changed by hand since; nor is a new bed cut there', () => {

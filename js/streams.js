@@ -161,10 +161,10 @@ export function streamFootprint(area, path, width) {
 }
 
 /** Refuses stream `spec` (`{ anchors, width, depth, level? }`, its anchors' sections too) when it can't be a stream at all,
- *  changing nothing: indoors, too wide, narrow, deep or shallow, its level no height, or its curve no length. Returns its
+ *  changing nothing: a coast indoors, too wide, narrow, deep or shallow, its level no height, or its curve no length. Returns its
  *  anchors. */
 export function checkStream(area, spec) {
-    if (area.enclosed()) throw new Error(`${spec.shape ?? 'stream'}s are cut outdoors, not in a cave or interior`);
+    if (spec.shape === 'coast' && area.enclosed()) throw new Error('a coast runs into the land round an area: a cave has none');
     const anchors = checkAnchors(spec.anchors);
     if (spec.shape != null) {
         if (anchors.some(p => p.section !== undefined)) throw new Error(`a ${spec.shape} has no sections`);
@@ -579,6 +579,8 @@ export function cutStream(
             return false;
         }
         if (!take(k)) return false;
+        // (a cave's rock stays: water is cut into its floor, and its banks don't ramp into the walls)
+        if (ground.void?.(k % ground.nx, Math.floor(k / ground.nx))) return false;
         if (!strict && old.has(k)) return true;
         if (ground.chasm?.[k]) throw new Error(`the ${noun} crosses a chasm: take it round`);
         return true;
