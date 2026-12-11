@@ -25,6 +25,7 @@ const STYLES = {
     embers: { n: 6, spread: 0.3, lift: 0.6, rise: 2.5, period: 2, size: 0.1, alpha: 1, glow: true },
     shafts: { n: 12, spread: 0.6, lift: 0, rise: 12, period: 20, size: 0.9, alpha: 0.22, glow: true, lean: 5.6 / 12 },
     groundfog: { n: 5, spread: 5, lift: 1, rise: 0.2, period: 14, size: 5, alpha: 0.3 },
+    murmuration: { n: 40, spread: 12, lift: 22, rise: 0, period: 10, size: 0.6, alpha: 1, wander: true },
 };
 const OTHER = { n: 6, spread: 2, lift: 0.5, rise: 1, period: 4, size: 0.4, alpha: 0.7 };
 /** A placement out of its hours, or of a kind the pack lacks, while the tool is open. */
