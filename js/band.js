@@ -8,6 +8,7 @@
 
 import { SPACING, MAX_RISE, dryShallows, toBase64, fromBase64 } from './area.js';
 import { blendForSave, blendFromSave } from './blend.js';
+import * as dm from './dmath.js';
 
 /** Samples beyond each side: 5 tiles, 50 m, as far as the game's scene reaches past an area. */
 export const BAND = 80;
@@ -120,7 +121,7 @@ export class Band {
                 // (the slope mirrored through the edge: inside it rises, so out here it goes on falling, and the other way)
                 const he = area.heights[e],
                     hm = area.heights[clamp(ej - dy, ay - 1) * ax + clamp(ei - dx, ax - 1)];
-                let h = he + (he - hm) * Math.exp(-t / FALL);
+                let h = he + (he - hm) * dm.exp(-t / FALL);
                 if (!wet[k] && he >= top && h < top) h = top;
                 b.heights[k] = h;
             }

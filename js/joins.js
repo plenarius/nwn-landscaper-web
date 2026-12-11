@@ -14,6 +14,7 @@
 import { SPACING } from './area.js';
 import { curvePath, pathLength, curveReach, curveProfile } from './roads.js';
 import { stepped, levelsOf, JOIN_EPS, MOUTHS_MAX, FLOOD_WORK_MAX, bedPath } from './streams.js';
+import * as dm from './dmath.js';
 
 /** The samples next to sample `k` of a grid `nx` by `ny` (4 ways). */
 function* beside(k, nx, ny) {
@@ -97,7 +98,7 @@ function toPath(path, p) {
             dy = path[q + 1].y - a.y,
             len = dx * dx + dy * dy,
             t = len > 0 ? Math.min(1, Math.max(0, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len)) : 0;
-        best = Math.min(best, Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy));
+        best = Math.min(best, dm.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy));
     }
     return best;
 }

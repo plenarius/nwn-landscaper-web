@@ -4,6 +4,8 @@
 // Where a placed or scattered object meets the ground: its base, not its whole bounding box. A tree's crown can reach metres
 // past its trunk; on a slope the lowest ground under the crown's box is far below the trunk, and the tree sank to its crown.
 
+import * as dm from './dmath.js';
+
 /** How far above a model's lowest point its drawn triangles still count as its base (m). Measured on the game's trees,
  *  bushes, rocks, ferns and flowers: by 0.3 m their stems and trunks are full width (a fern is 1.1 by 0.6 m at 0.2 m, 1.3 by
  *  0.9 m at 0.3 m), and above it drooping limbs start to count (a willow's base grows from 4.7 m at 0.3 m to 6.2 m at 0.4 m). */
@@ -56,8 +58,8 @@ export function basePoints(o, flat) {
 /** basePoints with the model's base (baseOf) already worked out: what an edit command carries in place of the model. */
 export function pointsOnBase(o, base) {
     if (!base) return [[o.x, o.y]];
-    const c = Math.cos(o.bearing),
-        s = Math.sin(o.bearing);
+    const c = dm.cos(o.bearing),
+        s = dm.sin(o.bearing);
     const [x0, y0] = base.min,
         [x1, y1] = base.max;
     const local = [

@@ -53,6 +53,7 @@ import { applyRule, checkRule } from './rules.js';
 import { Band } from './band.js';
 import { checkLayerCommand, applyLayerCommand, tidy as tidyLayers, isLayerId } from './layers.js';
 import { checkPictureCommand, applyPictureCommand, tidyPictures } from './pictures.js';
+import * as dm from './dmath.js';
 
 /** The brushes that shape and paint the band round the area too (band.js), where they reach past its edge (a mix too). */
 const BAND_TOOLS = new Set(['raise', 'lower', 'smooth', 'flatten', 'paint']);
@@ -354,7 +355,7 @@ export function pickWeighted(mix, r) {
  *  spacing and the ground suits (Shift's `erase`: the objects under the brush go). */
 function scatterAt(area, cmd, p, radius, rand, out) {
     if (cmd.erase) {
-        const gone = new Set(area.objects.filter(o => Math.hypot(o.x - p.x, o.y - p.y) <= radius));
+        const gone = new Set(area.objects.filter(o => dm.hypot(o.x - p.x, o.y - p.y) <= radius));
         if (gone.size) {
             area.objects = area.objects.filter(o => !gone.has(o));
             out.removed.push(...gone);
@@ -369,11 +370,11 @@ function scatterAt(area, cmd, p, radius, rand, out) {
     for (let k = 0; k < 4; k++) {
         const a = rand() * Math.PI * 2,
             d = radius * Math.sqrt(rand());
-        const x = p.x + Math.cos(a) * d,
-            y = p.y + Math.sin(a) * d;
+        const x = p.x + dm.cos(a) * d,
+            y = p.y + dm.sin(a) * d;
         // (On the band too, where it has one: scenery past the edge.)
         if (!area.onGround(x, y, 0.5)) continue;
-        if (area.objects.some(o => Math.hypot(o.x - x, o.y - y) < spacing)) continue;
+        if (area.objects.some(o => dm.hypot(o.x - x, o.y - y) < spacing)) continue;
         const m = pickWeighted(mix, rand());
         const bearing = rand() * Math.PI * 2,
             scale = lo + rand() * (hi - lo);

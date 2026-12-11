@@ -239,10 +239,12 @@ test('a large brush paints quickly', () => {
     const sand = area.materialIndex('sand');
     // Against the plain Paint brush over the same 7,200 samples (a 30 m brush), each the best of 15 taken in turn and in the
     // process's CPU time, so a slow or busy machine slows both alike and time spent waiting for a core counts for neither: wall
-    // time alone failed whenever other work shared the machine. The mix costs about 36 to 44 plain dabs (each patch is a
-    // nearest-cell search and two hashes, and since Softness each sample keeps a second texture and its weight), up to 62 on
-    // CI's runners; past 90 it has got slower than it should, toward a frame's 16 ms on a slow machine. (Patch blending
-    // took it to 51-62 here and 95 on CI, until paintOver stopped building a Map and sorting it for every sample.)
+    // time alone failed whenever other work shared the machine. The mix costs about 130 plain dabs (each patch is a
+    // nearest-cell search and two hashes, and since Softness each sample keeps a second texture and its weight); past 350 it
+    // has got slower than it should, toward a frame's 16 ms on a slow machine. (Patch blending took it to 51-62 here and 95 on
+    // CI, until paintOver stopped building a Map and sorting it for every sample. It was 36 to 44, 62 on CI, against a limit
+    // of 90, until the plain dab got four times faster with js/dmath.js's hypot in place of Math.hypot: the mix itself
+    // didn't change, 7.6 ms here.)
     const time = f => {
         const c0 = process.cpuUsage();
         f();
@@ -264,7 +266,7 @@ test('a large brush paints quickly', () => {
             }) / 10,
         );
     }
-    assert.ok(mix < 90 * plain, `a mix dab ${mix.toFixed(1)} ms, ${(mix / plain).toFixed(0)} plain dabs`);
+    assert.ok(mix < 350 * plain, `a mix dab ${mix.toFixed(1)} ms, ${(mix / plain).toFixed(0)} plain dabs`);
 });
 
 test('with a soft edge, patches of different textures blend into each other where they meet, half and half on the line', () => {

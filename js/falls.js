@@ -9,6 +9,7 @@
 // water a sample wide; the game draws the same line as a moving sheet.
 
 import { SPACING } from './area.js';
+import * as dm from './dmath.js';
 
 /** A drop shorter than this (m) between two waters is a step in a stream, not a fall. */
 export const MIN_DROP = 1.0;
@@ -48,7 +49,7 @@ function found(t, i, j, step, top) {
     // (a diagonal between two samples of a bank standing over the water: through the bank)
     const bank = (a, b) => t.water(a * SPACING, b * SPACING) === null && t.ground(a * SPACING, b * SPACING) > top + BANK;
     if (step[0] && step[1] && bank(i + step[0], j) && bank(i, j + step[1])) return null;
-    const l = Math.hypot(...step),
+    const l = dm.hypot(...step),
         dir = [step[0] / l, step[1] / l],
         c = march(t, [i * SPACING, j * SPACING], dir, top);
     return c && { ...c, dir, step };
@@ -153,7 +154,7 @@ export function march(t, start, dir, top, height) {
                 const ahead = t.ground(...at(d + STEP));
                 if (ahead < g - STEP * 0.5) {
                     const lead = (Math.max(0, (t.ground(...at(d - STEP)) - g) / STEP) * LIP_SPEED * LIP_SPEED) / 9.8;
-                    flight = [d - lead, z + 4.9 * (lead / LIP_SPEED) ** 2];
+                    flight = [d - lead, z + 4.9 * dm.sq(lead / LIP_SPEED)];
                 }
                 if (Math.abs(ahead - g) < LAND_LEVEL * STEP) {
                     ledge += STEP;
@@ -192,7 +193,7 @@ export function march(t, start, dir, top, height) {
 /** Line `line` as ROWS points evenly along it. */
 function resample(line) {
     const along = [0];
-    for (let k = 1; k < line.length; k++) along.push(along[k - 1] + Math.hypot(...[0, 1, 2].map(c => line[k][c] - line[k - 1][c])));
+    for (let k = 1; k < line.length; k++) along.push(along[k - 1] + dm.hypot(...[0, 1, 2].map(c => line[k][c] - line[k - 1][c])));
     const total = along.at(-1),
         out = [];
     let k = 0;
@@ -211,7 +212,7 @@ export function lipPoints(t, lip) {
     const pts = [];
     for (let k = 0; k + 1 < lip.length; k++) {
         const [a, b] = [lip[k], lip[k + 1]],
-            len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+            len = dm.hypot(b[0] - a[0], b[1] - a[1]);
         if (len < 1e-4) continue;
         const n = Math.max(1, Math.round(len / SPACING)),
             normal = [-(b[1] - a[1]) / len, (b[0] - a[0]) / len];
@@ -308,7 +309,7 @@ export function sheetColumns(area, cols = fallColumns(area)) {
                     ny += dj / Math.sqrt(d2);
                 }
             }
-        const l = Math.hypot(nx, ny),
+        const l = dm.hypot(nx, ny),
             n = [nx / l, ny / l],
             dot = c => c.dir[0] * n[0] + c.dir[1] * n[1];
         // (unless the edge runs across the grid: down a narrow diagonal stream the grid found nothing, or a pane sideways; one
@@ -395,7 +396,7 @@ export function fallStrips(cols, sizeY) {
                     const ox = o.start[0] - c.start[0],
                         oy = o.start[1] - c.start[1],
                         across = (ox * c.dir[1] - oy * c.dir[0]) * side,
-                        d = Math.hypot(ox, oy);
+                        d = dm.hypot(ox, oy);
                     if (
                         o !== c &&
                         across > 0.25 * SPACING &&
@@ -418,7 +419,7 @@ export function fallStrips(cols, sizeY) {
             down = [];
         let along = -OVERLAP;
         for (let r = 0; r < ROWS; r++) {
-            if (r) along += Math.hypot(...[0, 1, 2].map(q => c.points[r][q] - c.points[r - 1][q]));
+            if (r) along += dm.hypot(...[0, 1, 2].map(q => c.points[r][q] - c.points[r - 1][q]));
             down.push(-Math.sqrt(Math.max(0, along) + 0.25) * FLOW_DOWN);
             const sway = open
                     ? (0.5 * wave(across + open * 17, along / 4.5) +
@@ -502,7 +503,7 @@ export function flowTexture(w = 128, h = 256) {
                 f = Math.min(1, Math.max(0, ((f0 - 0.3) / 0.45) * (0.45 + 0.9 * noise(u, v, 5, 1, 12)))),
                 k = (y * w + x) * 4;
             for (let c = 0; c < 3; c++) out[k + c] = Math.round((base[c] + (top[c] - base[c]) * f) * 255);
-            out[k + 3] = Math.round((0.42 + 0.55 * f ** 1.2) * 255);
+            out[k + 3] = Math.round((0.42 + 0.55 * dm.pow(f, 1.2)) * 255);
         }
     return out;
 }

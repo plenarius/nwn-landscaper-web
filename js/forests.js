@@ -17,6 +17,7 @@ import { pointsOnBase, firmUnder } from './footing.js';
 import { checkAnchors } from './roads.js';
 import { checkSections } from './sections.js';
 import { SIDES, curveLine, stripReach, onSide, sideReach, outlineInside, frameAround } from './sides.js';
+import * as dm from './dmath.js';
 
 /** The metres between a forest edge's cells, at least and at most (ajh-finux's range), and its strip's width. */
 export const FOREST_SPACING_MIN = 0.625;
@@ -165,7 +166,7 @@ export function forestTrees(area, c, others = area.objects) {
             bj = Math.floor(y / spacing);
         for (let dj = -1; dj <= 1; dj++)
             for (let di = -1; di <= 1; di++)
-                for (const o of bucket.get(`${bi + di},${bj + dj}`) ?? []) if (Math.hypot(o.x - x, o.y - y) < clear) return true;
+                for (const o of bucket.get(`${bi + di},${bj + dj}`) ?? []) if (dm.hypot(o.x - x, o.y - y) < clear) return true;
         return false;
     };
     const lo = Math.min(c.min ?? 1, c.max ?? 1),

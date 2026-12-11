@@ -283,7 +283,7 @@ export class Share {
             this.status = 'offline';
             this.h.changed?.();
         }
-        const wait = Math.min(8000, 1000 * 2 ** this.retry++);
+        const wait = 1000 * (1 << Math.min(this.retry++, 3));
         setTimeout(() => {
             if (this.status === 'offline') this.listen();
         }, wait);

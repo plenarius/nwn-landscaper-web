@@ -11,6 +11,7 @@
 
 import { SPACING } from './area.js';
 import { handlesOf, curvePath } from './roads.js';
+import * as dm from './dmath.js';
 
 /** Metres between the points a curve is drawn through, as roads.js's. */
 const STEP = 0.25;
@@ -35,7 +36,7 @@ function loopPath(anchors) {
             p1 = loopHandles(anchors, k).out,
             p2 = loopHandles(anchors, (k + 1) % n).in,
             p3 = anchors[(k + 1) % n];
-        const reach = Math.hypot(p1.x - p0.x, p1.y - p0.y) + Math.hypot(p2.x - p1.x, p2.y - p1.y) + Math.hypot(p3.x - p2.x, p3.y - p2.y);
+        const reach = dm.hypot(p1.x - p0.x, p1.y - p0.y) + dm.hypot(p2.x - p1.x, p2.y - p1.y) + dm.hypot(p3.x - p2.x, p3.y - p2.y);
         const m = Math.max(1, Math.ceil(reach / STEP));
         for (let s = 1; s <= m; s++) {
             const t = s / m,
