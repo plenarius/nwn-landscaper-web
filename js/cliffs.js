@@ -26,6 +26,7 @@ import { mixPlan, patchAt, patchChoice } from './mix.js';
 import { checkAnchors, grids, layLayer, validRuns, validHeights } from './roads.js';
 import { checkSections } from './sections.js';
 import { SIDES, curveLine, stripReach, sideReach, outlineInside, ease } from './sides.js';
+import * as dm from './dmath.js';
 
 /** A cliff's height (m, either way), strip width and falloff (m), at least and at most. */
 export const CLIFF_HEIGHT_MIN = 0.25;
@@ -185,14 +186,14 @@ function edgeGaps(path, bounds) {
         along = new Float64Array(n),
         left = new Float64Array(n).fill(Infinity),
         right = new Float64Array(n).fill(Infinity);
-    for (let k = 1; k < n; k++) along[k] = along[k - 1] + Math.hypot(path[k].x - path[k - 1].x, path[k].y - path[k - 1].y);
+    for (let k = 1; k < n; k++) along[k] = along[k - 1] + dm.hypot(path[k].x - path[k - 1].x, path[k].y - path[k - 1].y);
     if (bounds)
         for (let k = 0; k < n; k++) {
             const a = path[Math.max(0, k - 1)],
                 b = path[Math.min(n - 1, k + 1)];
             const dx = b.x - a.x,
                 dy = b.y - a.y,
-                l = Math.hypot(dx, dy) || 1;
+                l = dm.hypot(dx, dy) || 1;
             // (left of the way the line runs: its normal turned a quarter anticlockwise)
             left[k] = toEdge(path[k].x, path[k].y, -dy / l, dx / l, bounds.w, bounds.h);
             right[k] = toEdge(path[k].x, path[k].y, dy / l, -dx / l, bounds.w, bounds.h);
@@ -251,7 +252,7 @@ export function cliffChange(frame, c, bounds = null) {
         face = new Set(),
         bare = new Set(),
         rock = new Map();
-    const total = path.reduce((t, p, k) => (k ? t + Math.hypot(p.x - path[k - 1].x, p.y - path[k - 1].y) : 0), 0);
+    const total = path.reduce((t, p, k) => (k ? t + dm.hypot(p.x - path[k - 1].x, p.y - path[k - 1].y) : 0), 0);
     const R = roughness(c, total),
         gaps = edgeGaps(path, bounds);
     const both = !closed && c.side === 'both',
@@ -322,7 +323,7 @@ export function cliffChange(frame, c, bounds = null) {
             // lowest sample sat a flat strip along the foot) and rounding over into the crest (shoulder); at its ends it lies
             // back as a line cliff's face does, the end a rounded nose, not a flat wedge.
             const r0 = sheer ? f0 : fall,
-                r = Math.min(Math.max(r0, Math.abs(H)), r0 / Math.max(wa, 1e-3) ** 0.75),
+                r = Math.min(Math.max(r0, Math.abs(H)), r0 / dm.pow(Math.max(wa, 1e-3), 0.75)),
                 edge = sheer ? end : end - fall,
                 into = edge + r - d,
                 // (its foot sample on the ground or a whole first sample up, never between: the foot moves out as its ends lower
@@ -342,7 +343,7 @@ export function cliffChange(frame, c, bounds = null) {
             crest = 1 + lip * ease(1 - Math.max(0, uf) / Math.max(2, f0));
         // (its face lies back as its ends ease it lower, so a low end is a grass slope, not a rock face; a face lying back faster
         // left a blunt steep tip the game's tile search winds round)
-        const f = closed ? f0 : Math.min(fEnd, f0 / Math.max(wa, 1e-3) ** 0.75);
+        const f = closed ? f0 : Math.min(fEnd, f0 / dm.pow(Math.max(wa, 1e-3), 0.75));
         let wf = faceRise(uo + f, f - shift) * crest;
         if (closed) {
             // A plateau eased up from its outline, or sheer with its face outward.

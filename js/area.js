@@ -14,6 +14,7 @@ import { validCurves, CURVES_MAX } from './roads.js';
 import { readGroups, tidy as tidyGroups } from './groups.js';
 import { readLayers, tidy as tidyLayers } from './layers.js';
 import { readPictures, picturesForSave } from './pictures.js';
+import * as dm from './dmath.js';
 
 export const TILE = 10;
 export const DEFAULT_TEXTURE = 'grassMedium';
@@ -102,7 +103,7 @@ export const UNDO_FIELDS = [
 /** How bright a chasm wall is `t` of the way down (0 at the rim, 1 at the floor), in the game's colours: the fade landscaper
  *  bakes into its walls (shared.rs, chasm_fade). */
 export function chasmFade(t) {
-    return Math.max(0, 1 - t / CHASM_DARK) ** 1.6;
+    return dm.pow(Math.max(0, 1 - t / CHASM_DARK), 1.6);
 }
 
 /** An area being edited: its ground (heights and textures on a 0.625 m grid), and the objects, water, entrances, things and

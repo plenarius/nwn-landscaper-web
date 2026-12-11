@@ -49,6 +49,7 @@ import {
     frameBandOf,
     BAND_BANK_REACH,
 } from './lakes.js';
+import * as dm from './dmath.js';
 
 /** How far a step's lip stands over the higher water, so it holds that water (m). */
 export const SILL = 0.02;
@@ -81,7 +82,7 @@ const finite = v => typeof v === 'number' && Number.isFinite(v);
 /** How deep the bed is `d` metres from the curve, a stream `width` wide and `depth` deep: parabolic, nothing at the banks. */
 export function bedDepth(d, width, depth) {
     const r = width / 2;
-    return depth * Math.max(0, 1 - (d / r) ** 2);
+    return depth * Math.max(0, 1 - dm.sq(d / r));
 }
 
 /** A little under the walk limit, so a bank eased to it stays walkable once its heights are rounded. (A function: area.js
@@ -149,7 +150,7 @@ export function streamFootprint(area, path, width) {
                 const x = i * SPACING,
                     y = j * SPACING;
                 const t = len > 0 ? Math.min(1, Math.max(0, ((x - a.x) * dx + (y - a.y) * dy) / len)) : 0;
-                const d = Math.hypot(x - a.x - t * dx, y - a.y - t * dy);
+                const d = dm.hypot(x - a.x - t * dx, y - a.y - t * dy);
                 const k = j * n + i;
                 if (d <= r && !(dist.get(k) <= d)) dist.set(k, d);
             }
@@ -201,7 +202,7 @@ export const mouthAt = (s, at) => (s.mouths ?? []).findIndex(([a0, a1]) => at >=
  */
 export function levelsOf(grid, s, path = curvePath(s.anchors), prof = curveProfile(s)) {
     const along = [0];
-    for (let k = 1; k < path.length; k++) along.push(along[k - 1] + Math.hypot(path[k].x - path[k - 1].x, path[k].y - path[k - 1].y));
+    for (let k = 1; k < path.length; k++) along.push(along[k - 1] + dm.hypot(path[k].x - path[k - 1].x, path[k].y - path[k - 1].y));
     const seen = new Map(),
         mouths = new Map(),
         own = new Map(),
@@ -242,7 +243,7 @@ export function levelsOf(grid, s, path = curvePath(s.anchors), prof = curveProfi
                 dy = path[q + 1].y - a.y,
                 len = dx * dx + dy * dy,
                 t = len > 0 ? Math.min(1, Math.max(0, ((x - a.x) * dx + (y - a.y) * dy) / len)) : 0,
-                d = Math.hypot(x - a.x - t * dx, y - a.y - t * dy);
+                d = dm.hypot(x - a.x - t * dx, y - a.y - t * dy);
             // (the first nearest piece along the line, as a scan from its start finds)
             if (d < best || (d === best && q < bestQ)) {
                 best = d;
@@ -361,7 +362,7 @@ export function streamBandOf(area, s) {
         put(f.keys[n], bedDepth(f.d[n], 2 * f.r[n], v.depth), v.level ?? s.level);
     }
     for (const e of outEnds(area, s, path, prof)) {
-        const g = pathReach(band, e.line(Math.hypot(off, off) + e.r + OUT_PAST), e.r, off);
+        const g = pathReach(band, e.line(dm.hypot(off, off) + e.r + OUT_PAST), e.r, off);
         for (let n = 0; n < g.keys.length; n++) put(g.keys[n], bedDepth(g.d[n], 2 * e.r, e.depth), e.level);
     }
     return new Map([...out].sort((x, y) => x[0] - y[0]));
@@ -378,7 +379,7 @@ function outEnds(area, s, path, prof) {
         [path[0], path[1], 0],
         [path.at(-1), path.at(-2), total],
     ]) {
-        const l = Math.hypot(p.x - q.x, p.y - q.y);
+        const l = dm.hypot(p.x - q.x, p.y - q.y);
         if (!(l > 0) || p.x < 0 || p.y < 0 || p.x > W || p.y > H) continue;
         const v = prof ? prof.at(a) : null,
             r = v?.r ?? s.width / 2,
@@ -413,7 +414,7 @@ export function streamBandBanks(area, s, bed) {
     const f = curveReach(band, path, s, prof, BAND_BANK_REACH, off);
     for (let n = 0; n < f.keys.length; n++) put(f.keys[n], f.d[n] - f.r[n]);
     for (const e of outEnds(area, s, path, prof)) {
-        const g = pathReach(band, e.line(Math.hypot(off, off) + e.r + OUT_PAST), e.r + BAND_BANK_REACH, off);
+        const g = pathReach(band, e.line(dm.hypot(off, off) + e.r + OUT_PAST), e.r + BAND_BANK_REACH, off);
         for (let n = 0; n < g.keys.length; n++) put(g.keys[n], g.d[n] - e.r);
     }
     return new Map([...out].sort((x, y) => x[0] - y[0]));

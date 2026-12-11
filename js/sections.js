@@ -13,6 +13,7 @@
 // A curve with no sections has none of this: its width is the curve's, and every footprint is the one it always was.
 
 import { SPACING } from './area.js';
+import * as dm from './dmath.js';
 
 /** What a section may set, by kind of curve: [least, most]. (Widths and depths as the curve's own, roads.js and streams.js.) A
  *  kind not here has no sections: checkSections refuses one, and Draw doesn't offer them. */
@@ -150,7 +151,7 @@ export function profileReach(grid, path, prof, extra, origin = 0, limit = () => 
     const n = grid.nx,
         reach = prof.rMax + extra;
     const along = [0];
-    for (let k = 1; k < path.length; k++) along.push(along[k - 1] + Math.hypot(path[k].x - path[k - 1].x, path[k].y - path[k - 1].y));
+    for (let k = 1; k < path.length; k++) along.push(along[k - 1] + dm.hypot(path[k].x - path[k - 1].x, path[k].y - path[k - 1].y));
     const radius = along.map(s => prof.at(s).r);
     // (a sample past a piece's end counts only in the wedge outside a bend there, or round the curve's ends: so a wide
     // section's round end doesn't bulge back over a narrow one before it, and its edge is square across at a step)
@@ -197,7 +198,7 @@ export function profileReach(grid, path, prof, extra, origin = 0, limit = () => 
                 const u = len > 0 ? ((x - a.x) * dx + (y - a.y) * dy) / len : 0,
                     t = Math.min(1, Math.max(0, u));
                 if ((u < 0 && !outside(q, x, y, true)) || (u > 1 && !outside(q + 1, x, y, false))) continue;
-                const d = Math.hypot(x - a.x - t * dx, y - a.y - t * dy),
+                const d = dm.hypot(x - a.x - t * dx, y - a.y - t * dy),
                     r = ra + (rb - ra) * t,
                     e = d - r,
                     c = (j - bj0) * w + (i - bi0);

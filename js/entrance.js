@@ -10,6 +10,7 @@
 // anticlockwise), v across it, from the middle of the mouth on the floor.
 
 import { SPACING } from './area.js';
+import * as dm from './dmath.js';
 
 // The rise a cave needs over its floor: lower ground round it is raised to
 // this as a rocky outcrop, its outer slope steep so it is one compact
@@ -27,8 +28,8 @@ const APPROACH = 3;
 
 /** Area coordinates (metres) of the point `u` m into entrance `e` along its direction and `v` m across it. */
 export function at(e, u, v) {
-    const c = Math.cos(e.dir),
-        s = Math.sin(e.dir);
+    const c = dm.cos(e.dir),
+        s = dm.sin(e.dir);
     return [e.x + c * u - s * v, e.y + s * u + c * v];
 }
 
@@ -40,8 +41,8 @@ export function groundBehind(area, e) {
 
 /** The opposite of at(): area point (`x`, `y`) in metres as `[u, v]`, along entrance `e`'s direction and across it. */
 export function local(e, x, y) {
-    const c = Math.cos(e.dir),
-        s = Math.sin(e.dir),
+    const c = dm.cos(e.dir),
+        s = dm.sin(e.dir),
         dx = x - e.x,
         dy = y - e.y;
     return [dx * c + dy * s, -dx * s + dy * c];
@@ -58,10 +59,10 @@ function outcrop(e, r, u, v) {
         b = r.v * 1.1;
     const du = Math.abs(u - uc) / a,
         dv = Math.abs(v) / b;
-    const q = (du ** 4 + dv ** 4) ** 0.25;
-    const angle = Math.atan2(dv, du),
+    const q = dm.pow(dm.pow(du, 4) + dm.pow(dv, 4), 0.25);
+    const angle = dm.atan2(dv, du),
         s = e.x * 0.37 + e.y * 0.61;
-    const ragged = 0.3 * Math.sin(3 * angle + s) + 0.2 * Math.sin(7 * angle + 2 * s);
+    const ragged = 0.3 * dm.sin(3 * angle + s) + 0.2 * dm.sin(7 * angle + 2 * s);
     // Inside the walls' rectangle it is at least ROOF (the cave's walls).
     const inWalls = u >= r.u0 && u <= r.u1 && Math.abs(v) <= r.v;
     if (q <= 1 || inWalls) return ROOF + 0.6 * Math.max(0, 1 - q * q);
@@ -79,7 +80,7 @@ export function carve(area, e, rock) {
     const half = e.width / 2;
     // The walls' outline: from the mouth (u = -0.5) to behind the back.
     const r = { u0: -0.5, u1: e.depth + WALL, v: half + WALL };
-    const reach = Math.hypot(e.depth + WALL, half + WALL) + ROOF / MOUND_SLOPE + 1;
+    const reach = dm.hypot(e.depth + WALL, half + WALL) + ROOF / MOUND_SLOPE + 1;
     const i0 = Math.max(0, Math.floor((e.x - reach) / SPACING)),
         i1 = Math.min(n - 1, Math.ceil((e.x + reach) / SPACING));
     const j0 = Math.max(0, Math.floor((e.y - reach) / SPACING)),
@@ -161,7 +162,7 @@ export function fitInTile(e, tile = 10, sizeX = Infinity, sizeY = sizeX) {
         dy = shift(Math.min(...ys), Math.max(...ys), along(sizeY));
     e.x += dx;
     e.y += dy;
-    return Math.hypot(dx, dy);
+    return dm.hypot(dx, dy);
 }
 
 /** How much darker the shadow map is at (x, y) inside an entrance (landscaper's darkness). */
@@ -182,7 +183,7 @@ export function nearest(entrances, x, y, within = 4) {
     let best = null,
         bd = within;
     for (const e of entrances) {
-        const d = Math.hypot(e.x - x, e.y - y);
+        const d = dm.hypot(e.x - x, e.y - y);
         if (d < bd) {
             best = e;
             bd = d;
@@ -203,14 +204,14 @@ const seed = e => e.x * 0.37 + e.y * 0.61;
 /** u of the lip's edge at v: ragged. */
 function lip(e, v) {
     const s = seed(e);
-    return LIP + 0.22 * Math.sin(2.3 * v + s) + 0.13 * Math.sin(5.1 * v + 2 * s);
+    return LIP + 0.22 * dm.sin(2.3 * v + s) + 0.13 * dm.sin(5.1 * v + 2 * s);
 }
 
 /** The arch's underside over the floor at (u, v). */
 export function under(e, u, v) {
     const t = Math.min(1, Math.max(-1, v / (e.width / 2)));
     const arch = 1 + 1.9 * Math.sqrt(Math.max(0, 1 - t * t));
-    const rough = 0.12 * Math.sin(3.7 * v + 1.3 * u + seed(e));
+    const rough = 0.12 * dm.sin(3.7 * v + 1.3 * u + seed(e));
     const droop = 0.25 * Math.min(1, Math.max(0, (0.4 - u) / 1));
     return arch + rough - droop;
 }

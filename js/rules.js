@@ -10,6 +10,7 @@
 
 import { createNoise2D } from 'simplex-noise';
 import { fromBase64, SPACING, toBase64 } from './area.js';
+import * as dm from './dmath.js';
 
 /** Ground steeper than this (degrees) is a cliff, for the `cliff` condition. */
 export const CLIFF_SLOPE = 45;
@@ -58,7 +59,7 @@ export function slopes(a) {
                 u = h[Math.min(ny - 1, j + 1) * nx + i];
             const sx = (r - l) / (SPACING * (Math.min(nx - 1, i + 1) - Math.max(0, i - 1)) || 1),
                 sy = (u - d) / (SPACING * (Math.min(ny - 1, j + 1) - Math.max(0, j - 1)) || 1);
-            out[j * nx + i] = (Math.atan(Math.hypot(sx, sy)) * 180) / Math.PI;
+            out[j * nx + i] = (dm.atan(dm.hypot(sx, sy)) * 180) / Math.PI;
         }
     return out;
 }

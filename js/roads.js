@@ -26,6 +26,7 @@ import { checkSections, profileOf, profileReach } from './sections.js';
 import { validCliff, paintCliff } from './cliffs.js';
 import { validForest } from './forests.js';
 import { validWaterfall } from './waterfalls.js';
+import * as dm from './dmath.js';
 
 /** The kinds of curve the Draw tool makes (a stream's are in streams.js, a cliff's in cliffs.js, a forest edge's in forests.js).
  *  Lakes and design lines come later. */
@@ -78,8 +79,8 @@ export function handlesOf(anchors, k) {
     const p = anchors[k],
         prev = anchors[Math.max(0, k - 1)],
         next = anchors[Math.min(anchors.length - 1, k + 1)];
-    const a = Math.sqrt(Math.hypot(p.x - prev.x, p.y - prev.y)),
-        b = Math.sqrt(Math.hypot(next.x - p.x, next.y - p.y));
+    const a = Math.sqrt(dm.hypot(p.x - prev.x, p.y - prev.y)),
+        b = Math.sqrt(dm.hypot(next.x - p.x, next.y - p.y));
     let tx = 0,
         ty = 0;
     if (a) {
@@ -102,7 +103,7 @@ function piece(anchors, k) {
         p1 = handlesOf(anchors, k).out,
         p2 = handlesOf(anchors, k + 1).in,
         p3 = anchors[k + 1];
-    const reach = Math.hypot(p1.x - p0.x, p1.y - p0.y) + Math.hypot(p2.x - p1.x, p2.y - p1.y) + Math.hypot(p3.x - p2.x, p3.y - p2.y);
+    const reach = dm.hypot(p1.x - p0.x, p1.y - p0.y) + dm.hypot(p2.x - p1.x, p2.y - p1.y) + dm.hypot(p3.x - p2.x, p3.y - p2.y);
     const n = Math.max(1, Math.ceil(reach / STEP)),
         out = [];
     for (let s = 1; s <= n; s++) {
@@ -124,7 +125,7 @@ export function anchorsAlong(anchors) {
         last = anchors[0];
     for (let k = 0; k + 1 < anchors.length; k++) {
         for (const q of piece(anchors, k)) {
-            s += Math.hypot(q.x - last.x, q.y - last.y);
+            s += dm.hypot(q.x - last.x, q.y - last.y);
             last = q;
         }
         out.push(s);
@@ -158,14 +159,14 @@ export function nearestOnCurve(anchors, p) {
     let best = { k: 0, distance: Infinity, at: null };
     for (let k = 0; k + 1 < anchors.length; k++)
         for (const q of piece(anchors, k)) {
-            const d = Math.hypot(q.x - p.x, q.y - p.y);
+            const d = dm.hypot(q.x - p.x, q.y - p.y);
             if (d < best.distance) best = { k, distance: d, at: q };
         }
     return best;
 }
 
 /** The path's length in metres. */
-export const pathLength = path => path.reduce((s, p, k) => (k ? s + Math.hypot(p.x - path[k - 1].x, p.y - path[k - 1].y) : 0), 0);
+export const pathLength = path => path.reduce((s, p, k) => (k ? s + dm.hypot(p.x - path[k - 1].x, p.y - path[k - 1].y) : 0), 0);
 
 /** The two edges of a road `width` wide along `path` (for the view's outline): [left, right]. With `prof` (curveProfile's),
  *  as wide as its sections are along it. */
@@ -174,11 +175,11 @@ export function roadEdges(path, width, prof = null) {
         right = [];
     let s = 0;
     for (let k = 0; k < path.length; k++) {
-        if (k) s += Math.hypot(path[k].x - path[k - 1].x, path[k].y - path[k - 1].y);
+        if (k) s += dm.hypot(path[k].x - path[k - 1].x, path[k].y - path[k - 1].y);
         const r = prof ? prof.at(s).r : width / 2;
         const a = path[Math.max(0, k - 1)],
             b = path[Math.min(path.length - 1, k + 1)];
-        const len = Math.hypot(b.x - a.x, b.y - a.y) || 1,
+        const len = dm.hypot(b.x - a.x, b.y - a.y) || 1,
             nx = -(b.y - a.y) / len,
             ny = (b.x - a.x) / len;
         left.push({ x: path[k].x + nx * r, y: path[k].y + ny * r });
@@ -506,11 +507,11 @@ export const FORD_RAMP = 4;
  *  over smoothOf(width) along it. Read from the area (and the band past its edge) as it is now. */
 function levelProfile(area, path, width, prof = null) {
     const at = [0];
-    for (let k = 1; k < path.length; k++) at.push(at[k - 1] + Math.hypot(path[k].x - path[k - 1].x, path[k].y - path[k - 1].y));
+    for (let k = 1; k < path.length; k++) at.push(at[k - 1] + dm.hypot(path[k].x - path[k - 1].x, path[k].y - path[k - 1].y));
     const across = path.map((p, k) => {
         const a = path[Math.max(0, k - 1)],
             b = path[Math.min(path.length - 1, k + 1)];
-        const len = Math.hypot(b.x - a.x, b.y - a.y) || 1,
+        const len = dm.hypot(b.x - a.x, b.y - a.y) || 1,
             nx = -(b.y - a.y) / len,
             ny = (b.x - a.x) / len,
             r = prof ? prof.at(at[k]).r : width / 2;
@@ -571,7 +572,7 @@ function streamBottom(area, s, beds) {
         raw = path.map((p, k) => {
             const a = path[Math.max(0, k - 1)],
                 b = path[Math.min(path.length - 1, k + 1)],
-                len = Math.hypot(b.x - a.x, b.y - a.y) || 1,
+                len = dm.hypot(b.x - a.x, b.y - a.y) || 1,
                 nx = -(b.y - a.y) / len,
                 ny = (b.x - a.x) / len;
             let low = Infinity;
@@ -603,7 +604,7 @@ function streamBottom(area, s, beds) {
             let best = Infinity,
                 at = 0;
             for (let k = 0; k < path.length; k++) {
-                const d = (path[k].x - x) ** 2 + (path[k].y - y) ** 2;
+                const d = dm.sq(path[k].x - x) + dm.sq(path[k].y - y);
                 if (d < best) {
                     best = d;
                     at = k;
@@ -626,7 +627,7 @@ function streamBottom(area, s, beds) {
  */
 function fordProfile(area, path, width, prof, level, beds) {
     const at = [0];
-    for (let k = 1; k < path.length; k++) at.push(at[k - 1] + Math.hypot(path[k].x - path[k - 1].x, path[k].y - path[k - 1].y));
+    for (let k = 1; k < path.length; k++) at.push(at[k - 1] + dm.hypot(path[k].x - path[k - 1].x, path[k].y - path[k - 1].y));
     const floor = new Float64Array(path.length).fill(Infinity),
         wet = new Array(path.length).fill(null),
         dry = new Array(path.length).fill(null),
@@ -650,7 +651,7 @@ function fordProfile(area, path, width, prof, level, beds) {
     for (let k = 0; k < path.length; k++) {
         const a = path[Math.max(0, k - 1)],
             b = path[Math.min(path.length - 1, k + 1)];
-        const len = Math.hypot(b.x - a.x, b.y - a.y) || 1,
+        const len = dm.hypot(b.x - a.x, b.y - a.y) || 1,
             nx = -(b.y - a.y) / len,
             ny = (b.x - a.x) / len,
             r = prof ? prof.at(at[k]).r : width / 2,
@@ -784,7 +785,7 @@ export function roadLevelPlan(area, curve, bare = area, beds = new Map(), stream
         // (the area's sample on the road's middle line `d` metres along it: a stepped stream's section a ford wades is the one
         // there, so a bed it doesn't wade, as below a fall beside it, keeps its faces)
         lens = [0];
-    for (let q = 1; q < path.length; q++) lens.push(lens[q - 1] + Math.hypot(path[q].x - path[q - 1].x, path[q].y - path[q - 1].y));
+    for (let q = 1; q < path.length; q++) lens.push(lens[q - 1] + dm.hypot(path[q].x - path[q - 1].x, path[q].y - path[q - 1].y));
     const onLine = d => {
         let q = 1;
         while (q < path.length - 1 && lens[q] < d) q++;
@@ -887,7 +888,7 @@ export function bankRoom(grid, keys, cut, most) {
             for (let i = Math.max(0, ci - R); i <= Math.min(nx - 1, ci + R); i++) {
                 const k = j * nx + i;
                 if (!want.has(k)) continue;
-                const d = Math.hypot(i - ci, j - cj) * SPACING;
+                const d = dm.hypot(i - ci, j - cj) * SPACING;
                 if (d <= most && !(room.get(k) <= d)) room.set(k, d);
             }
     }
@@ -1180,7 +1181,7 @@ export function brushCover(points, radius) {
         j0: Math.floor((Math.min(...ys) - radius) / SPACING),
         j1: Math.ceil((Math.max(...ys) + radius) / SPACING),
     };
-    const covers = (i, j) => points.some(p => (i * SPACING - p.x) ** 2 + (j * SPACING - p.y) ** 2 <= r2);
+    const covers = (i, j) => points.some(p => dm.sq(i * SPACING - p.x) + dm.sq(j * SPACING - p.y) <= r2);
     return { box, covers };
 }
 

@@ -16,6 +16,7 @@
 // command ends with tidy(), which reads the layers as a save is and drops items no longer in the area.
 
 import { checkPictureCommand } from './pictures.js';
+import * as dm from './dmath.js';
 
 /** The most layers an area keeps. */
 export const LAYERS_MAX = 64;
@@ -359,7 +360,7 @@ export function planLayerImport(area, v, hasTexture = () => true) {
     }
     const pictures = [];
     for (const [k, p] of v.pictures.entries()) {
-        const half = Math.hypot(p.w, p.h) / 2;
+        const half = dm.hypot(p.w, p.h) / 2;
         if (p.x + half < 0 || p.y + half < 0 || p.x - half > area.sizeX || p.y - half > area.sizeY) {
             refused.push(`picture ${k + 1}: it lies outside this area.`);
             continue;

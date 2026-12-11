@@ -13,6 +13,7 @@
 
 import { SPACING } from './area.js';
 import { StrokePaint } from './blend.js';
+import * as dm from './dmath.js';
 
 /** The storage key of the mix (JSON: whether it is on, its textures and weights, the patch size, the soft edge and the seed). */
 export const MIX_KEY = 'landscaper.paintMix';
@@ -172,7 +173,9 @@ export function patchPair(x, y, patch, seed) {
                 j = fj + oj;
             const px = i + hash(i, j, seed, 1),
                 py = j + hash(i, j, seed, 2);
-            const d = (px - gx) ** 2 + (py - gy) ** 2;
+            const ex = px - gx,
+                ey = py - gy;
+            const d = ex * ex + ey * ey;
             if (d < best) {
                 next = best;
                 di = ci;
@@ -193,7 +196,7 @@ export function patchPair(x, y, patch, seed) {
             }
         }
     }
-    const apart = Math.hypot(bx - ax, by - ay) || 1;
+    const apart = dm.hypot(bx - ax, by - ay) || 1;
     return { ci, cj, di, dj, edge: ((next - best) / (2 * apart)) * patch };
 }
 
@@ -272,7 +275,7 @@ export function mixStamp(area, x, y, radius, strength, plan, origin = 0, painter
         for (let i = i0; i <= i1; i++) {
             const px = i * SPACING,
                 py = j * SPACING;
-            const r = reach(Math.hypot(px - x, py - y), radius, plan.soft);
+            const r = reach(dm.hypot(px - x, py - y), radius, plan.soft);
             if (r <= 0) continue;
             const parts = patchShares(plan, px - origin, py - origin, strength);
             if (!parts.length) continue;

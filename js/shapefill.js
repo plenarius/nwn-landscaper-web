@@ -8,6 +8,7 @@
 import { SPACING } from './area.js';
 import { StrokePaint } from './blend.js';
 import { patchShares } from './mix.js';
+import * as dm from './dmath.js';
 
 /** The fewest points that close a shape. */
 export const SHAPE_MIN = 3;
@@ -18,7 +19,7 @@ function segDistance(x, y, a, b) {
         dy = b.y - a.y,
         len = dx * dx + dy * dy;
     const t = len > 0 ? Math.min(1, Math.max(0, ((x - a.x) * dx + (y - a.y) * dy) / len)) : 0;
-    return Math.hypot(x - a.x - t * dx, y - a.y - t * dy);
+    return dm.hypot(x - a.x - t * dx, y - a.y - t * dy);
 }
 
 /** Whether area point (x, y) is inside the outline `pts` (even-odd, so a crossed outline leaves its overlap out, as a drawing

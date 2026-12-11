@@ -7,6 +7,7 @@
 
 import { SPACING, TILE, MAX_RISE, CAVE_ROCK } from './area.js';
 import { StrokePaint } from './blend.js';
+import * as dm from './dmath.js';
 
 export const TOOLS = {
     raise: { label: 'Raise', key: '1', hint: 'Build up the ground' },
@@ -106,7 +107,7 @@ const RATE = 4;
 
 function falloff(d, r) {
     if (d >= r) return 0;
-    return 0.5 * (1 + Math.cos((Math.PI * d) / r));
+    return 0.5 * (1 + dm.cos((Math.PI * d) / r));
 }
 
 /**
@@ -135,7 +136,7 @@ export function stamp(area, tool, x, y, radius, strength, dt, flattenTo, paintIn
         painter ??= new StrokePaint(area);
         for (let j = j0; j <= j1; j++) {
             for (let i = i0; i <= i1; i++) {
-                const d = Math.hypot(i * SPACING - x, j * SPACING - y),
+                const d = dm.hypot(i * SPACING - x, j * SPACING - y),
                     k = j * n + i;
                 if (softness <= 0) {
                     if (d <= core) {
@@ -169,7 +170,7 @@ export function stamp(area, tool, x, y, radius, strength, dt, flattenTo, paintIn
         }
         for (let j = j0; j <= j1; j++) {
             for (let i = i0; i <= i1; i++) {
-                const f = falloff(Math.hypot(i * SPACING - x, j * SPACING - y), radius);
+                const f = falloff(dm.hypot(i * SPACING - x, j * SPACING - y), radius);
                 if (f <= 0) continue;
                 const k = j * n + i;
                 h[k] += (avg[(j - j0) * w + (i - i0)] - h[k]) * Math.min(1, f * amount * 12);
@@ -178,7 +179,7 @@ export function stamp(area, tool, x, y, radius, strength, dt, flattenTo, paintIn
     } else {
         for (let j = j0; j <= j1; j++) {
             for (let i = i0; i <= i1; i++) {
-                const f = falloff(Math.hypot(i * SPACING - x, j * SPACING - y), radius);
+                const f = falloff(dm.hypot(i * SPACING - x, j * SPACING - y), radius);
                 if (f <= 0) continue;
                 const k = j * n + i;
                 if (tool === 'raise') h[k] += RATE * amount * f;
@@ -229,9 +230,9 @@ function dig(area, x, y, radius, floor, paintIndex) {
         for (let i = b.i0; i <= b.i1; i++) {
             const px = i * SPACING,
                 py = j * SPACING;
-            const d = Math.hypot(px - x, py - y);
+            const d = dm.hypot(px - x, py - y);
             if (d > edge + 2 * SPACING) continue;
-            const out = d - radius * rough(Math.atan2(py - y, px - x), px, py);
+            const out = d - radius * rough(dm.atan2(py - y, px - x), px, py);
             if (out > 0) {
                 if (far && out < 1.5 * SPACING) far[(j - b.j0) * w + (i - b.i0)] = out / SPACING;
                 continue;
@@ -296,7 +297,7 @@ function chamfer(d, w, rows) {
 /** The rough edge a brush cuts at sample (px, py), `a` radians round from its middle: the same wherever the brush passes (noise
  *  by place), so a chasm's rim or a cave's wall isn't a row of smooth arcs. */
 function rough(a, px, py) {
-    return 1 + 0.12 * Math.sin(3 * a + px * 0.7) + 0.08 * Math.sin(5 * a + py * 1.1);
+    return 1 + 0.12 * dm.sin(3 * a + px * 0.7) + 0.08 * dm.sin(5 * a + py * 1.1);
 }
 
 /** Opens a chasm under the brush at (x, y) (its edge a little ragged), or with `fill` fills it in: the ground comes back as it
@@ -318,7 +319,7 @@ export function chasmStamp(area, x, y, radius, fill) {
         for (let i = i0; i <= i1; i++) {
             const px = i * SPACING,
                 py = j * SPACING;
-            if (Math.hypot(px - x, py - y) > radius * rough(Math.atan2(py - y, px - x), px, py)) continue;
+            if (dm.hypot(px - x, py - y) > radius * rough(dm.atan2(py - y, px - x), px, py)) continue;
             if (fill) area.chasm[j * n + i] = 0;
             else if (!area.void(i, j)) area.chasm[j * n + i] = 1;
         }
@@ -433,7 +434,7 @@ const MAX_SLOPE = MAX_RISE / SPACING;
  * `keepWalkable` limits the slope to what NWN can walk (a little under the limit); a cave's end stays clear of its roof.
  */
 export function rampPlan(area, a, b, { rise = null, keepWalkable = true } = {}) {
-    const len = Math.hypot(b.x - a.x, b.y - a.y);
+    const len = dm.hypot(b.x - a.x, b.y - a.y);
     const hA = area.heightAt(a.x, a.y);
     let hB = rise == null || Number.isNaN(rise) ? area.heightAt(b.x, b.y) : hA + rise;
     let eased = false;
@@ -447,7 +448,7 @@ export function rampPlan(area, a, b, { rise = null, keepWalkable = true } = {}) 
         eased = true;
     }
     const dh = hB - hA;
-    return { a, b, len, hA, hB, dh, degrees: len > 0 ? (Math.atan2(Math.abs(dh), len) * 180) / Math.PI : 0, eased };
+    return { a, b, len, hA, hB, dh, degrees: len > 0 ? (dm.atan2(Math.abs(dh), len) * 180) / Math.PI : 0, eased };
 }
 
 /** Lays the ramp `plan` (see rampPlan) `width` metres wide; with `step` (metres) as stairs of that height, else a smooth slope. The
@@ -484,7 +485,7 @@ export function cutRamp(area, plan, width, step = null, carve = false) {
                 across = px * -uy + py * ux;
             const t = Math.min(1, Math.max(0, along / len));
             // beyond either end the ramp is a half-circle of its own width, level with that end
-            const d = Math.hypot(Math.abs(across), along < 0 ? along : along > len ? along - len : 0);
+            const d = dm.hypot(Math.abs(across), along < 0 ? along : along > len ? along - len : 0);
             if (d >= half) continue;
             if (floorOnly && area.void(i, j)) continue;
             const m = steps ? Math.min(steps, Math.floor(t * steps) + 1) / steps : t;
@@ -554,7 +555,7 @@ export function descentPlan(area, from, to, { floors = 6, drop = 5, flip = false
         }
     }
     plan.pitch = pitch;
-    plan.degrees = (Math.atan2(drop, pitch) * 180) / Math.PI;
+    plan.degrees = (dm.atan2(drop, pitch) * 180) / Math.PI;
     plan.bottom = top - drop * (floors - 1);
     return plan;
 }

@@ -16,6 +16,7 @@
 
 import { SPACING } from './area.js';
 import { linePath, stripReach, outlineInside, areaFrame } from './sides.js';
+import * as dm from './dmath.js';
 
 /** A lake's or a coast's depth (m), and a lake's bank width, at least and at most. */
 export const SHAPE_DEPTH_MIN = 0.25;
@@ -93,7 +94,7 @@ export function lakeDepthAt(s, d, reach) {
     // (the bell is deepest only at the deepest inside, however broad the lake; a shorter bank steepens its shoulder)
     const t = unit(d / reach),
         u = t + 0.5 * (1 - fit / reach) * t * (1 - t),
-        bell = (depth * (1 - Math.cos(Math.PI * u))) / 2;
+        bell = (depth * (1 - dm.cos(Math.PI * u))) / 2;
     return profile === 'capped' ? Math.min(s.cap, bell) : bell;
 }
 
@@ -108,8 +109,8 @@ export const shapePath = s => linePath(s.anchors, s.shape === 'lake');
 
 /** Refuses a coast line that crosses or touches itself: which side is the sea would change along it. */
 function checkCourse(path) {
-    const pts = path.filter((q, i) => !i || Math.hypot(q.x - path[i - 1].x, q.y - path[i - 1].y) > EPS);
-    if (pts.length ** 2 > WORK_MAX) throw new Error('the coast is too long: draw it in shorter pieces');
+    const pts = path.filter((q, i) => !i || dm.hypot(q.x - path[i - 1].x, q.y - path[i - 1].y) > EPS);
+    if (pts.length * pts.length > WORK_MAX) throw new Error('the coast is too long: draw it in shorter pieces');
     const cross = (p, q, r) => (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x),
         sign = x => (x > EPS ? 1 : x < -EPS ? -1 : 0),
         box = (p, q, r, s) =>
@@ -188,7 +189,7 @@ function lakeInside(grid, s, most) {
                 dy = q.y - p.y,
                 len = dx * dx + dy * dy,
                 t = len > 0 ? unit(((x - p.x) * dx + (y - p.y) * dy) / len) : 0;
-            d2 = Math.min(d2, (x - p.x - t * dx) ** 2 + (y - p.y - t * dy) ** 2);
+            d2 = Math.min(d2, dm.sq(x - p.x - t * dx) + dm.sq(y - p.y - t * dy));
         }
         const d = Math.sqrt(d2);
         dist.set(k, d);
@@ -205,7 +206,7 @@ function coastTips(path) {
     const m = path.length - 1,
         tip = e => {
             const [p, q] = e < 0 ? [path[0], path[1]] : [path[m], path[m - 1]],
-                l = Math.hypot(p.x - q.x, p.y - q.y) || 1;
+                l = dm.hypot(p.x - q.x, p.y - q.y) || 1;
             return { p, tx: (p.x - q.x) / l, ty: (p.y - q.y) / l };
         };
     return { [-1]: tip(-1), 1: tip(1) };
@@ -340,7 +341,7 @@ export function coastBand(area, s, depth) {
                     end = (at ? inEnds : ends).get(from),
                     t = end && tips[end],
                     d = at ? depth.get(from) : out.get(from);
-                if (d === undefined || (t && (a * t.tx + b * t.ty) / Math.hypot(a, b) > 0.5)) continue;
+                if (d === undefined || (t && (a * t.tx + b * t.ty) / dm.hypot(a, b) > 0.5)) continue;
                 out.set(key, d);
                 if (end) ends.set(key, end);
                 break;
@@ -370,7 +371,7 @@ export function coastBand(area, s, depth) {
                 const { past, across, sea } = rel((i - n) * SPACING, (j - n) * SPACING);
                 // (and up to a shelf short of the end the open sea is as deep as the line's profile: the straight carry tilts off it)
                 if (!sea || past <= -s.bank || across <= from) continue;
-                const reach = s.bank + (across - from) ** 2 / OPEN_OUT;
+                const reach = s.bank + dm.sq(across - from) / OPEN_OUT;
                 if (past >= reach) continue;
                 const d = lip(
                         coastDepthAt(s, Math.min(across, s.width)) * (1 - smooth(Math.max(0, past) / reach)),
@@ -463,7 +464,7 @@ function smoothBand(area, bed, depth) {
             j = (k - i) / area.nx;
         f[(j + n) * nx + i + n] = d;
     }
-    const w = Array.from({ length: 2 * r + 1 }, (_, d) => Math.exp(-((d - r) ** 2) / (2 * BAND_BLUR ** 2))),
+    const w = Array.from({ length: 2 * r + 1 }, (_, d) => dm.exp(-dm.sq(d - r) / (2 * BAND_BLUR * BAND_BLUR))),
         sum = w.reduce((p, q) => p + q, 0);
     // (across, then down: a Gaussian's two halves)
     const pass = (from, step, len, count, stride) => {
@@ -532,7 +533,7 @@ function coastBanks(area, bed, depth) {
             j = (k - i) / area.nx;
         if (i < reach || j < reach || i >= area.nx - reach || j >= area.ny - reach) seed((j + n) * nx + i + n);
     }
-    const dist = (a, b) => Math.hypot((a % nx) - (b % nx), Math.floor(a / nx) - Math.floor(b / nx)) * SPACING;
+    const dist = (a, b) => dm.hypot((a % nx) - (b % nx), Math.floor(a / nx) - Math.floor(b / nx)) * SPACING;
     // Each sample's nearest bed sample, carried out from the bed (one closer through a neighbour takes its place).
     for (let h = 0; h < queue.length; h++) {
         const k = queue[h],

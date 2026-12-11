@@ -9,6 +9,7 @@
 
 import { checkAnchors, curvePath } from './roads.js';
 import { checkSections } from './sections.js';
+import * as dm from './dmath.js';
 
 /** The most metres a drawn fall drops (0: to the ground). */
 export const FALL_HEIGHT_MAX = 200;
@@ -24,7 +25,7 @@ export function lipOf(anchors) {
         out = [[mm(path[0].x), mm(path[0].y)]];
     let run = 0;
     for (let k = 1; k < path.length; k++) {
-        run += Math.hypot(path[k].x - path[k - 1].x, path[k].y - path[k - 1].y);
+        run += dm.hypot(path[k].x - path[k - 1].x, path[k].y - path[k - 1].y);
         if (run >= LIP_STEP || k === path.length - 1) {
             out.push([mm(path[k].x), mm(path[k].y)]);
             run = 0;
@@ -42,7 +43,7 @@ export function waterfallRecord(area, cmd, id) {
     if (cmd.sound != null && typeof cmd.sound !== 'boolean') throw new Error('sound is true or false');
     const lip = lipOf(anchors);
     if (lip.some(([x, y]) => x < 0 || y < 0 || x > area.sizeX || y > area.sizeY)) throw new Error("a waterfall's lip lies inside the area");
-    if (Math.hypot(lip.at(-1)[0] - lip[0][0], lip.at(-1)[1] - lip[0][1]) < 0.3 && lip.length < 3)
+    if (dm.hypot(lip.at(-1)[0] - lip[0][0], lip.at(-1)[1] - lip[0][1]) < 0.3 && lip.length < 3)
         throw new Error("a waterfall's lip is longer than that");
     const out = { id, featureKind: 'waterfall', anchors, lip };
     if (cmd.height > 0) out.height = cmd.height;
