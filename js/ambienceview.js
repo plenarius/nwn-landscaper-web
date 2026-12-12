@@ -26,6 +26,9 @@ const STYLES = {
     shafts: { n: 12, spread: 0.6, lift: 0, rise: 12, period: 20, size: 0.9, alpha: 0.22, glow: true, lean: 5.6 / 12 },
     groundfog: { n: 5, spread: 5, lift: 1, rise: 0.2, period: 14, size: 5, alpha: 0.3 },
     murmuration: { n: 40, spread: 12, lift: 22, rise: 0, period: 10, size: 0.6, alpha: 1, wander: true },
+    skein: { n: 11, spread: 3, lift: 20, rise: 0, period: 6, size: 1.2, alpha: 1, blow: 40 },
+    crows: { n: 6, spread: 5, lift: 16, rise: 0, period: 6, size: 0.8, alpha: 1, wander: true, blow: 30 },
+    hawk: { n: 1, spread: 14, lift: 20, rise: 0, period: 12, size: 1.1, alpha: 1, wander: true },
 };
 const OTHER = { n: 6, spread: 2, lift: 0.5, rise: 1, period: 4, size: 0.4, alpha: 0.7 };
 /** A placement out of its hours, or of a kind the pack lacks, while the tool is open. */

@@ -31,8 +31,8 @@ export const WINDS = [
 ];
 
 /** The kinds the pack turns by a placement's bearing (its README, "Direction"): snow and sand blow along it, the shafts lean
- *  towards it. */
-export const TURNS = { snow: 'wind', sand: 'wind', shafts: 'sun' };
+ *  towards it, and the geese and crows fly along it. */
+export const TURNS = { snow: 'wind', sand: 'wind', shafts: 'sun', skein: 'wind', crows: 'wind' };
 
 /** Metres between placements of a kind at density 1 (Fill and the brush): about the reach of one placement's particles, so
  *  neighbours meet. A kind not listed takes DEFAULT_SPACING. */
@@ -49,6 +49,9 @@ export const SPACINGS = {
     shafts: 10,
     groundfog: 10,
     murmuration: 60,
+    skein: 80,
+    crows: 50,
+    hawk: 60,
 };
 const DEFAULT_SPACING = 8;
 
