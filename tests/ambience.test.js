@@ -84,6 +84,18 @@ test('a flock is drawn dark, keeps nothing alive, and the brush keeps one a 60 m
     assert.deepEqual(propose(a, 'murmuration', { rand }), [], 'Fill has no rule for it: a flock is placed by hand');
 });
 
+test('the geese and crows fly along the wind, and the hawk keeps no bearing', () => {
+    const kinds = kindsOf({
+        kinds: ['skein', 'crows', 'hawk'].map(id => ({ id, name: id, shows: 'always', flock: { birds: 1 } })),
+    });
+    const a = area(12);
+    for (const k of kinds) ambienceStamp(a, k, 60, 60, 5, { rand: seeded(2), wind: Math.PI / 2 });
+    const by = Object.fromEntries(a.ambience.map(p => [p.kind, p]));
+    assert.equal(by.skein.bearing, Math.round((Math.PI / 2) * 100) / 100);
+    assert.equal(by.crows.bearing, by.skein.bearing);
+    assert.equal(by.hawk.bearing, undefined);
+});
+
 test('mist lies on the water, at its surface, more of it far from the shore', () => {
     const a = lake();
     const mist = propose(a, 'mist', { density: 4, rand: seeded(1) });
