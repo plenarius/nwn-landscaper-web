@@ -250,6 +250,7 @@ function updatePanels() {
 // The Show menu's Scenery: unticked, the view hides what Place and Scatter put down (to work on the ground under a forest),
 // but in the tools that place it or things among it. Remembered in this browser.
 const SCENERY_KEY = 'landscaper.showScenery';
+const RELIEF_KEY = 'landscaper.relief';
 let sceneryTicked = store.get(SCENERY_KEY) !== 'off';
 function showScenery() {
     view.setShowScenery(sceneryTicked || ['place', 'scatter', 'things', 'select'].includes(tool));
@@ -791,6 +792,14 @@ updatePanels();
         label();
     };
     scenery.onchange = () => setScenery(scenery.checked);
+    // The ground's relief from its textures' normal maps (view only; off on a slow machine). Remembered in this browser.
+    const relief = $('showRelief');
+    relief.checked = store.get(RELIEF_KEY) !== 'off';
+    view.setRelief(relief.checked);
+    relief.onchange = () => {
+        store.set(RELIEF_KEY, relief.checked ? 'on' : 'off');
+        view.setRelief(relief.checked);
+    };
     showLabel = label;
     for (const cb of boxes) {
         cb.checked = thingsTool.shown.has(cb.dataset.kind);

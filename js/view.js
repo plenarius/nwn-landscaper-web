@@ -20,9 +20,12 @@ import { fogRange, waterView, workShare } from './atmosphere.js';
 import { BOUNCE, shadeArea, shadeChanged, SHADE_STEP } from './shade.js';
 import { lightTexels, LIGHT_HEIGHT, LIGHT_RADIUS } from './lights.js';
 import { at as entranceAt, groundBehind, scenery as entranceScenery } from './entrance.js';
-import { metresOf, triplanarGlsl, variedGlsl, varyOf } from './triplanar.js';
+import { metresOf, reliefGlsl, triplanarGlsl, variedGlsl, varyOf } from './triplanar.js';
 import { AmbienceLayer } from './ambienceview.js';
 import { SOFT_GLSL, SoftGrid, edgeOf, seed } from './softpaint.js';
+import { reliefBand, reliefTiles } from './ground.js';
+import { settingsOf } from './exportsettings.js';
+import { normalOf } from './textures.js';
 import { Coarse, QUARTER, windowAt, wholeWindow } from './canvasview.js';
 import { pictureToArea, underlayHeight } from './underlay.js';
 import { scoped } from './guest.js';
@@ -32,9 +35,22 @@ const GRASS_HIGH = new THREE.Color(0x7d9b4a);
 const ROCK = new THREE.Color(0x8a8378);
 const BLOCKED = new THREE.Color(0xc0503c);
 const WHITE = new THREE.Color(1, 1, 1);
+/** Every paint's relief shown on a 1 by 1 tile area, until updateReliefTiles. */
+const reliefTilesTexture = () => {
+    const t = new THREE.DataTexture(new Uint8Array([1, 255, 255, 0]), 1, 1);
+    t.needsUpdate = true;
+    return t;
+};
+/** A one-layer flat normal map, until the palette's are loaded. */
+const flatNormals = () => {
+    const t = new THREE.DataArrayTexture(new Uint8Array([128, 128, 255, 255]), 1, 1, 1);
+    t.needsUpdate = true;
+    return t;
+};
 /** The layer table (uLayers): 256 texels a row, a palette index each. Row 0, the soft paint's (softpaint.js): its edge, mean
  *  luminance and noise seed; row 1: in r, the metres one repeat of its texture covers (triplanar.js, TRI_METRES), in g the hex
- *  cells to a repeat its features are varied by (TRI_VARY; 0 for a plain repeat). */
+ *  cells to a repeat its features are varied by (TRI_VARY; 0 for a plain repeat), in b its normal map's mean up part (TRI_FACING;
+ *  0 for none, setFacing). */
 const layersTexture = () => {
     const t = new THREE.DataTexture(new Float32Array(256 * 2 * 4), 256, 2, THREE.RGBAFormat, THREE.FloatType);
     t.needsUpdate = true;
@@ -109,11 +125,30 @@ const LIGHTS_FRAGMENT = `
                 vec3 to = vec3((vec2(t) + 0.5) * ${TILE.toFixed(1)} - vArea, ${LIGHT_HEIGHT.toFixed(1)});
                 float d = length(to);
                 float fall = max(0.0, 1.0 - d / ${LIGHT_RADIUS.toFixed(1)});
-                wash += c * fall * fall * max(0.0, dot(normalize(vNormalArea), to / d));
+                wash += c * fall * fall * max(0.0, dot(reliefArea, to / d));
             }
         }
         reflectedLight.directDiffuse += diffuseColor.rgb * wash;
     }`;
+
+// Whether layer `l` shows its relief here: on steep ground (a face in one texture) always; on walkable ground as the export gives
+// the tile normal maps (ground.js, reliefTiles; uReliefTiles a texel a tile, from uReliefBand tiles past the west and south
+// edges); past the band (the edge's models, in one texture each) always.
+const RELIEF_TILES_GLSL = `
+bool reliefShown(float l, bool steep) {
+    vec2 at = floor(vArea / ${TILE.toFixed(1)}) + uReliefBand;
+    if (steep || any(lessThan(at, vec2(0.0))) || any(greaterThanEqual(at, uReliefN))) return true;
+    vec4 t = texelFetch(uReliefTiles, ivec2(at), 0) * 255.0;
+    if (t.r < 0.5) return false;
+    if (t.r < 1.5) return true;
+    return abs(t.g - l) < 0.5 || abs(t.b - l) < 0.5;
+}`;
+
+// The relief normal (SPLAT_FRAGMENT's reliefArea) in place of three.js's own before its lights: area frame (x east, y north, z up)
+// to the world's (x east, y up, z south), then the view's. Not made unit length again: its length keeps the ground's mean
+// brightness (triRelief).
+const RELIEF_FRAGMENT = `
+    if (uTextured && uRelief) normal = (viewMatrix * vec4(reliefArea.x, reliefArea.z, -reliefArea.y, 0.0)).xyz;`;
 
 // The ground is drawn first of the opaque things, then the underlay over it (its own layers, setPictures), then the rest.
 const GROUND_ORDER = -1;
@@ -130,6 +165,8 @@ const SPLAT_VERTEX = `
     vNormalUp = aUp;
     vNormalArea = vec3(normal.x, -normal.z, normal.y);`;
 const SPLAT_FRAGMENT = `
+    // The ground's normal with its textures' relief (their normal maps, triRelief), area frame: what the lights read.
+    vec3 reliefArea = normalize(vNormalArea);
     if (uTextured) {
         // An interior's upright wall (every corner a foot or a top): the top's paint from the foot up, as the game paints it. vShift
         // over vWall.y is the tops' shift, whole at any height.
@@ -140,6 +177,8 @@ const SPLAT_FRAGMENT = `
         vec2 t = f - base;
         ivec2 b = ivec2(base);
 ${triplanarGlsl('vNormalArea', 'vArea', 'vUp')}
+        // A layer's relief normal: its normal map's (TRIRELIEF) when it has one and the view shows relief, else the ground's own.
+        #define SPLAT_N(l) TRIRELIEF(l, uRelief && reliefShown(l, steepHere) ? TRI_FACING(l) : 0.0)
         float m00 = floor(texelFetch(uMat, b, 0).r * 255.0 + 0.5);
         float m10 = floor(texelFetch(uMat, b + ivec2(1, 0), 0).r * 255.0 + 0.5);
         float m01 = floor(texelFetch(uMat, b + ivec2(0, 1), 0).r * 255.0 + 0.5);
@@ -163,7 +202,8 @@ ${triplanarGlsl('vNormalArea', 'vArea', 'vUp')}
         // (metres a pixel: worked out here, where every pixel of the ground takes the same branch)
         float softPx = length(fwidth(vArea));
         vec4 splat;
-        if (upright || vNormalUp < footSteepUp(vArea)) {
+        bool steepHere = upright || vNormalUp < footSteepUp(vArea);
+        if (steepHere) {
             float wq[4] = float[4]((1.0 - t.x) * (1.0 - t.y), t.x * (1.0 - t.y), (1.0 - t.x) * t.y, t.x * t.y);
             float mq[4] = float[4](m00, m10, m01, m11);
             float heaviest = m00, most = -1.0;
@@ -176,13 +216,17 @@ ${triplanarGlsl('vNormalArea', 'vArea', 'vUp')}
                 }
             }
             splat = heaviest == uImportLayer ? imported : TRIPLANAR(heaviest);
+            reliefArea = SPLAT_N(heaviest);
         } else {
             // Walkable ground: the paint smoothed or weighted, its edges crisp, broken or soft, as the export bakes it (softpaint.js).
             #define SPLAT(l) ((l) == uImportLayer ? imported : TRIPLANAR(l))
-            SOFT_SPLAT(vArea, softPx, splat)
+            SOFT_SPLAT(vArea, softPx, splat, reliefArea)
         }
         // (Show > Original ground only: the picture over every paint)
-        if (uImportMode == 2 && uImportLayer >= 0.0) splat = original;
+        if (uImportMode == 2 && uImportLayer >= 0.0) {
+            splat = original;
+            reliefArea = triS;
+        }
         diffuseColor.rgb *= splat.rgb;
     }`;
 
@@ -330,6 +374,15 @@ export class View {
             uFootNear: { value: footNearTexture(new Uint8Array([255]), 1, 1) },
             // One texel a palette index: its edge (r: 1 broken), mean luminance (g) and noise seed (b, a: its low and high 16 bits).
             uLayers: { value: layersTexture() },
+            // Each palette index's normal map (textures.js, buildNormalArray; a flat one where it has none), and whether the view
+            // shows the relief they give (setRelief). Its mean up part is uLayers' second row's b (0: none, or relief off).
+            uNorm: { value: flatNormals() },
+            uRelief: { value: true },
+            // Which paints show relief on each tile, as the export gives them normal maps (updateReliefTiles): a texel a tile.
+            uReliefTiles: { value: reliefTilesTexture() },
+            uReliefN: { value: new THREE.Vector2(1, 1) },
+            // (the tiles past each edge it covers: the band's)
+            uReliefBand: { value: 0 },
             // Baked shadows (shade.js): a grid SHADE_STEP apart over the area.
             uShade: { value: null },
             uShadeCells: { value: new THREE.Vector2(1, 1) },
@@ -552,6 +605,7 @@ export class View {
         this.grid.frustumCulled = false;
         this.scene.add(this.grid);
         this.paletteKey = null;
+        this.normalsKey = null;
         // (the shadows were baked whole above)
         this.markDirty(this.everything(), false);
         this.flush();
@@ -637,9 +691,10 @@ export class View {
             shader.fragmentShader = shader.fragmentShader
                 .replace(
                     '#include <common>',
-                    `#include <common>\nprecision highp sampler2DArray;\nuniform sampler2DArray uTex;\nuniform sampler2D uMat;\nuniform vec2 uN;\nuniform float uOrigin;\nuniform bool uTextured;\nuniform sampler2D uShade;\nuniform vec2 uShadeCells;\nuniform bool uObjectShadows;\nuniform float uShadowStrength;\nuniform sampler2D uImport;\nuniform float uImportLayer;\nuniform int uImportMode;\nuniform vec2 uSize;\nuniform sampler2D uLights;\nuniform vec2 uLightTiles;\nuniform bool uLightsOn;\nuniform sampler2D uSoft;\nuniform vec2 uSoftN;\nuniform float uSoftOrigin;\nuniform sampler2D uFootNear;\nuniform sampler2D uLayers;\n#define TRI_METRES(layer) texelFetch(uLayers, ivec2(int(layer), 1), 0).r\n#define TRI_VARY(layer) texelFetch(uLayers, ivec2(int(layer), 1), 0).g\nvarying float vGap;\nvarying float vDeep;\nvarying vec2 vArea;\nvarying vec2 vPaint;\nvarying vec2 vShift;\nvarying vec2 vWall;\nvarying float vUp;\nvarying float vNormalUp;\nvarying vec3 vNormalArea;${SOFT_GLSL}${variedGlsl}`,
+                    `#include <common>\nprecision highp sampler2DArray;\nuniform sampler2DArray uTex;\nuniform sampler2D uMat;\nuniform vec2 uN;\nuniform float uOrigin;\nuniform bool uTextured;\nuniform sampler2D uShade;\nuniform vec2 uShadeCells;\nuniform bool uObjectShadows;\nuniform float uShadowStrength;\nuniform sampler2D uImport;\nuniform float uImportLayer;\nuniform int uImportMode;\nuniform vec2 uSize;\nuniform sampler2D uLights;\nuniform vec2 uLightTiles;\nuniform bool uLightsOn;\nuniform sampler2D uSoft;\nuniform vec2 uSoftN;\nuniform float uSoftOrigin;\nuniform sampler2D uFootNear;\nuniform sampler2D uLayers;\nuniform sampler2DArray uNorm;\nuniform bool uRelief;\nuniform sampler2D uReliefTiles;\nuniform vec2 uReliefN;\nuniform float uReliefBand;\n#define TRI_METRES(layer) texelFetch(uLayers, ivec2(int(layer), 1), 0).r\n#define TRI_VARY(layer) texelFetch(uLayers, ivec2(int(layer), 1), 0).g\n#define TRI_FACING(layer) texelFetch(uLayers, ivec2(int(layer), 1), 0).b\nvarying float vGap;\nvarying float vDeep;\nvarying vec2 vArea;\nvarying vec2 vPaint;\nvarying vec2 vShift;\nvarying vec2 vWall;\nvarying float vUp;\nvarying float vNormalUp;\nvarying vec3 vNormalArea;${SOFT_GLSL}${variedGlsl}${reliefGlsl}${RELIEF_TILES_GLSL}`,
                 )
                 .replace('#include <color_fragment>', `#include <color_fragment>${SPLAT_FRAGMENT}${SHADE_FRAGMENT}`)
+                .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>${RELIEF_FRAGMENT}`)
                 .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>${LIGHTS_FRAGMENT}`);
         };
         material.customProgramCacheKey = () => 'landscaper-splat';
@@ -768,7 +823,9 @@ export class View {
     setLibrary(library) {
         this.library = library;
         if (this.area) this.updateEntrances();
+        this.updateReliefTiles();
         this.paletteKey = null;
+        this.normalsKey = null;
         this.syncPalette();
     }
 
@@ -813,6 +870,41 @@ export class View {
             this.uniforms.uTextured.value = true;
             this.markDirty(this.everything(), false);
         }
+        this.syncNormals();
+    }
+
+    /** Loads the palette's normal maps when the view shows relief and the palette changed since they were loaded. */
+    async syncNormals() {
+        if (!this.library || !this.area || !this.uniforms.uRelief.value) return;
+        const key = this.paletteKey;
+        if (key === this.normalsKey) return;
+        this.normalsKey = key;
+        const tex = await this.library.buildNormalArray(this.area.palette.slice());
+        if (key !== this.normalsKey) {
+            tex.dispose();
+            return;
+        }
+        const old = this.uniforms.uNorm.value;
+        this.uniforms.uNorm.value = tex;
+        old.dispose();
+        this.normalFacing = tex.userData.facing;
+        this.setFacing();
+        // (for tests/browser: the palette whose normal maps the view draws with)
+        this.normalsShown = key;
+    }
+
+    /** Shows the ground's relief from its textures' normal maps, or draws it flat (the Show menu's Relief: off on a slow machine). */
+    setRelief(on) {
+        this.uniforms.uRelief.value = on;
+        if (on) this.syncNormals();
+    }
+
+    /** Each palette index's normal map's mean up part (0: none) into uLayers, where the shader reads whether it has one. */
+    setFacing() {
+        const data = this.uniforms.uLayers.value.image.data;
+        const facing = this.normalsKey === this.paletteKey ? this.normalFacing : null;
+        for (let k = 0; k < 256; k++) data[(256 + k) * 4 + 2] = facing?.[k] ?? 0;
+        this.uniforms.uLayers.value.needsUpdate = true;
     }
 
     /** Each palette index's edge (the catalog's; an import's is crisp), mean luminance (`luma`, by layer; the import's
@@ -832,6 +924,7 @@ export class View {
             data[(256 + k) * 4 + 1] = k === importAt ? 0 : varyOf(entry, edgeOf(entry));
         }
         this.uniforms.uLayers.value.needsUpdate = true;
+        this.setFacing();
     }
 
     frame() {
@@ -1174,6 +1267,29 @@ export class View {
         this.uniforms.uSoftOrigin.value = origin;
         this.uniforms.uFootNear.value.dispose();
         this.uniforms.uFootNear.value = footNearTexture(this.soft.near, nx, ny);
+        this.updateReliefTiles();
+    }
+
+    /** Which paints show relief on each tile (ground.js, reliefTiles), after the paint (over area samples `r`; null:
+     *  anywhere), the library or the export's ground where textures meet changed. */
+    updateReliefTiles(r = null) {
+        const a = this.area;
+        if (!a || !this.soft || !this.library) return;
+        const k = reliefBand(this.soft);
+        const tilesX = (a.nx - 1) / 16 + 2 * k,
+            tilesY = (a.ny - 1) / 16 + 2 * k;
+        const has = m => !!normalOf(this.library.byId.get(a.palette[m]));
+        this.uniforms.uReliefBand.value = k;
+        const blended = settingsOf(a).ground === 'blended';
+        const old = this.uniforms.uReliefTiles.value;
+        if (old.image.width === tilesX && old.image.height === tilesY) reliefTiles(a, this.soft, has, blended, old.image.data, r);
+        else {
+            const data = reliefTiles(a, this.soft, has, blended);
+            old.dispose();
+            this.uniforms.uReliefTiles.value = new THREE.DataTexture(data, tilesX, tilesY);
+            this.uniforms.uReliefN.value.set(tilesX, tilesY);
+        }
+        this.uniforms.uReliefTiles.value.needsUpdate = true;
     }
 
     /** The paint changed over area samples `r` (null: anywhere in the band): smoothed again as far as it reaches, and only that
@@ -1192,6 +1308,9 @@ export class View {
             if (!wholeLeft(tex, false)) for (let j = m.j0; j <= m.j1; j++) tex.addUpdateRange(j * nx + m.i0, m.i1 - m.i0 + 1);
         }
         if (!s) return;
+        // (the soft grid's samples, from its first: the area's are `origin` fewer)
+        const o = this.soft.origin;
+        this.updateReliefTiles({ i0: s.i0 - o, i1: s.i1 - o, j0: s.j0 - o, j1: s.j1 - o });
         const tex = this.uniforms.uSoft.value,
             { nx, ny } = this.soft;
         tex.needsUpdate = true;
