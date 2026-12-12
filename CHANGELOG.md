@@ -5,6 +5,16 @@ tagged with the same `vX.Y.Z` as the engine's, [nwn-landscaper](https://github.c
 of that release; before 1.0, a minor version may change the HTTP API between them. The engine has its own changelog. Changes
 not released yet wait in `changelog.d/`, a file each, until the release puts them in its section.
 
+## 0.16.0
+
+- **Murmuration in the Ambience panel.** The engine's new flock kind shows as a dark swirl of points 22 m up, and the brush keeps
+  one to a 60 m stretch, since one flock fills a view.
+- **Geese in a V, crows and a soaring hawk in the Ambience panel.** The engine's new bird kinds draw as dark points high up; the
+  geese and crows take the panel's wind bearing as the way they fly.
+- **Streams and lakes in caves.** Draw's Stream and Lake now work in a cave or an interior: the bed and banks are cut into dug
+  floor only, so the water stops at the rock walls. A coast is still refused there, as it runs on into land a cave doesn't
+  have.
+
 ## 0.15.0
 
 - **Shared editing: every browser works an edit out the same, to the last bit.** An edit is applied in each editor of a live
