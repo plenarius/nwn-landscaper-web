@@ -86,6 +86,16 @@ folder it wrote (module and haks) to `OUT/turn-export`, for `nwn-director`. The 
 `LANDSCAPER_TEXTURES` at one that does.
 
 ```sh
+LANDSCAPER_TEXTURES=<library> node tests/browser/relief.js [OUT] [--texture NAME]   # relief-on.png, relief-off.png
+```
+
+`relief.js` paints a square of a texture with a normal map (Pebbles unless `--texture` names another) on grass and screenshots
+it under a low western sun with the Show menu's Ground relief ticked and unticked. It checks the relief changes the square and
+not the grass, keeps the square's mean brightness under a high sun, and, with the texture's normal map made one known lean,
+that the view's light matches the engine's formula at fixed points. The library's entry must have a `normal` (an engine with
+normal maps writes it).
+
+```sh
 node tests/browser/lost-view.js               # lost-view-*.png in tests/browser/out/
 ```
 

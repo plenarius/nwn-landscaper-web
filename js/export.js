@@ -274,6 +274,8 @@ export function initExport(c) {
         if (JSON.stringify(a.export) !== JSON.stringify({ ...settingsOf(a), ...s })) {
             saveSettings(a, s);
             ctx.saveSoon?.();
+            // (the view shows relief on mixed tiles as the export's ground where textures meet gives it)
+            ctx.view?.updateReliefTiles?.();
         }
         if (a.canvas) return exportCanvas(a);
         const btn = $('btnExport');

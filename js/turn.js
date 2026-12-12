@@ -70,3 +70,18 @@ export function turnPixels(px, size, degrees, mirror) {
         }
     return out;
 }
+
+/** A normal map's pixels `px` (RGBA, red east and green north, 127.5 flat) already turned by turnPixels: each direction turned
+ *  with them, mirrored first (east for west) when `mirror`, then `degrees` clockwise (north to east). In place. */
+export function turnNormals(px, degrees, mirror) {
+    const q = (((degrees / 90) % 4) + 4) % 4;
+    for (let p = 0; p < px.length; p += 4) {
+        let x = px[p] - 127.5,
+            y = px[p + 1] - 127.5;
+        if (mirror) x = -x;
+        for (let k = 0; k < q; k++) [x, y] = [y, -x];
+        px[p] = Math.round(x + 127.5);
+        px[p + 1] = Math.round(y + 127.5);
+    }
+    return px;
+}

@@ -641,14 +641,20 @@ export function softColour(g, spacing, x, y, colour, looks) {
     return out.map(v => v / total);
 }
 
+/** A texture weighing under this against the heaviest at a crisp or broken edge leaves its relief out (its normal map isn't
+ *  read): its share of the normal is under 0.1%. */
+const RELIEF_SKIP = '0.001';
+
 /**
- * GLSL for the view's fragment shader: `SOFT_SPLAT(area, px, out)` sets vec4 `out` to the ground's colour at area point `area`
+ * GLSL for the view's fragment shader: `SOFT_SPLAT(area, px, out, relief)` sets vec4 `out` to the ground's colour at area point `area`
  * (vec2) from the soft grid (uSoft, uSoftN samples, uSoftOrigin to the area's first), each texture drawn by the macro
  * `SPLAT(layer)` (linear colour) and described by uLayers (a texel a palette index: r 1 for a broken edge and 2 for a soft one, g its mean
  * luminance, b and a its noise seed's low and high 16 bits; uSoft's alpha a sample a brush faded). softColour's rule, worked in
  * display values as the bake works,
  * except that an edge eases over at least about a pixel (`px`, metres a pixel there): far off, where the game's mipmaps blur
  * the bake's edge, a sharper one would crawl as the camera moves.
+ * It sets vec3 `relief` too, to the textures' relief normals (the macro `SPLAT_N(layer)`) weighed as their colours are; a texture
+ * under RELIEF_SKIP of the heaviest's weight on a crisp or broken edge isn't read for it.
  */
 export const SOFT_GLSL = `
 float footSteepUp(vec2 area) {
@@ -684,7 +690,7 @@ vec3 softLinear(vec3 c) {
     return mix(pow(c * 0.9478672986 + vec3(0.0521327014), vec3(2.4)), c * 0.0773993808, vec3(lessThanEqual(c, vec3(0.04045))));
 }
 vec4 softLayer(float m) { return texelFetch(uLayers, ivec2(int(m), 0), 0); }
-#define SOFT_SPLAT(area, px, result) { \\
+#define SOFT_SPLAT(area, px, result, relief) { \\
     vec2 sf = clamp(area / ${SPACING.toFixed(4)} + uSoftOrigin, vec2(0.0), uSoftN - 1.0); \\
     vec2 sb = min(floor(sf), uSoftN - 2.0); \\
     vec2 st = sf - sb; \\
@@ -717,16 +723,18 @@ vec4 softLayer(float m) { return texelFetch(uLayers, ivec2(int(m), 0), 0); }
         else if (i2 < 0 || ew[e] > ew[i2] || (ew[e] == ew[i2] && em[e] < em[i2])) i2 = e; \\
     } \\
     if (i1 < 0) result = vec4(0.0, 0.0, 0.0, 1.0); \\
-    else if (i2 < 0) result = SPLAT(em[i1]); \\
+    else if (i2 < 0) { result = SPLAT(em[i1]); relief = SPLAT_N(em[i1]); } \\
     else if (soft) { \\
-        vec3 sum = vec3(0.0); \\
+        vec3 sum = vec3(0.0), rsum = vec3(0.0); \\
         float total = 0.0; \\
         for (int e = 0; e < 8; e++) { \\
             if (e >= en || ew[e] <= ${SOFT.minWeight.toFixed(3)}) continue; \\
             sum += softDisplay(SPLAT(em[e]).rgb) * ew[e]; \\
+            rsum += SPLAT_N(em[e]) * ew[e]; \\
             total += ew[e]; \\
         } \\
         result = vec4(softLinear(sum / total), 1.0); \\
+        relief = rsum / total; \\
     } \\
     else { \\
         vec3 sc[8]; \\
@@ -749,15 +757,19 @@ vec4 softLayer(float m) { return texelFetch(uLayers, ivec2(int(m), 0), 0); }
             best = max(best, s); \\
         } \\
         float tau = max(broken ? ${SOFT.tauBroken.toFixed(3)} : ${SOFT.tauCrisp.toFixed(3)}, ${SOFT.pixelTau.toFixed(3)} * px); \\
-        vec3 sum = vec3(0.0); \\
-        float total = 0.0; \\
+        vec3 sum = vec3(0.0), rsum = vec3(0.0); \\
+        float total = 0.0, rtotal = 0.0; \\
         for (int e = 0; e < 8; e++) { \\
             if (e >= en || ew[e] <= ${SOFT.minWeight.toFixed(3)}) continue; \\
             float x = exp((ss[e] - best) / tau); \\
             sum += sc[e] * x; \\
             total += x; \\
+            if (x < ${RELIEF_SKIP}) continue; \\
+            rsum += SPLAT_N(em[e]) * x; \\
+            rtotal += x; \\
         } \\
         result = vec4(softLinear(sum / total), 1.0); \\
+        relief = rsum / rtotal; \\
     } \\
 }
 `;
