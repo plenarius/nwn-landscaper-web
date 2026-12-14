@@ -3,16 +3,25 @@
 
 // Draw > Bridge on a new area with a stream and a dry gully: one bridge dragged across each, the engine's models of both shown
 // in the 3D view; one opened with a click and turned to a stone arch from the panel, dragged to move it, taken away with
-// Delete, and each step undone with Ctrl+Z; the area file left in OUT (bridges.json) for an export. Run: node tests/browser/draw-bridge.js [OUT] (README.md here). Exit 1 on a failure.
+// Delete, and each step undone with Ctrl+Z; then the stream's built of a stand-in kit from the server's bridge_kits.json. The area
+// file is left in OUT (bridges.json) for an export. Run: node tests/browser/draw-bridge.js [OUT] (README.md here). Exit 1 on a failure.
 
 import { strict as assert } from 'node:assert';
-import { writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openEditor } from './driver.js';
 
 const out = resolve(process.argv[2] ?? join(dirname(fileURLToPath(import.meta.url)), 'out'));
-const ed = await openEditor();
+// A stand-in bridge kit of stock placeables (benches at the banks, tables between), for the engine this starts.
+mkdirSync(out, { recursive: true });
+const piece = (model, deck) => ({ model, deck, width: 4 });
+const kit = { id: 'stand-in', name: 'Stand-in kit', axis: 'x' };
+writeFileSync(
+    join(out, 'bridge_kits.json'),
+    JSON.stringify([{ ...kit, start: piece('plc_x0_ben', 0.5), middle: piece('plc_m05', 0.9), end: piece('plc_x0_ben', 0.5) }]),
+);
+const ed = await openEditor({ engineOpts: { env: { LANDSCAPER_BRIDGE_KITS: join(out, 'bridge_kits.json') } } });
 const L = (f, arg) => ed.eval(f, arg);
 /** The camera at area point `from` ([x, y, height]) looking at `at`, then a picture of the view, the bridge open let go first so
  *  its outline doesn't hide it. */
@@ -113,12 +122,22 @@ try {
     await ed.press('Control+z');
     assert.equal((await bridges())[1].style, 'planks');
     await shown(2);
+    // The server's kit is in Style after the two styles; the stream's bridge built of it, as wide as its pieces.
+    await ed.press('Escape');
+    await ed.clickGround(30, 18);
+    const styles = await L(() => [...document.getElementById('drawBridgeStyle').options].map(o => o.value));
+    assert.deepEqual(styles, ['planks', 'arch', 'kit:stand-in']);
+    await ed.setInput('#drawBridgeStyle', 'kit:stand-in');
+    await ed.waitFor(() => window.landscaper.area().bridges[0].style === 'kit:stand-in', { what: 'the bridge built of the kit' });
+    assert.equal(await L(() => document.getElementById('drawBridgeWidth').disabled), true, "a kit's width is its own");
+    await shown(2);
+    await look('bridge-kit-stream', [44, 10, ground + 4], [30, 18, ground - 1]);
     // In the save the engine exports from.
     const saved = await L(() => JSON.stringify(window.landscaper.area().toJSON()));
     assert.equal(JSON.parse(saved).bridges.length, 2);
     // (the area file, for `landscaper export` and a look at what it bakes)
     writeFileSync(join(out, 'bridges.json'), saved);
-    console.log('ok: two bridges laid, shown, changed, moved, taken away and put back');
+    console.log('ok: two bridges laid, shown, changed, moved, taken away and put back, and one built of a kit');
 } catch (err) {
     await ed.screenshot(join(out, 'failed.png')).catch(() => {});
     console.error(err);

@@ -78,6 +78,7 @@ import {
     followBridge,
     bridgeOpen,
     openBridgeId,
+    loadBridgeKits,
 } from './bridgetool.js';
 
 /** Pixels from an anchor or handle within which a press takes hold of it. */
@@ -674,7 +675,10 @@ export function initDrawTool(c, paintSource) {
         setKind('megalith');
         if (!$('drawStoneBlueprint').options.length) findStoneBlueprints();
     };
-    $('drawBridge').onclick = () => setKind('bridge');
+    $('drawBridge').onclick = () => {
+        setKind('bridge');
+        loadBridgeKits();
+    };
     initBridgeTool({ area: () => ctx.area(), view: ctx.view, refresh: refreshDraw });
     $('drawStoneFind').onclick = findStoneBlueprints;
     $('drawStoneQuery').addEventListener('keydown', e => {

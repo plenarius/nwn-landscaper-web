@@ -60,9 +60,13 @@ test('a bridge is refused out of bounds, and when the one it changes is gone', (
     assert.throws(() => applyCommand(a, { type: 'bridge', bridge: { ...plank, width: 3 } }), /4 to 10 m wide/);
     assert.throws(() => applyCommand(a, { type: 'bridge', bridge: { ...plank, to: [6, 15] } }), /at least 2 m long/);
     assert.throws(() => applyCommand(a, { type: 'bridge', bridge: { ...plank, style: 'rope' } }), /planks or arch/);
+    assert.throws(() => applyCommand(a, { type: 'bridge', bridge: { ...plank, style: 'kit:a b' } }), /kit:<id>/);
+    // A server's kit, by id: kept as given (a server without it builds planks).
     assert.throws(() => applyCommand(a, { type: 'bridge', bridge: { ...plank, id: 7 } }), /no bridge 7/);
     assert.equal(a.undoStack.length, 0, 'a refused one takes no undo step');
     assert.throws(() => checkBridge({ ...plank, rails: 'yes' }), /rails or not/);
+    applyCommand(a, { type: 'bridge', bridge: { ...plank, style: 'kit:oak-trestle' } });
+    assert.equal(a.bridges.at(-1).style, 'kit:oak-trestle');
 });
 
 test('two people laying a bridge at once each get their own id, the same in every editor', () => {

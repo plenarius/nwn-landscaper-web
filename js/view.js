@@ -1484,7 +1484,8 @@ export class View {
             this.bridgeGroup = new THREE.Group();
             this.scene.add(this.bridgeGroup);
         }
-        const ask = (this.bridgeAsk = (this.bridgeAsk ?? 0) + 1);
+        this.bridgeAsk = (this.bridgeAsk ?? 0) + 1;
+        const ask = this.bridgeAsk;
         const queries = area.bridges.map(b => bridgeQuery(area, b));
         for (const q of queries)
             if (!this.bridgeModels.has(q))
@@ -1503,7 +1504,13 @@ export class View {
         for (const [q, p] of this.bridgeModels)
             if (!queries.includes(q)) {
                 this.bridgeModels.delete(q);
-                p.then(g => g?.traverse(m => m.isMesh && (m.geometry.dispose(), m.material.dispose())));
+                p.then(g =>
+                    g?.traverse(m => {
+                        if (!m.isMesh) return;
+                        m.geometry.dispose();
+                        m.material.dispose();
+                    }),
+                );
             }
         this.renderer.shadowMap.needsUpdate = true;
     }

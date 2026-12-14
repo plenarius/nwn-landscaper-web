@@ -6,14 +6,15 @@
 // it, dragging an end moves that end; Delete takes it away. Each change is one edit (commands.js `bridge`, `bridgeRemove`), so
 // it is undone with Ctrl+Z and reaches the others in a live session like any edit.
 
+import { api } from './api.js';
 import { $, say } from './dom.js';
 import { edit } from './edits.js';
 import { saveSoon } from './save.js';
 import {
     BRIDGE_WIDTH_MIN,
     BRIDGE_WIDTH_MAX,
-    BRIDGE_STYLES,
     bridgeAt,
+    bridgeStyle,
     bridgeLength,
     bridgeOutline,
     defaultDeck,
@@ -36,7 +37,11 @@ const metres = v => Math.round(v * 1000) / 1000;
 const width = () => Math.min(BRIDGE_WIDTH_MAX, Math.max(BRIDGE_WIDTH_MIN, +$('drawBridgeWidth').value || BRIDGE_WIDTH_MIN));
 /** The deck height the panel sets, or null (empty: level with the higher bank). */
 const deckField = () => ($('drawBridgeDeck').value === '' ? null : +$('drawBridgeDeck').value);
-const style = () => (BRIDGE_STYLES.includes($('drawBridgeStyle').value) ? $('drawBridgeStyle').value : 'planks');
+const style = () => (bridgeStyle($('drawBridgeStyle').value) ? $('drawBridgeStyle').value : 'planks');
+/** The server's bridge kits (`GET /api/bridge-kits`): `{ id: 'kit:<id>', name, width }`. */
+let kits = [];
+/** The kit of style `s`, if it is one this server has. */
+const kitOf = s => kits.find(k => k.id === s);
 
 /** The bridge the panel and `open` make: its deck the panel's height, or level with the higher bank. */
 function made(a) {
@@ -45,7 +50,8 @@ function made(a) {
         ...(open.id != null && { id: open.id }),
         from: open.from.map(metres),
         to: open.to.map(metres),
-        width: width(),
+        // (A kit is walked as wide as its pieces: its own width.)
+        width: kitOf(style())?.width ?? width(),
         deck: Number.isFinite(deck) && deck !== null ? deck : defaultDeck(a, open.from, open.to),
         style: style(),
         rails: $('drawBridgeRails').checked,
@@ -60,7 +66,39 @@ export function initBridgeTool(c) {
         ctx.refresh();
     };
     for (const id of ['drawBridgeWidth', 'drawBridgeDeck']) $(id).onchange = changed;
-    for (const id of ['drawBridgeStyle', 'drawBridgeRails']) $(id).onchange = changed;
+    $('drawBridgeRails').onchange = changed;
+    $('drawBridgeStyle').onchange = () => {
+        kitWidth();
+        changed();
+    };
+}
+
+/** Adds the server's bridge kits to Style, after its own styles: each time Bridge is picked, so a kit added to the server
+ *  shows without reloading the page. */
+export async function loadBridgeKits() {
+    try {
+        const r = await api('/api/bridge-kits');
+        if (!r.ok) return;
+        kits = ((await r.json()).kits ?? []).filter(k => bridgeStyle(k.id) && Number.isFinite(k.width));
+    } catch {
+        return;
+    }
+    const select = $('drawBridgeStyle');
+    for (const k of kits) {
+        if ([...select.options].some(o => o.value === k.id)) continue;
+        const o = document.createElement('option');
+        o.value = k.id;
+        o.textContent = k.name;
+        select.append(o);
+    }
+}
+
+/** A kit sets its own width (Width shows it, greyed out) and has no rails of ours. */
+function kitWidth() {
+    const kit = kitOf($('drawBridgeStyle').value);
+    $('drawBridgeWidth').disabled = !!kit;
+    $('drawBridgeRails').disabled = !!kit;
+    if (kit) $('drawBridgeWidth').value = kit.width;
 }
 
 /** Whether a bridge is open. */
@@ -98,7 +136,10 @@ function showFields(b) {
     $('drawBridgeWidth').value = b.width;
     $('drawBridgeDeck').value = b.deck;
     $('drawBridgeStyle').value = b.style;
+    // (A kit this server hasn't got: shown as planks, which is what it builds here.)
+    if ($('drawBridgeStyle').value !== b.style) $('drawBridgeStyle').value = 'planks';
     $('drawBridgeRails').checked = b.rails;
+    kitWidth();
 }
 
 /** Opens bridge `id` as a click on it does. False when the area has none. */

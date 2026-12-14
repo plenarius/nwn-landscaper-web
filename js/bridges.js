@@ -14,8 +14,12 @@ export const BRIDGE_WIDTH_MAX = 10;
 export const BRIDGE_LENGTH_MIN = 2;
 /** At most this many bridges an area. */
 export const BRIDGES_MAX = 64;
-/** The styles the engine builds. */
+/** The styles the engine always builds; a server's kits (`kit:<id>`, `GET /api/bridge-kits`) come after them. */
 export const BRIDGE_STYLES = ['planks', 'arch'];
+/** A kit's style: `kit:` and the kit's id. */
+const KIT = /^kit:[A-Za-z0-9_.-]{1,64}$/;
+/** Whether `style` is a style a bridge can have: one of BRIDGE_STYLES, or a kit's (one this server lacks builds as planks). */
+export const bridgeStyle = style => BRIDGE_STYLES.includes(style) || (typeof style === 'string' && KIT.test(style));
 /** What the engine's ramps rise a metre (heightmap.rs BRIDGE_RAMP). */
 export const BRIDGE_RAMP = 0.35;
 /** The steps (m) along a bridge at which the editor gives the engine the ground under it. */
@@ -37,7 +41,7 @@ export function checkBridge(b) {
     if (!finite(b.width) || b.width < BRIDGE_WIDTH_MIN || b.width > BRIDGE_WIDTH_MAX)
         throw new Error(`a bridge is ${BRIDGE_WIDTH_MIN} to ${BRIDGE_WIDTH_MAX} m wide`);
     if (!finite(b.deck) || Math.abs(b.deck) > 1000) throw new Error("a bridge's deck height is in metres");
-    if (!BRIDGE_STYLES.includes(b.style)) throw new Error(`a bridge's style is ${BRIDGE_STYLES.join(' or ')}`);
+    if (!bridgeStyle(b.style)) throw new Error(`a bridge's style is ${BRIDGE_STYLES.join(' or ')}, or kit:<id> of a kit`);
     if (typeof b.rails !== 'boolean') throw new Error('a bridge has rails or not');
 }
 
