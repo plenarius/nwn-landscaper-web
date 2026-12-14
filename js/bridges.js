@@ -30,7 +30,12 @@ const finite = v => typeof v === 'number' && Number.isFinite(v);
 const point = p => Array.isArray(p) && p.length === 2 && p.every(finite);
 
 /** Bridge `b`'s length (m). */
-export const bridgeLength = b => Math.hypot(b.to[0] - b.from[0], b.to[1] - b.from[1]);
+export function bridgeLength(b) {
+    // (sqrt, not hypot: an edit's maths must come out the same in every browser)
+    const dx = b.to[0] - b.from[0],
+        dy = b.to[1] - b.from[1];
+    return Math.sqrt(dx * dx + dy * dy);
+}
 
 /** Throws when `b` isn't a bridge an area can hold, saying why. */
 export function checkBridge(b) {
