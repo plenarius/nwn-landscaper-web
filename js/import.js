@@ -207,6 +207,8 @@ export function initImport(c) {
         $('importStatus').textContent =
             `Importing ${importChosen.tag || importChosen.area} as ${name}… (reading its tiles and the module's haks takes a little while)`;
         try {
+            // (the area open may be the one coming back, whose working copy the engine merges into: nothing of it left to save)
+            await flushSave();
             const res = await api(
                 `/api/import?area=${encodeURIComponent(importChosen.area)}&name=${encodeURIComponent(name)}${importChosen.upload ? `&upload=${encodeURIComponent(importChosen.upload)}` : ''}`,
                 { method: 'POST' },
@@ -215,6 +217,14 @@ export function initImport(c) {
             if (!res.ok) throw new Error(r.error || res.statusText);
             setImporting(false);
             $('importDialog').close();
+            // An area the Landscaper exported: its editable area opened instead, with the toolset's changes (roundtrip.js).
+            if (r.broughtBack) {
+                await ctx.openArea({ name: r.name });
+                const n = r.changes + r.clashes;
+                return say(
+                    `${importChosen.area} opened as your editable area ${r.name}, with ${n} change${n === 1 ? '' : 's'} from the toolset.${r.notes?.length ? ` Notes: ${r.notes.join(' ')}` : ''}`,
+                );
+            }
             await ctx.openArea({ name });
             say(
                 `Imported ${importChosen.tag || importChosen.area} as ${name}: ${r.standing} tiles with trees or buildings, ${r.objects} objects (placed on export).${r.notes.length ? ` Notes: ${r.notes.join('; ')}` : ''}`,
