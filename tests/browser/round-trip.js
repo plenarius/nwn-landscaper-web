@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 // A round trip with the toolset (roundtrip.js, the engine's docs/DESIGN-round-trip.md), on a real engine with the game: an area
-// with a placeable is exported; its module is changed as the toolset would (`nwn_erf` and `nwn_gff`: the placeable moved, a new
+// with a placeable is exported; its module is changed as the toolset would (`nwn_erf` and `nwn_gff`: the placeable and an object-mode one moved, a new
 // tag, a waypoint added); the editor moves the same placeable and gives the area another tag meanwhile; the module, imported from
 // the builder's own file, opens the editable area with the toolset's changes and a note of the clashes, and Keep mine puts the
 // editor's tag back. Run: node tests/browser/round-trip.js [OUT]
@@ -24,6 +24,9 @@ try {
     const a = await ed.area();
     a.things = [{ id: 1, kind: 'placeable', blueprint: 'plc_chest1', x: 20, y: 20, bearing: 0, tag: 'RT_CHEST' }];
     a.nextThingId = 2;
+    // And a placeable in object mode (the engine's own, tagged <area>_p<id>): row 7 of placeables.2da, a chest.
+    a.objects = [{ id: 5, model: 'plc_a08', appearance: 7, x: 12, y: 30, z: 0, bearing: 0, scale: 1, solid: true, baked: false }];
+    a.nextObjectId = 6;
     a.settings = { ...(a.settings ?? {}), tag: 'GladeTag' };
     const file = join(mkdtempSync(join(tmpdir(), 'rt-')), 'glade.json');
     writeFileSync(file, JSON.stringify(a));
@@ -88,6 +91,10 @@ try {
     gff(git, j => {
         const chest = j['Placeable List'].value.find(p => p.Tag?.value === 'RT_CHEST');
         chest.X.value += 8;
+        const object = j['Placeable List'].value.find(p => /_p5$/.test(p.Tag?.value ?? ''));
+        assert.ok(object, `the object-mode placeable is in the module: ${j['Placeable List'].value.map(p => p.Tag?.value)}`);
+        object.X.value += 6;
+        object.Bearing.value = 1;
         const wp = {
             __struct_id: 5,
             Tag: { type: 'cexostring', value: 'RT_WP' },
@@ -130,6 +137,8 @@ try {
     assert.equal(opened.name, 'glade', 'the workspace area opened, not a new import');
     assert.equal(opened.settings.tag, 'ToolsetTag', "the toolset's tag won");
     assert.equal(opened.things[0].x, 28, "the toolset's move won");
+    const moved = opened.objects.find(o => o.id === 5);
+    assert.deepEqual([Math.round(moved.x), moved.bearing], [18, 1], 'the object-mode placeable stands where the toolset put it');
     assert.equal(opened.roundTrip.clashes.length, 2, JSON.stringify(opened.roundTrip));
     assert.equal(opened.curves?.length, 2, 'its drawn road and plateau are there to edit');
 
@@ -175,9 +184,13 @@ try {
     const chest2 = git2['Placeable List'].value.find(p => p.Tag?.value === 'RT_CHEST');
     assert.ok(wps.includes('RT_WP'), `the toolset's waypoint stays: ${wps}`);
     assert.equal(Math.round(chest2.X.value), 28);
+    const object2 = git2['Placeable List'].value.find(p => /_p5$/.test(p.Tag?.value ?? ''));
+    assert.deepEqual([Math.round(object2.X.value), Math.round(object2.Y.value), object2.Bearing.value], [18, 30, 1], 'not put back');
     assert.equal(Math.round(chest2.Y.value), 20);
     assert.equal(are2.Tag.value, 'EditorTag');
-    console.log(`second export: ok (waypoints ${wps}, chest at ${chest2.X.value},${chest2.Y.value}, tag ${are2.Tag.value})`);
+    console.log(
+        `second export: ok (waypoints ${wps}, chest at ${chest2.X.value},${chest2.Y.value}, object at ${object2.X.value},${object2.Y.value} turned ${object2.Bearing.value}, tag ${are2.Tag.value})`,
+    );
 } catch (err) {
     await ed.screenshot(join(out, 'rt-failed.png')).catch(() => {});
     console.error(`engine log: ${ed.engine?.log}`);
