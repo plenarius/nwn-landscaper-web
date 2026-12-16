@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 // A round trip with the toolset (roundtrip.js, the engine's docs/DESIGN-round-trip.md), on a real engine with the game: an area
-// with a placeable is exported; its module is changed as the toolset would (`nwn_erf` and `nwn_gff`: the placeable and an object-mode one moved, a new
+// with a placeable is exported; its module is changed as the toolset would (`nwn_erf` and `nwn_gff`: the placeable and an object-mode one moved, the latter given a tag and script, a new
 // tag, a waypoint added); the editor moves the same placeable and gives the area another tag meanwhile; the module, imported from
 // the builder's own file, opens the editable area with the toolset's changes and a note of the clashes, and Keep mine puts the
 // editor's tag back. Run: node tests/browser/round-trip.js [OUT]
@@ -95,6 +95,10 @@ try {
         assert.ok(object, `the object-mode placeable is in the module: ${j['Placeable List'].value.map(p => p.Tag?.value)}`);
         object.X.value += 6;
         object.Bearing.value = 1;
+        // (and given its own tag, a script and a key: the toolset's from now on)
+        object.Tag.value = 'RT_TOOLCHEST';
+        object.OnUsed = { type: 'resref', value: 'rt_used' };
+        object.KeyName = { type: 'cexostring', value: 'rt_key' };
         const wp = {
             __struct_id: 5,
             Tag: { type: 'cexostring', value: 'RT_WP' },
@@ -113,7 +117,8 @@ try {
     const back = join(out, 'glade-from-toolset.mod');
     execFileSync('nwn_erf', ['-e', 'MOD', '-c', '-f', back, ...readdirSync(work)], { cwd: work });
 
-    // The editor meanwhile: the chest moved north, another tag.
+    // The editor meanwhile: the chest moved north, another tag. (Its file is written under the page, so the page's saves first.)
+    await ed.saved();
     const b = await ed.area();
     b.things[0].y = 26;
     b.settings.tag = 'EditorTag';
@@ -184,7 +189,10 @@ try {
     const chest2 = git2['Placeable List'].value.find(p => p.Tag?.value === 'RT_CHEST');
     assert.ok(wps.includes('RT_WP'), `the toolset's waypoint stays: ${wps}`);
     assert.equal(Math.round(chest2.X.value), 28);
-    const object2 = git2['Placeable List'].value.find(p => /_p5$/.test(p.Tag?.value ?? ''));
+    const object2 = git2['Placeable List'].value.find(p => p.Tag?.value === 'RT_TOOLCHEST');
+    assert.ok(object2, 'the toolset’s tag stays');
+    assert.equal(git2['Placeable List'].value.filter(p => /_p5$/.test(p.Tag?.value ?? '')).length, 0, 'not made again under ours');
+    assert.deepEqual([object2.OnUsed?.value, object2.KeyName?.value], ['rt_used', 'rt_key'], 'its script and key stay');
     assert.deepEqual([Math.round(object2.X.value), Math.round(object2.Y.value), object2.Bearing.value], [18, 30, 1], 'not put back');
     assert.equal(Math.round(chest2.Y.value), 20);
     assert.equal(are2.Tag.value, 'EditorTag');

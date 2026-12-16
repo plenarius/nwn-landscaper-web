@@ -90,3 +90,13 @@ test('keep mine puts the editor’s placeable or entrance back where the toolset
     assert.equal(keepMine(a, 1), true);
     assert.deepEqual(a.entrances, [{ id: 1, x: 20, y: 30, dir: 0 }], 'the door where the entrance makes it again');
 });
+
+test('a door deleted in the toolset is listed to bring back, not counted as changed on both sides', () => {
+    const rt = {
+        clashes: [{ what: 'the door of entrance 1 was deleted in the toolset', kind: 'entrance', id: 1, both: false, editor: { id: 1 } }],
+    };
+    assert.equal(noteSummary(rt), 'Opened from the module: 1 change from the toolset came in.');
+    const a = { entrances: [{ id: 1, door: false }], roundTrip: rt };
+    assert.equal(keepMine(a, 0), true);
+    assert.deepEqual(a.entrances, [{ id: 1 }], 'its door is made again');
+});

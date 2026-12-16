@@ -36,8 +36,9 @@ export function keepMine(a, i) {
 
 /** The note's first line: where the area came back from and how much came with it. */
 export function noteSummary(rt) {
-    const c = rt.clashes?.length ?? 0,
-        n = (rt.changes?.length ?? 0) + c,
+    // (A door deleted in the toolset is listed with Keep mine even where you hadn't touched it: `both` false.)
+    const c = rt.clashes?.filter(x => x.both !== false).length ?? 0,
+        n = (rt.changes?.length ?? 0) + (rt.clashes?.length ?? 0),
         o = rt.toolsetObjects ?? 0;
     const parts = [
         `${n} change${n === 1 ? '' : 's'} from the toolset came in`,
