@@ -795,7 +795,12 @@ test('a wide object follows the ground under its whole base when the AI raises i
         ],
     });
     await until(() => ctx.p.share.seq === engine.e.log.length && !human.share.pending.length);
-    const box = [-3, -3, 3, 3];
+    const box = [
+        [-3, -3],
+        [3, -3],
+        [3, 3],
+        [-3, 3],
+    ];
     const crag = a => a.objects.find(o => o.id === id);
     const was = Area.fromJSON(ctx.p.area.toJSON()),
         z0 = crag(was).z;
@@ -813,11 +818,48 @@ test('a wide object follows the ground under its whole base when the AI raises i
     assert.ok(a.groundAt(8, 22) - was.groundAt(8, 22) > rose + 0.5, 'it rose by less than the ground under its middle');
     for (const [x, y] of footPoints(crag(a), box))
         assert.ok(rose <= a.groundAt(x, y) - was.groundAt(x, y) + 1e-3, `none of it hangs at (${x}, ${y})`);
+    // The AI's undo, live: the crag back where it stood, in both editors and in the log replayed.
+    const u = await call('undo');
+    assert.equal(u.changed, true, JSON.stringify(u));
+    await until(() => human.share.seq === engine.e.log.length && ctx.p.share.seq === engine.e.log.length && !human.share.pending.length);
+    assert.equal(crag(ctx.p.area).z, z0);
+    assert.equal(crag(human.share.area).z, z0);
+    const again = Area.fromJSON(start.toJSON());
+    for (const x of engine.e.log) applyCommand(again, x.cmd);
+    // (the ground and the objects: the things earlier tests here add aren't all in the log)
+    const kept = a => JSON.stringify([a.toJSON().objects, Array.from(a.heights)]);
+    assert.equal(kept(again), kept(ctx.p.area), 'the log with its undo replayed has the same ground and objects');
     // Ann's own raise, made without the models: whatever it carries, both editors end with the same heights.
     human.edit({ type: 'stroke', tool: 'raise', radius: 4, strength: 1, points: [{ x: 11, y: 22, dt: 0.5 }] });
     await until(() => ctx.p.share.seq === engine.e.log.length && !human.share.pending.length);
     assert.equal(crag(ctx.p.area).z, crag(human.share.area).z);
     assert.equal(fingerprint(ctx.p.area), fingerprint(human.share.area));
+});
+
+test('the AI remembers a model the engine refuses for a while, not one it fails on, and forgets a swapped tile’s', async () => {
+    const p = ctx.p,
+        a = Area.fromJSON(p.area.toJSON());
+    a.objects = [
+        { id: 1, model: 'plc_bad', x: 10, y: 10, z: 5, bearing: 0, scale: 1 },
+        { id: 2, model: 'plc_flaky', x: 11, y: 10, z: 5, bearing: 0, scale: 1 },
+        { id: 3, model: 'plc_crag', x: 29, y: 29, z: 5, bearing: 0, scale: 1 },
+    ];
+    for (const m of ['plc_bad', 'plc_flaky', 'plc_crag']) p.bases.delete(m);
+    await p.loadBases(a, { type: 'stroke', tool: 'raise', radius: 2, points: [{ x: 10, y: 10 }] });
+    assert.equal(p.bases.get('plc_bad').outline, null);
+    assert.ok(Number.isFinite(p.bases.get('plc_bad').until), 'refused: asked again in a while');
+    assert.ok(!p.bases.has('plc_flaky'), 'failed: none for this edit only');
+    assert.ok(!p.bases.has('plc_crag'), 'far from the edit: not asked for');
+    // A tile swapped (by anyone): its pieces' bases are asked for again.
+    p.bases.set('@import:town:0102_0', { outline: [[0, 0]], until: Infinity });
+    p.bases.set('@import:town:0103_0', { outline: [[0, 0]], until: Infinity });
+    p.forgetSwapped();
+    p.share.applied.push({ type: 'tileSwap', import: 'town', tx: 1, ty: 2 });
+    p.forgetSwapped();
+    p.share.applied.pop();
+    p.swapsSeen--;
+    assert.ok(!p.bases.has('@import:town:0102_0'));
+    assert.ok(p.bases.has('@import:town:0103_0'));
 });
 
 test('the server over standard input and output joins the area it is given, and leaves when its client goes', async () => {

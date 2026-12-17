@@ -9,7 +9,7 @@ import { Transformer } from './transform.js';
 import { engine, NEEDS_ENGINE } from './api.js';
 import { $, el, say } from './dom.js';
 import { saveSoon } from './save.js';
-import { groundUnder as groundUnderBase, keepPlaced, widesOf, baseOf } from './footing.js';
+import { groundUnder as groundUnderBase, keepPlaced, widesOf, outlineOf } from './footing.js';
 import { setWalkTop } from './area.js';
 import { edit, editLive, widesFrom } from './edits.js';
 import { recordChanges } from './commands.js';
@@ -363,11 +363,16 @@ export function initPlace(c) {
     });
     ctx.view.models = models;
     // (from the models the view has in: it draws every object, so each one's is in by the time a brush reaches it)
-    widesFrom(a =>
-        widesOf(a, m => {
-            const f = models.loadedFlat(m);
-            return f ? baseOf(f) : null;
-        }),
+    widesFrom((a, box, skip) =>
+        widesOf(
+            a,
+            m => {
+                const f = models.loadedFlat(m);
+                return f ? outlineOf(f) : null;
+            },
+            box,
+            skip,
+        ),
     );
     for (const q of QUICK) {
         const b = document.createElement('button');

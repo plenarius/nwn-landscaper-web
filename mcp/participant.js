@@ -8,16 +8,22 @@
 
 import { Share } from '../js/share.js';
 import { edit, editsFor, relog, shareEdits, widesFrom } from '../js/edits.js';
-import { movesGround } from '../js/commands.js';
-import { baseOf, widesOf } from '../js/footing.js';
+import { movesGround, editBox } from '../js/commands.js';
+import { outlineOf, widesOf } from '../js/footing.js';
+import { tileKey } from '../js/tilefits.js';
 
 /** How long an edit waits for the engine to take it, and a join for the area to load (ms). */
 const CONFIRM_MS = 15000;
 const JOIN_MS = 60000;
 /** Messages the session said that are kept for the tools, and chat heard. */
 const NOTES_KEEP = 20;
-/** Models asked of the engine at once, for their bases. */
+/** Models asked of the engine at once, for their bases; how long an edit waits for them (ms), and how long a model the
+ *  engine refused is taken as having none before it is asked for again (ms). */
 const MODELS_AT_ONCE = 16;
+const MODELS_WAIT_MS = 5000;
+const REFUSED_MS = 60000;
+/** How far (m) past an edit's box an object may stand and its base still reach into it: a formation's is a few metres. */
+const BASE_REACH = 15;
 
 export class Participant {
     /** `engine`: engineAt()'s. `name`: how the others see this participant. */
@@ -50,30 +56,54 @@ export class Participant {
             chat: list => this.heard(list),
         });
         shareEdits(this.share);
-        /** Each model's base (footing.js baseOf; null: none, or the engine has no such model), as the page has them once drawn:
-         *  its edits that move the ground carry the wide ones', so the objects on it follow as a person's edit moves them. */
+        /** Each model's base outline (footing.js outlineOf; null: none), as the page has them once drawn, with until when it
+         *  holds (Infinity; a minute for one the engine refused): its edits that move the ground carry the wide ones', so the
+         *  objects on it follow as a person's edit moves them. `swapsSeen`: the session's commands looked at for tile swaps. */
         this.bases = new Map();
-        widesFrom(a => widesOf(a, m => this.bases.get(m) ?? null));
+        this.swapsSeen = 0;
+        widesFrom((a, box, skip) => widesOf(a, m => this.bases.get(m)?.outline ?? null, box, skip));
     }
 
-    /** Asks the engine for the bases of the models of `area`'s objects not asked for yet. */
-    async loadBases(area) {
-        for (;;) {
-            const want = [...new Set(area.objects.map(o => o.model))].filter(m => !this.bases.has(m));
-            if (!want.length) return;
-            for (let k = 0; k < want.length; k += MODELS_AT_ONCE)
-                await Promise.all(
-                    want.slice(k, k + MODELS_AT_ONCE).map(async m => {
-                        const r = await this.engine.raw(`/api/model/${encodeURIComponent(m)}`);
-                        // (one the engine doesn't have stands at its origin, as a stand-in does in the page)
-                        if (r.ok) this.bases.set(m, baseOf(await r.json()));
-                        else if (r.status === 404) this.bases.set(m, null);
-                        else throw new Error(`the engine didn't give model ${m} (${r.status})`);
-                    }),
-                );
+    /** Forgets the models of the tiles swapped since last looked (models.js forgetPieces): their pieces are others now. */
+    forgetSwapped() {
+        const applied = this.share.applied ?? [];
+        if (applied.length < this.swapsSeen) {
+            // (the area loaded again: anything may have changed)
+            this.bases.clear();
+            this.swapsSeen = 0;
         }
+        for (const cmd of applied.slice(this.swapsSeen)) {
+            if (cmd?.type !== 'tileSwap') continue;
+            const m = `@import:${cmd.import}:${tileKey(cmd.tx, cmd.ty)}`.toLowerCase();
+            for (const k of [...this.bases.keys()]) if (k.toLowerCase() === m || k.toLowerCase().startsWith(`${m}_`)) this.bases.delete(k);
+        }
+        this.swapsSeen = applied.length;
     }
 
+    /** Asks the engine, for `MODELS_WAIT_MS` at most, for the bases of the models of `area`'s objects standing near where `cmd`
+     *  moves the ground that it doesn't have. A model the engine refuses (4xx) has none for a minute; one it doesn't answer in
+     *  time, or fails on (5xx, the network), has none for this edit only: those objects follow the ground under their origin. */
+    async loadBases(area, cmd) {
+        this.forgetSwapped();
+        const box = editBox(cmd),
+            now = Date.now();
+        const near = o =>
+            !box || (o.x + BASE_REACH >= box.x0 && o.x - BASE_REACH <= box.x1 && o.y + BASE_REACH >= box.y0 && o.y - BASE_REACH <= box.y1);
+        const want = [...new Set(area.objects.filter(near).map(o => o.model))].filter(m => !(this.bases.get(m)?.until > now));
+        const signal = AbortSignal.timeout(MODELS_WAIT_MS);
+        for (let k = 0; k < want.length && !signal.aborted; k += MODELS_AT_ONCE)
+            await Promise.all(
+                want.slice(k, k + MODELS_AT_ONCE).map(async m => {
+                    try {
+                        const r = await this.engine.raw(`/api/model/${encodeURIComponent(m)}`, { signal });
+                        if (r.ok) this.bases.set(m, { outline: outlineOf(await r.json()), until: Infinity });
+                        else if (r.status < 500) this.bases.set(m, { outline: null, until: Date.now() + REFUSED_MS });
+                    } catch {
+                        // (no answer in time, or none at all: none for this edit)
+                    }
+                }),
+            );
+    }
     /** The area as this participant has it (null before it joined). */
     get area() {
         return this.share.status === 'off' ? null : this.share.area?.heights ? this.share.area : null;
@@ -159,7 +189,7 @@ export class Participant {
         let result;
         try {
             if (movesGround(cmd)) {
-                await this.loadBases(this.area);
+                await this.loadBases(this.area, cmd);
                 // (the session may have moved on while the models came)
                 const now = this.blocked();
                 if (now) return { changed: false, seq: null, error: now };
