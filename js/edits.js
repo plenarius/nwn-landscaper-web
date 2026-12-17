@@ -6,7 +6,7 @@
 // the log to the area as it was opened and says whether that makes the area as it is.
 
 import { Area } from './area.js';
-import { applyCommand, startCommand, extendStroke, updateCommand, endCommand, cancelCommand, counters } from './commands.js';
+import { applyCommand, startCommand, extendStroke, updateCommand, endCommand, cancelCommand, counters, movesGround } from './commands.js';
 
 /** The area the log is of, its commands, the area as it was opened (JSON text; only when asked to keep it), and the live edit
  *  under way. */
@@ -21,6 +21,22 @@ let share = null;
 /** Sends the edits of a shared area to live session `s` (null: none). */
 export function shareEdits(s) {
     share = s;
+}
+
+/** Where the bases of an area's wide objects come from (footing.js widesOf, from the models the view has in), or null. */
+let wides = null;
+
+/** Gives the edits that move the ground the bases of area `a`'s wide objects from `f(a)`, so they follow all the ground under
+ *  them (footing.js followFrom). */
+export function widesFrom(f) {
+    wides = f;
+}
+
+/** `cmd`, with the bases of `a`'s wide objects when it may move the ground under them. */
+function withBases(a, cmd) {
+    if (!wides || cmd.bases || !a.objects.length || !movesGround(cmd)) return cmd;
+    const bases = wides(a);
+    return bases ? { ...cmd, bases } : cmd;
 }
 
 /** Makes `cmds` the log (a live session's commands in the order it applied them, its own unconfirmed last). */
@@ -50,7 +66,7 @@ export function edit(a, cmd) {
     // (In a live session undo and redo take back your own last change: see share.js.)
     if ((cmd.type === 'undo' || cmd.type === 'redo') && share?.has(a)) return share.undoRedo(a, cmd);
     const was = counters(a);
-    const run = startCommand(a, cmd);
+    const run = startCommand(a, withBases(a, cmd));
     const out = { ...run.result, ...endCommand(a, run) };
     log.push(run.cmd);
     if (share?.has(a)) share.done(a, run, was);
@@ -66,14 +82,14 @@ export function editLive(a, cmd, opts) {
     finishEdit();
     track(a);
     const was = counters(a);
-    const run = startCommand(a, cmd, {}, opts);
+    const run = startCommand(a, withBases(a, cmd), {}, opts);
     const live = {
         result: run.result,
         get open() {
             return open === live;
         },
         add: points => (live.open ? extendStroke(a, run, points) : null),
-        update: next => (live.open ? updateCommand(a, run, next) : null),
+        update: next => (live.open ? updateCommand(a, run, withBases(a, next)) : null),
         end: () => (live.open ? finishEdit() : null),
         cancel() {
             if (!live.open) return;

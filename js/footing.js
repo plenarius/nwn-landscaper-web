@@ -91,29 +91,79 @@ export function keepPlaced(area, o, x, y) {
     return [keep(x, area.sizeX), keep(y, area.sizeY)];
 }
 
-/** The ground (`area.groundAt`) under each of `area`'s objects' origins, in their order: what followGround compares with. */
-export const groundOf = area => area.objects.map(o => area.groundAt(o.x, o.y));
+/** How far (m) from its origin an object's base must reach for it to follow the ground under its whole base, not its origin
+ *  alone: a movable rock formation an import keeps is metres across, and the ground a brush raises under it rises unevenly. */
+export const WIDE = 1;
 
-/** Each of `area`'s objects with the ground under its origin and its own height, as a Map from the object (its record) to
- *  `[ground, z]`: where they stand before the ground changes, for followFrom. */
-export const standing = area => new Map(area.objects.map(o => [o, [area.groundAt(o.x, o.y), o.z]]));
-
-/** Moves each of `area`'s objects (`was`: groundOf before it changed) up or down by as much as the ground under its origin moved
- *  since, keeping its height above or below it (one on a bridge or hung on a wall too), as a new record (so the view and undo see it moved), its height to the millimetre a save
- *  keeps. Returns the moved objects. */
-export function followGround(area, was) {
-    return followFrom(area, new Map(area.objects.map((o, n) => [o, [was[n], o.z]])));
+/** The bases (baseOf, as `[x0, y0, x1, y1]` to the centimetre, outward) of the models of `area`'s objects that reach past WIDE,
+ *  by model, from `baseFor(model)` (null when not known): what a command that moves the ground carries (commands.js), so every
+ *  editor of a live session moves them alike. Null when there are none. */
+export function widesOf(area, baseFor) {
+    const out = {};
+    let any = false;
+    for (const o of area.objects) {
+        if (o.model in out) continue;
+        const b = baseFor(o.model);
+        if (!b || Math.max(...[...b.min, ...b.max].map(Math.abs)) * (o.scale ?? 1) <= WIDE) continue;
+        out[o.model] = [
+            Math.floor(b.min[0] * 100) / 100,
+            Math.floor(b.min[1] * 100) / 100,
+            Math.ceil(b.max[0] * 100) / 100,
+            Math.ceil(b.max[1] * 100) / 100,
+        ];
+        any = true;
+    }
+    return any ? out : null;
 }
 
-/** followGround from `start` (standing's), which may be several changes back (an object with `fixed` keeps its height): a brush stroke's objects follow from where they
- *  stood when it began, so its many points don't add up their rounding. `start` follows the records it replaces. */
+/** The points (area metres) under object `o` whose ground it follows: a grid over its base (`box`, widesOf's) at most 1.25 m
+ *  apart, turned and sized as it is; its origin alone without one. */
+export function footPoints(o, box) {
+    if (!box) return [[o.x, o.y]];
+    const [x0, y0, x1, y1] = box,
+        s = o.scale ?? 1;
+    const n = v => Math.min(8, Math.ceil((v * s) / 1.25)) + 1;
+    const nx = n(x1 - x0),
+        ny = n(y1 - y0);
+    const c = dm.cos(o.bearing),
+        sn = dm.sin(o.bearing);
+    const pts = [];
+    for (let j = 0; j < ny; j++)
+        for (let i = 0; i < nx; i++) {
+            const x = x0 + ((x1 - x0) * i) / (nx - 1),
+                y = y0 + ((y1 - y0) * j) / (ny - 1);
+            pts.push([o.x + (c * x - sn * y) * s, o.y + (sn * x + c * y) * s]);
+        }
+    return pts;
+}
+
+/** Each of `area`'s objects with the ground under its origin and its own height, as a Map from the object (its record) to
+ *  `[ground, z, under, box]`: where they stand before the ground changes, for followFrom. For an object whose model has a base
+ *  `box` in `bases` (widesOf's), `under` is the ground at each of its footPoints. */
+export const standing = (area, bases = null) =>
+    new Map(
+        area.objects.map(o => {
+            const box = bases?.[o.model];
+            return [o, [area.groundAt(o.x, o.y), o.z, box ? footPoints(o, box).map(([x, y]) => area.groundAt(x, y)) : null, box]];
+        }),
+    );
+
+/** Moves each of `area`'s objects up or down by as much as the ground under its origin moved since `start` (standing's), which
+ *  may be several changes back, keeping its height above or below it (one on a bridge or hung on a wall too), as a new record
+ *  (so the view and undo see it moved), its height to the millimetre a save keeps. A wide one (standing's `under`) moves by the
+ *  least the ground under its base moved, so no part of its base is left hanging over ground that rose more than its origin's
+ *  (it sinks a little where the ground rose more instead). One with `fixed` keeps its height. A brush stroke's objects follow
+ *  from where they stood when it began, so its many points don't add up their rounding. `start` follows the records it
+ *  replaces. Returns the moved objects. */
 export function followFrom(area, start) {
     const out = [];
     area.objects = area.objects.map(o => {
         const s = start.get(o);
         // (one that keeps its height: a kept dock or ship deck, its own floor whatever the ground under it does)
         if (!s || o.fixed) return o;
-        const d = area.groundAt(o.x, o.y) - s[0],
+        const d = s[2]
+                ? Math.min(...footPoints(o, s[3]).map(([x, y], k) => area.groundAt(x, y) - s[2][k]))
+                : area.groundAt(o.x, o.y) - s[0],
             z = d ? Math.round((s[1] + d) * 1000) / 1000 : s[1];
         if (z === o.z) return o;
         const next = { ...o, z };
