@@ -139,6 +139,13 @@ try {
         return t.y - a.heightAt(t.x, a.sizeY - t.z);
     });
     assert.ok(Math.abs(ground) < 0.5, `a pan after Focus puts the point back on the ground (${ground} m off it)`);
+    // Framing (F) lets a Focus point go too.
+    await ed.eval(async () => {
+        const { focusAt } = await import('/js/selectview.js');
+        focusAt(window.landscaper.view, 20, 20, window.landscaper.area().groundAt(20, 20) + 3, 6);
+    });
+    await ed.frameAll();
+    assert.equal(await ed.eval(() => window.landscaper.view.targetHeld), false, 'framing lets the Focus point go');
     console.log('ok: the camera lets go of lost releases and orbits the ground in view');
 } catch (err) {
     console.error(err);

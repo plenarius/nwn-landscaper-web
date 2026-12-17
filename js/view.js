@@ -12,7 +12,7 @@ import { THING_COLOURS } from './thingcolours.js';
 import * as THREE from 'three';
 import { KEEP_BUFFER } from './desktop.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { anchorDistance } from './camanchor.js';
+import { PAN_STATES, anchorDistance, controlsInternals, moveOrbitPoint, releasePointer } from './camanchor.js';
 import { SPACING, TILE, VOID_BELOW, CHASM_DARK, SHALLOW, uprightFoot, uprightShift } from './area.js';
 import { waterMesh, WATER_FILM } from './watermesh.js';
 import { FLOW_SPEED, fallStrips, flowTexture, sheetColumns } from './falls.js';
@@ -34,9 +34,6 @@ import { api } from './api.js';
 import { bridgeQuery } from './bridges.js';
 import { markerOf, onTheMap } from './markers.js';
 import { ObjectBatches, PROXY_LAYER, batchKey } from './objectbatch.js';
-
-// (OrbitControls' state while the middle button pans)
-const PAN_STATE = 2;
 
 const GRASS_LOW = new THREE.Color(0x4f7a32);
 const GRASS_HIGH = new THREE.Color(0x7d9b4a);
@@ -341,7 +338,7 @@ export class View {
         // Each move turns round, zooms toward and pans by the ground at the view's centre (anchorTarget); after Focus, round what
         // it focused on until the view is moved (targetHeld).
         this.targetHeld = false;
-        this.controls.addEventListener('start', () => this.anchorTarget(this.controls.state === PAN_STATE));
+        this.controls.addEventListener('start', () => this.anchorTarget(PAN_STATES.has(this.controls.state)));
         this.dropLostPointers();
 
         // The working light, and the area's own (setAtmosphere).
@@ -1021,6 +1018,7 @@ export class View {
         // (1 m: close enough to place a small thing by eye)
         this.controls.minDistance = 1;
         this.controls.maxDistance = s * 3 + 100;
+        this.targetHeld = false;
         this.controls.update();
     }
 
@@ -1029,6 +1027,7 @@ export class View {
         const mid = this.area.heightAt(x, y);
         this.controls.target.set(x, mid, this.area.sizeY - y);
         this.camera.position.set(x, mid + size * 0.95, this.area.sizeY - y + size * 1.15);
+        this.targetHeld = false;
         this.controls.update();
     }
 
@@ -1054,34 +1053,17 @@ export class View {
         if (dir.lengthSq() < 1e-12) return;
         dir.normalize();
         const hit = this.groundHit(cam, dir) ?? this.bandHit(cam, dir);
-        const d = anchorDistance({
-            hit: hit ? hit.distanceTo(cam) : null,
-            camY: cam.y,
-            dirY: dir.y,
-            level: area.heightAt(Math.min(area.sizeX, Math.max(0, cam.x)), Math.min(area.sizeY, Math.max(0, area.sizeY - cam.z))),
-            min: c.minDistance,
-            max: c.maxDistance,
-        });
-        if (d != null) c.target.copy(cam).addScaledVector(dir, d);
+        const d = anchorDistance({ hit: hit ? hit.distanceTo(cam) : null, min: c.minDistance, max: c.maxDistance });
+        if (d != null) moveOrbitPoint(c, cam.clone().addScaledVector(dir, d));
     }
 
     /** The orbit controls keep each pointer pressed on the view until its release reaches the document: one they never see (a
      *  tool or menu took it, or it came up outside the window) leaves them ignoring every later press until the next one does.
-     *  Such a pointer is let go here. (OrbitControls' own `_pointers` and `_onPointerUp`: three r186.) */
+     *  Such a pointer is let go here (camanchor.js releasePointer; nothing when the controls' own parts it uses are gone). */
     dropLostPointers() {
         const c = this.controls;
-        const drop = id => {
-            if (!c._pointers.includes(id)) return;
-            try {
-                c._onPointerUp({ pointerId: id });
-            } catch {
-                // (a pointer gone from the page: its capture can't be released, so the rest of the release by hand)
-                const doc = c.domElement.ownerDocument;
-                doc.removeEventListener('pointermove', c._onPointerMove);
-                doc.removeEventListener('pointerup', c._onPointerUp);
-                c.state = -1;
-            }
-        };
+        if (!controlsInternals(c)) return;
+        const drop = id => releasePointer(c, id);
         // (after the release's own listeners: the controls' is on the document)
         window.addEventListener('pointerup', e => setTimeout(() => drop(e.pointerId)), true);
         this.renderer.domElement.addEventListener('lostpointercapture', e => setTimeout(() => drop(e.pointerId)));
