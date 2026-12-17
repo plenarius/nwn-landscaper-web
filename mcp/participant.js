@@ -7,13 +7,17 @@
 // what share.js would show on one (a message, someone else's change) is kept for the tools to say.
 
 import { Share } from '../js/share.js';
-import { edit, editsFor, relog, shareEdits } from '../js/edits.js';
+import { edit, editsFor, relog, shareEdits, widesFrom } from '../js/edits.js';
+import { movesGround } from '../js/commands.js';
+import { baseOf, widesOf } from '../js/footing.js';
 
 /** How long an edit waits for the engine to take it, and a join for the area to load (ms). */
 const CONFIRM_MS = 15000;
 const JOIN_MS = 60000;
 /** Messages the session said that are kept for the tools, and chat heard. */
 const NOTES_KEEP = 20;
+/** Models asked of the engine at once, for their bases. */
+const MODELS_AT_ONCE = 16;
 
 export class Participant {
     /** `engine`: engineAt()'s. `name`: how the others see this participant. */
@@ -46,6 +50,28 @@ export class Participant {
             chat: list => this.heard(list),
         });
         shareEdits(this.share);
+        /** Each model's base (footing.js baseOf; null: none, or the engine has no such model), as the page has them once drawn:
+         *  its edits that move the ground carry the wide ones', so the objects on it follow as a person's edit moves them. */
+        this.bases = new Map();
+        widesFrom(a => widesOf(a, m => this.bases.get(m) ?? null));
+    }
+
+    /** Asks the engine for the bases of the models of `area`'s objects not asked for yet. */
+    async loadBases(area) {
+        for (;;) {
+            const want = [...new Set(area.objects.map(o => o.model))].filter(m => !this.bases.has(m));
+            if (!want.length) return;
+            for (let k = 0; k < want.length; k += MODELS_AT_ONCE)
+                await Promise.all(
+                    want.slice(k, k + MODELS_AT_ONCE).map(async m => {
+                        const r = await this.engine.raw(`/api/model/${encodeURIComponent(m)}`);
+                        // (one the engine doesn't have stands at its origin, as a stand-in does in the page)
+                        if (r.ok) this.bases.set(m, baseOf(await r.json()));
+                        else if (r.status === 404) this.bases.set(m, null);
+                        else throw new Error(`the engine didn't give model ${m} (${r.status})`);
+                    }),
+                );
+        }
     }
 
     /** The area as this participant has it (null before it joined). */
@@ -132,6 +158,12 @@ export class Participant {
         const mark = this.notes.length;
         let result;
         try {
+            if (movesGround(cmd)) {
+                await this.loadBases(this.area);
+                // (the session may have moved on while the models came)
+                const now = this.blocked();
+                if (now) return { changed: false, seq: null, error: now };
+            }
             result = edit(this.area, cmd);
         } catch (err) {
             // (commands.js refused it before it changed anything: a bad path, a record not there)

@@ -3,7 +3,8 @@
 
 // The MCP server against a fake engine (fakeengine.js), driven by the SDK's own client: it joins as an AI, its edits and a
 // person's (an editor's share.js, as the page runs it) end with the same area in both, its map is a PNG of the size asked,
-// chat goes both ways, look_in_game waits for its job, and input out of bounds is refused by the schema.
+// chat goes both ways, look_in_game waits for its job, input out of bounds is refused by the schema, and a wide object moves alike
+// in every editor whether or not it has the models.
 
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -16,6 +17,7 @@ const { Area } = await import('../../js/area.js');
 const { Share, fingerprint } = await import('../../js/share.js');
 const { startCommand, endCommand, counters, applyCommand } = await import('../../js/commands.js');
 const { engineAt } = await import('../engine.js');
+const { footPoints } = await import('../../js/footing.js');
 const { makeServer } = await import('../serve.js');
 const { decodePng } = await import('../png.js');
 const { fakeEngine } = await import('./fakeengine.js');
@@ -780,6 +782,42 @@ test('input out of bounds is refused by the schema, before anything is sent', as
     });
     assert.match(many.error, /at most 2000/);
     assert.equal(engine.e.log.length, head, 'nothing was sent');
+});
+
+test('a wide object follows the ground under its whole base when the AI raises it, the same in every editor', async () => {
+    // Ann's editor here has no models, as one that hasn't drawn them yet: her edits carry no bases. The AI asks the engine.
+    const id = human.share.area.nextObjectId;
+    human.edit({
+        type: 'add',
+        list: 'objects',
+        values: [
+            { id, model: 'plc_crag', x: 8, y: 22, z: human.share.area.groundAt(8, 22), bearing: 0, scale: 1, solid: true, baked: true },
+        ],
+    });
+    await until(() => ctx.p.share.seq === engine.e.log.length && !human.share.pending.length);
+    const box = [-3, -3, 3, 3];
+    const crag = a => a.objects.find(o => o.id === id);
+    const was = Area.fromJSON(ctx.p.area.toJSON()),
+        z0 = crag(was).z;
+    // Raised at its west edge: the ground rises most there, least to its east.
+    const r = await call('stroke', { tool: 'raise', points: [{ x: 5, y: 22 }], radius: 6, strength: 1, repeat: 10 });
+    assert.equal(r.changed, true, JSON.stringify(r));
+    await until(() => human.share.seq === engine.e.log.length && ctx.p.share.seq === engine.e.log.length && !human.share.pending.length);
+    assert.deepEqual(engine.e.log.at(-1).cmd.bases, { plc_crag: box }, 'the AI’s edit carries the wide one’s base');
+    const replay = Area.fromJSON(start.toJSON());
+    for (const x of engine.e.log) applyCommand(replay, x.cmd);
+    for (const a of [human.share.area, replay]) assert.equal(crag(a).z, crag(ctx.p.area).z, 'the same height in every editor');
+    assert.equal(fingerprint(ctx.p.area), fingerprint(human.share.area));
+    const a = ctx.p.area,
+        rose = crag(a).z - z0;
+    assert.ok(a.groundAt(8, 22) - was.groundAt(8, 22) > rose + 0.5, 'it rose by less than the ground under its middle');
+    for (const [x, y] of footPoints(crag(a), box))
+        assert.ok(rose <= a.groundAt(x, y) - was.groundAt(x, y) + 1e-3, `none of it hangs at (${x}, ${y})`);
+    // Ann's own raise, made without the models: whatever it carries, both editors end with the same heights.
+    human.edit({ type: 'stroke', tool: 'raise', radius: 4, strength: 1, points: [{ x: 11, y: 22, dt: 0.5 }] });
+    await until(() => ctx.p.share.seq === engine.e.log.length && !human.share.pending.length);
+    assert.equal(crag(ctx.p.area).z, crag(human.share.area).z);
+    assert.equal(fingerprint(ctx.p.area), fingerprint(human.share.area));
 });
 
 test('the server over standard input and output joins the area it is given, and leaves when its client goes', async () => {
