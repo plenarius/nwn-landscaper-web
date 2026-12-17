@@ -5,6 +5,7 @@
 // each command applied is kept, in order, in a log of the area's edits since it was opened. With ?debug, replayEdits() applies
 // the log to the area as it was opened and says whether that makes the area as it is.
 
+import * as dm from './dmath.js';
 import { Area } from './area.js';
 import {
     applyCommand,
@@ -61,7 +62,7 @@ function moreBases(a, run, points) {
     for (const o of a.objects) {
         const outline = more[o.model];
         if (!outline) continue;
-        const r = Math.max(0, ...outline.map(([x, y]) => Math.hypot(x, y))) * (o.scale ?? 1) + 1;
+        const r = Math.max(0, ...outline.map(([x, y]) => dm.hypot(x, y))) * (o.scale ?? 1) + 1;
         if (o.x + r >= before.x0 && o.x - r <= before.x1 && o.y + r >= before.y0 && o.y - r <= before.y1) delete more[o.model];
     }
     return Object.keys(more).length ? more : null;

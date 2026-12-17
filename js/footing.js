@@ -153,7 +153,7 @@ const BASES_MAX = 5000;
 const OUTLINE_REACH = 100;
 
 /** How far outline `outline` (outlineOf's) reaches from its origin, unscaled. */
-const reachOf = outline => Math.max(0, ...outline.map(([x, y]) => Math.hypot(x, y)));
+const reachOf = outline => Math.max(0, ...outline.map(([x, y]) => dm.hypot(x, y)));
 
 /** Whether object `o`, its model's outline `outline`, is wide: reaching past WIDE at its size. */
 const wide = (o, outline) => !!outline && reachOf(outline) * (o.scale ?? 1) > WIDE;
@@ -209,7 +209,7 @@ export function footPoints(o, outline) {
     for (let k = 0; k < outline.length; k++) {
         const a = outline[k],
             b = outline[(k + 1) % outline.length];
-        const n = Math.max(1, Math.min(16, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / step)));
+        const n = Math.max(1, Math.min(16, Math.ceil(dm.hypot(b[0] - a[0], b[1] - a[1]) / step)));
         for (let i = 0; i < n; i++) local.push([a[0] + ((b[0] - a[0]) * i) / n, a[1] + ((b[1] - a[1]) * i) / n]);
     }
     if (outline.length >= 3) {
