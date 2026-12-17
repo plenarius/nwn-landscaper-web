@@ -11,7 +11,7 @@
 import { strict as assert } from 'node:assert';
 import { openEditor } from './driver.js';
 
-const ed = await openEditor({ width: 900, height: 560 });
+const ed = await openEditor({ width: 1280, height: 800 });
 const m = ed.page.mouse;
 const camera = () =>
     ed.eval(() => {
@@ -33,11 +33,11 @@ try {
     await ed.frameAll();
     // A still right-click with the Select tool: its menu.
     await ed.tool('select');
-    // (the middle of the view's part no panel covers, 130 by 90 px round it free)
+    // (the middle of the view's part no panel covers, 120 by 80 px round it free)
     const [cx, cy] = await ed.eval(() => {
         const c = window.landscaper.view.renderer.domElement,
             r = c.getBoundingClientRect(),
-            free = (x, y) => [-1, 0, 1].every(i => [-1, 0, 1].every(k => document.elementFromPoint(x + i * 130, y + k * 90) === c));
+            free = (x, y) => [-1, 0, 1].every(i => [-1, 0, 1].every(k => document.elementFromPoint(x + i * 120, y + k * 80) === c));
         let best = null;
         for (let y = r.top + 100; y < r.bottom - 100; y += 20)
             for (let x = r.left + 140; x < r.right - 140; x += 20) {
