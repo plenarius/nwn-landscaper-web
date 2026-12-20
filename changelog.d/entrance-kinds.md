@@ -5,4 +5,5 @@
   entrance to open it: a change applies at once and carves it again, one Ctrl+Z each, shared in a live session.
 - The map marks an entrance whose door the game can't walk to. A new entrance's ramp is at least 2.4 m wide with walkable
   sides, a barrow's mound is walkable all over, a stair down's treads are shorter so it fits in a tile with its room, and a
-  sinkhole has a straight ramp down from its far rim, so the game can walk to each.
+  sinkhole is 6 m across, its floor one slope from the far rim down to its mouth, the whole of it in one tile, so the game
+  can walk to each. An entrance's stock pieces stand on the ground where they are.

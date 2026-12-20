@@ -2464,7 +2464,8 @@ export class View {
             model => {
                 if (this.dressingGroup !== group || !model) return;
                 const inst = model.clone();
-                inst.position.set(o.x, o.z, this.area.sizeY - o.y);
+                const z = o.dz === undefined ? o.z : this.area.heightAt(o.x, o.y) + o.dz;
+                inst.position.set(o.x, z, this.area.sizeY - o.y);
                 inst.rotation.y = o.bearing;
                 inst.scale.setScalar(o.scale);
                 group.add(inst);

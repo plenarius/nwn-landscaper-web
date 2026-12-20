@@ -387,7 +387,7 @@ function makeFields() {
         water: 'A waterfall',
     };
     $('entClosure').replaceChildren(...CLOSURES.map(c => new Option(words[c], c)));
-    const ways = { level: 'Level', steps: 'Steps up', down: 'Stair down', spiral: 'Ramp down a pit' };
+    const ways = { level: 'Level', steps: 'Steps up', down: 'Stair down', spiral: 'Slope down a pit' };
     $('entApproach').replaceChildren(...APPROACHES.map(c => new Option(ways[c], c)));
     $('entDressing').replaceChildren(
         el('div', { className: 'bridge-textures-head', textContent: 'Dressing' }),

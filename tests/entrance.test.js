@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import './browser.js';
 
 const { Area } = await import('../js/area.js');
-const { scenery, dressing, under, top, options, plan, partsOf, checkEntrance } = await import('../js/entrance.js');
+const { scenery, dressing, under, top, options, plan, partsOf, checkEntrance, at: entranceAt } = await import('../js/entrance.js');
 
 const h = (x, _y) => Math.max(0, x - 20);
 const base = { id: 1, x: 20, y: 30, dir: 0, width: 4, depth: 4, floor: 0 };
@@ -46,7 +46,7 @@ test("each kind's shape and dressing are landscaper's", () => {
     );
     assert.equal(
         signature({ ...base, kind: 'adit', width: 3 }),
-        'timbers:60,rails:130 rock:208 sum:63010 | plc_l02@17.00,33.10,-0.05 plc_rock01@17.90,32.70,0.00 plc_x0_tim@18.00,27.20,0.00',
+        'timbers:60,rails:130 rock:208 sum:63010 | plc_l02@17.00,33.10,-0.05 plc_rock01@17.90,32.70,0.00 plc_rock03@17.60,27.20,0.00',
     );
     assert.equal(signature({ ...base, kind: 'stairwell', width: 2.4, depth: 2.5, rise: 3 }), 'steps:100,walls:66 rock:116 sum:42410 | ');
     assert.equal(signature({ ...base, kind: 'choked', closure: 'vines' }), 'vines:76 rock:220 sum:47150 | ');
@@ -66,7 +66,10 @@ test('a new entrance of each kind takes its options; a gate climbs steps, a stai
     const stair = plan(a, { x: 25, y: 15 }, N, { kind: 'stairwell' }).entrance;
     assert.ok(stair.floor < -2.5, `a stair down's floor ${stair.floor}`);
     const sink = plan(a, { x: 25, y: 15 }, N, { kind: 'sinkhole' }).entrance;
-    assert.ok(sink.floor <= -4.5 && sink.rise >= 4.5);
+    assert.ok(sink.floor <= -4 && sink.rise >= 4, `a sinkhole's floor ${sink.floor}, rise ${sink.rise}`);
+    // (its pit and its mouth in one tile: the game can't route from a pit in one tile to a mouth in the next)
+    const tileOf = u => [entranceAt(sink, u, 0)].map(([x, y]) => `${Math.floor(x / 10)},${Math.floor(y / 10)}`)[0];
+    assert.equal(tileOf(-6), tileOf(sink.depth));
     const crawl = plan(a, { x: 5, y: 33 }, N, { kind: 'cave', size: 'crawl' }).entrance;
     assert.deepEqual([crawl.width, crawl.height, crawl.depth], [1.4, 1.2, 3]);
     assert.doesNotThrow(() => checkEntrance(gate));

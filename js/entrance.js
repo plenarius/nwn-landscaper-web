@@ -29,7 +29,7 @@ export const KINDS = {
     adit: { label: 'Mine adit', width: 3, height: 2.6, depth: 4, closure: 'open', approach: 'level', dressing: ['rails', 'spoil'] },
     barrow: { label: 'Barrow', width: 2, height: 2.2, depth: 3, closure: 'stone', approach: 'level', dressing: ['stones', 'skulls'] },
     stairwell: { label: 'Stairwell down', width: 2.4, height: 2.4, depth: 2.5, closure: 'wood', approach: 'down', dressing: [] },
-    sinkhole: { label: 'Sinkhole', height: 2.9, depth: 4, closure: 'open', approach: 'spiral', dressing: ['rope'] },
+    sinkhole: { label: 'Sinkhole', height: 2.9, depth: 1.5, closure: 'open', approach: 'spiral', dressing: ['rope'] },
     seacave: { label: 'Sea cave', height: 2.9, depth: 4, closure: 'open', approach: 'level', dressing: ['moss'] },
     waterfall: { label: 'Behind a waterfall', height: 2.9, depth: 4, closure: 'water', approach: 'level', dressing: [] },
 };
@@ -68,9 +68,7 @@ export const STEP_RISE = 0.3,
     APRON = -1.5,
     FACE = -0.3;
 /** A sinkhole's radius (m). */
-export const SINK_RADIUS = 5;
-// Half the width of a sinkhole's ramp (m).
-const SINK_RAMP = 1.2;
+export const SINK_RADIUS = 3;
 
 // The rise a cave needs over its floor: lower ground round it is raised to
 // this as a rocky outcrop, its outer slope steep so it is one compact
@@ -84,7 +82,9 @@ const roofOf = e =>
           ? e.height + 0.7
           : e.kind === 'barrow'
             ? e.height + 1.2
-            : Math.max(ROOF, e.height + 1.6);
+            : e.approach === 'spiral'
+              ? (e.rise ?? 0) // (a sinkhole's room is under the ground as it is: no rock raised over it)
+              : Math.max(ROOF, e.height + 1.6);
 const WALL = 1.2;
 const MOUND_SLOPE = 2.5;
 // The cut faces beside and behind the floor, painted with the cave's rock.
@@ -148,11 +148,10 @@ function outcrop(e, r, u, v, roof = ROOF, slope = MOUND_SLOPE) {
 }
 
 /** The height over the floor of a sinkhole's ground at (u, v) in front of its mouth (the pit's middle at u = -SINK_RADIUS), or
- *  null outside the pit: a straight ramp down from the far rim to the mouth (a ledge winding round the wall is a path the
- *  game's in-tile search gives up on). */
+ *  null outside the pit: its floor a slope of fallen ground from the far rim down to the mouth (a ledge round its wall, or a
+ *  ramp with the floor beside it, is a winding path the game's in-tile search gives up on). */
 function pit(e, u, v) {
     if (dm.hypot(u + SINK_RADIUS, v) > SINK_RADIUS) return null;
-    if (Math.abs(v) > SINK_RAMP) return 0;
     return e.rise * Math.min(1, Math.max(0, (APRON - u) / (APRON + 2 * SINK_RADIUS)));
 }
 
@@ -224,7 +223,7 @@ export function carve(area, e, rock) {
             } else if (gate && av <= front && u >= APRON && u < FACE) {
                 // The level ground before a gate's carved face.
                 h[k] = e.floor;
-            } else if (!stair && av <= ramp + 1 && u < APRON) {
+            } else if (!stair && e.approach !== 'spiral' && av <= ramp + 1 && u < APRON) {
                 // A ramp to the apron (or the foot of the steps), cut or filled, gentle enough to walk (and blended out at its
                 // sides).
                 const foot = steps ? APRON - (steps - 1) * STEP_TREAD : APRON,
@@ -270,15 +269,22 @@ export function carve(area, e, rock) {
  * routes to the door failing). Returns how far it moved.
  */
 export function fitInTile(e, tile = 10, sizeX = Infinity, sizeY = sizeX) {
-    const margin = 0.4,
-        half = e.width / 2 + 0.3;
+    const sink = e.approach === 'spiral',
+        margin = 0.4,
+        half = sink ? SINK_RADIUS : e.width / 2 + 0.3;
     // The notch and 3 m of ground before it: in the same tile, the notch is
     // part of that ground's region and the game routes into it like any
     // recess. (Alone in a tile with the slope above, it gets no crossing:
     // routes from afar found no way in.) A stair down's whole flight with it: its walls leave it no other way out of the tile.
     // (its top tread may lie over the tile's edge: it is shallow enough to join the ground beside it)
+    // A sinkhole's whole pit too, in the middle of the tile: the game can't route from a pit in one tile to a mouth in the
+    // next, and routes across the tile go round it.
     const down = e.approach === 'down',
-        before = down ? Math.max(APPROACH, -APRON + (Math.round((e.rise ?? 0) / STEP_RISE) - 1) * STAIR_TREAD) : APPROACH,
+        before = sink
+            ? 2 * SINK_RADIUS + 0.3
+            : down
+              ? Math.max(APPROACH, -APRON + (Math.round((e.rise ?? 0) / STEP_RISE) - 1) * STAIR_TREAD)
+              : APPROACH,
         behind = down ? e.depth + WALL : e.depth + 0.3;
     const corners = [
         [-before, -half],
@@ -295,7 +301,7 @@ export function fitInTile(e, tile = 10, sizeX = Infinity, sizeY = sizeX) {
         for (const t of new Set([lo, (lo + hi) / 2, hi].map(p => Math.min(Math.max(Math.floor(p / tile), 0), tiles - 1)))) {
             const a = t * tile + margin,
                 b = (t + 1) * tile - margin;
-            const s = hi - lo > b - a ? (a + b) / 2 - (lo + hi) / 2 : lo < a ? a - lo : hi > b ? b - hi : 0;
+            const s = sink || hi - lo > b - a ? (a + b) / 2 - (lo + hi) / 2 : lo < a ? a - lo : hi > b ? b - hi : 0;
             if (best === null || Math.abs(s) < Math.abs(best)) best = s;
         }
         return best;
@@ -634,10 +640,10 @@ export function dressing(e) {
             ])
                 p('plc_x0_mss', u, s * (hw - 0.3), 0, u, 1, false);
         else if (d === 'spoil') {
-            p('plc_l02', APRON - 1.5, hw + 1.6, -0.05, 0.7, 2.5, true);
+            p('plc_l02', APRON - 1.5, hw + 1.6, -0.05, 0.7, 1.8, true);
             p('plc_rock01', APRON - 0.6, hw + 1.2, 0, 0.2, 1.3, false);
-            p('plc_x0_tim', APRON - 0.5, -(hw + 1.3), 0, 1.3, 1, false);
-        } else if (d === 'rope') p('px2_d03', -2 * SINK_RADIUS + 0.6, SINK_RAMP + 0.6, 0, 0, 1, false);
+            p('plc_rock03', APRON - 0.9, -(hw + 1.3), 0, 1.3, 1, false);
+        } else if (d === 'rope') p('px2_d03', -2 * SINK_RADIUS + 0.4, 0, 0, 0, 1, false);
     }
     const ground = u =>
         e.approach === 'steps' && u < APRON
@@ -654,6 +660,8 @@ export function dressing(e) {
             x,
             y,
             z: e.floor + q.z + (q.z === 0 ? ground(q.u) : 0),
+            // (over the ground where it stands, which the view stands it on: the ground beside a ramp is lower than the floor)
+            dz: q.z,
             bearing: e.dir + Math.PI + q.turn,
             scale: q.scale,
             solid: q.solid,
@@ -724,7 +732,7 @@ export function plan(area, p, dir, o = {}) {
         // Under the ground at the stair's head, by its height and a roof.
         e.floor = area.heightAt(...at(e, APRON - (e.rise / STEP_RISE) * STAIR_TREAD - 0.5, 0)) - e.rise;
     } else if (e.approach === 'spiral') {
-        e.rise = Math.max(4.5, e.height + 1.6);
+        e.rise = Math.max(4, e.height + 1.1);
         e.floor = area.heightAt(...at(e, -SINK_RADIUS, 0)) - e.rise;
     }
     if (kind === 'seacave') {
