@@ -86,6 +86,8 @@ const roofOf = e =>
               ? (e.rise ?? 0) // (a sinkhole's room is under the ground as it is: no rock raised over it)
               : Math.max(ROOF, e.height + 1.6);
 const WALL = 1.2;
+// How far a gate's carved face reaches past each side of its opening (m).
+const GATE_FACE = 4;
 const MOUND_SLOPE = 2.5;
 // The cut faces beside and behind the floor, painted with the cave's rock.
 const FACE_WIDTH = 0.7;
@@ -158,6 +160,13 @@ function pit(e, u, v) {
     return e.rise * Math.min(1, Math.max(0, (APRON - u) / (APRON + 2 * SINK_RADIUS)));
 }
 
+/** How far (m) (u, v) in a sinkhole's pit is inside its rim. */
+function pitRim(e, u, v) {
+    const a = dm.atan2(v, u + SINK_RADIUS),
+        r = SINK_RADIUS * (0.88 + 0.06 * dm.sin(3 * a + seed(e)) + 0.06 * dm.sin(5 * a + 2 * seed(e)));
+    return r - dm.hypot(u + SINK_RADIUS, v);
+}
+
 /**
  * Carves entrance `e` into the area's heights (and paints its walls with
  * `rock`, a palette index): its floor and walls, the rock it is cut into, and
@@ -171,8 +180,8 @@ export function carve(area, e, rock) {
     const half = e.width / 2,
         gate = e.kind === 'gate',
         barrow = e.kind === 'barrow';
-    // The width of the level ground before the mouth: a gate's whole carved face.
-    const front = gate ? half + 2.2 : half;
+    // The width of the level ground before the mouth: a gate's whole carved face (entrance.rs `frame`, 4 m past the opening).
+    const front = gate ? half + GATE_FACE : half;
     // The ramp's level middle, half across: at least 1.2 m, so a narrow mouth's keeps walkmesh samples (0.625 m apart) to walk.
     const ramp = Math.max(e.approach === 'steps' ? half + 0.4 : front, 1.2);
     const steps = e.approach === 'steps' ? Math.max(1, Math.round(e.rise / STEP_RISE)) : 0;
@@ -181,7 +190,8 @@ export function carve(area, e, rock) {
     // The walls' outline: from the mouth (u = -0.5) to behind the back; a gate's from its face, as wide as it; a barrow's mound
     // runs on behind.
     const r = {
-        u0: gate ? FACE : -0.5,
+        // (a gate's a sample behind its face: the ground's slope up to the rock, 0.625 m deep, would lean in front of it)
+        u0: gate ? FACE + SPACING + 0.05 : -0.5,
         u1: e.depth + WALL + (barrow ? 2.5 : 0),
         v: (gate ? front : half) + WALL + (barrow ? 1.5 : 0),
     };
@@ -204,27 +214,38 @@ export function carve(area, e, rock) {
             const k = j * n + i;
             const [u, v] = local(e, i * SPACING, j * SPACING);
             const av = Math.abs(v);
-            const sink = e.approach === 'spiral' && u < APRON ? pit(e, u, v) : null;
+            // (a sinkhole's pit reaches the lip, so no straight notch walls stand in it)
+            const sink = e.approach === 'spiral' && u < 0 ? pit(e, u, v) : null;
             if (sink !== null) {
-                // A sinkhole's pit and its ledge.
+                // A sinkhole's pit: rock round its rim and at the mouth, the slope down its middle left as the ground is
+                // painted, a way down that reads from the rim.
                 h[k] = Math.min(h[k], e.floor + sink);
-                paint(k);
+                if (av > 1.3 || u > APRON - 0.5 || pitRim(e, u, v) < 1) paint(k);
                 continue;
             }
             if (stair && av <= half + 0.3 && u >= stairStart && u < APRON) {
                 // A stair down: a step every tread, from the ground to the floor.
                 const s = Math.floor((u - stairStart) / STAIR_TREAD);
                 h[k] = e.floor + e.rise - (s + 1) * (e.rise / stair);
-            } else if (stair && av <= half + 0.3 && u < stairStart && u >= stairStart - 1.5) {
+            } else if (stair && av <= half + 0.3 + SPACING && u < stairStart && u >= stairStart - 1.5) {
                 // (the ground at the stair's head, level)
                 h[k] = e.floor + e.rise;
+            } else if (gate && steps && av > half + 0.4 && av <= front && u < APRON && u >= APRON - (steps - 1) * STEP_TREAD) {
+                // Beside a gate's steps, before its face: the ground falling with the flight, so the hill's steep rock stands
+                // nowhere in front of the face.
+                h[k] = e.floor - e.rise * Math.min(1, (APRON - u) / ((steps - 1) * STEP_TREAD));
+            } else if (stair && av <= half + 0.3 + SPACING && u >= APRON && u < FACE + 0.3) {
+                // (the landing before a stair's door, out under its walls: else the rock beside it slopes up inside them)
+                h[k] = e.floor;
+                paint(k);
             } else if (steps && av <= half + 0.4 && u < APRON && u >= APRON - (steps - 1) * STEP_TREAD) {
                 // Under the steps: a ramp touching each tread's inner edge, so the treads hide it and walking up them climbs it.
                 h[k] = Math.max(e.floor - e.rise, e.floor - (e.rise / steps) * ((APRON - u) / STEP_TREAD + 1));
             } else if (av <= half && u >= APRON && u <= e.depth) {
-                // The floor, and a level apron before the mouth.
+                // The floor, and a level apron before the mouth. A wide mouth's edges are rock, so its high walls are.
                 h[k] = e.floor;
-            } else if (gate && av <= front && u >= APRON && u < FACE) {
+                if (e.width > 10 && u >= -0.5 && (av > half - FACE_WIDTH || u > e.depth - FACE_WIDTH)) paint(k);
+            } else if (gate && av <= front && u >= APRON && u < r.u0) {
                 // The level ground before a gate's carved face.
                 h[k] = e.floor;
             } else if (!stair && e.approach !== 'spiral' && av <= ramp + 1 && u < APRON) {
@@ -603,7 +624,12 @@ function frame(e, out) {
         const wall = hw + 0.3,
             top = e.rise + 0.15;
         for (const s of [-1, 1]) {
-            along(part('walls'), s * wall, [start, FACE], u => [Math.min(e.rise, Math.max(0, (e.rise * (APRON - u)) / len)) - 0.3, top]);
+            along(part('walls'), s * wall, [start, FACE], u => [Math.min(e.rise, Math.max(0, (e.rise * (APRON - u)) / len)) - 0.7, top]);
+            // (and its outer side, over the ground cut a sample past it)
+            along(part('walls'), s * (wall + 0.55), [start, FACE], u => [
+                Math.min(e.rise, Math.max(0, (e.rise * (APRON - u)) / len)) - 0.7,
+                top,
+            ]);
             const va = s * (wall - 0.1),
                 vb = s * (wall + 0.55);
             cuboid(part('walls'), [start, Math.min(va, vb), top], [FACE + 0.3, Math.max(va, vb), top + 0.18]);
@@ -933,10 +959,13 @@ export function curtain(e, height) {
         const c = -hw + (2 * hw * j) / n,
             v0 = c - 0.55,
             v1 = c + 0.55,
-            du = j % 2 === 0 ? 0 : -0.03;
+            du = j % 2 === 0 ? 0 : -0.03,
+            // (each stream's top its own, lower to the sides: a ragged spill, not a ruled edge; entrance.rs the same)
+            ef = Math.abs(c) / hw,
+            tj = t - 0.8 * ef * ef + 0.1 * dm.sin(2.3 * j + seed(e));
         const at3 = (uu, v, z) => [...at(e, uu + du, v), e.floor + z];
-        const spill = [at3(u + 0.8, v0, t + 0.35), at3(u + 0.8, v1, t + 0.35), at3(u, v1, t), at3(u, v0, t)];
-        const drop = [at3(u, v0, t), at3(u, v1, t), at3(u, v1, -0.2), at3(u, v0, -0.2)];
+        const spill = [at3(u + 0.8, v0, tj + 0.35), at3(u + 0.8, v1, tj + 0.35), at3(u, v1, tj), at3(u, v0, tj)];
+        const drop = [at3(u, v0, tj), at3(u, v1, tj), at3(u, v1, -0.2), at3(u, v0, -0.2)];
         for (const q of [spill, drop]) out.push(...q[0], ...q[1], ...q[2], ...q[0], ...q[2], ...q[3]);
     }
     return out;

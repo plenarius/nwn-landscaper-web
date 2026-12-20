@@ -7,3 +7,7 @@
   sides, a barrow's mound is walkable all over, a stair down's treads are shorter so it fits in a tile with its room, and a
   sinkhole is 6 m across, its floor one slope from the far rim down to its mouth, the whole of it in one tile, so the game
   can walk to each. An entrance's stock pieces stand on the ground where they are.
+- A gate's carve keeps level ground across its whole carved face and a sample behind it, and lets the ground beside its
+  steps fall with them, so no slope of the hill stands in front of the face; a stairwell's cut reaches under its walls; a
+  sinkhole's pit reaches its mouth (no straight notch walls in it) with the ground's paint left down its slope; a maw's walls
+  are painted rock.

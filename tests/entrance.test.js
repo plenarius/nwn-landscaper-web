@@ -42,13 +42,13 @@ test('an entrance from before kinds is the cave it was, its arch as landscaper b
 test("each kind's shape and dressing are landscaper's", () => {
     assert.equal(
         signature({ ...base, kind: 'gate', width: 4.4, rise: 1.5 }),
-        'face:28,pillars:60,lintel:10,steps:50 rock:252 sum:64480 | plc_l09@18.75,34.00,0.00 plc_l10@18.75,26.00,0.00',
+        'face:28,lintel:20,pillars:60,steps:50 rock:252 sum:66200 | plc_l09@18.75,34.00,0.00 plc_l10@18.75,26.00,0.00',
     );
     assert.equal(
         signature({ ...base, kind: 'adit', width: 3 }),
         'timbers:60,rails:130 rock:208 sum:63010 | plc_rock03@17.00,33.10,-0.10 plc_rock01@17.90,32.70,0.00 plc_rock03@17.60,27.20,0.00',
     );
-    assert.equal(signature({ ...base, kind: 'stairwell', width: 2.4, depth: 2.5, rise: 3 }), 'steps:100,walls:66 rock:116 sum:42410 | ');
+    assert.equal(signature({ ...base, kind: 'stairwell', width: 2.4, depth: 2.5, rise: 3 }), 'steps:100,walls:116 rock:116 sum:49800 | ');
     assert.equal(signature({ ...base, kind: 'choked', closure: 'vines' }), 'vines:76 rock:220 sum:47150 | ');
 });
 
