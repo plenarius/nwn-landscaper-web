@@ -88,6 +88,9 @@ const roofOf = e =>
 const WALL = 1.2;
 // How far a gate's carved face reaches past each side of its opening (m).
 const GATE_FACE = 4;
+// How far past its face's ends a gate keeps the hill out of the way before the face (m): the hill's steep side there leaned
+// over the face's ends.
+const GATE_CLEAR = 1.5;
 const MOUND_SLOPE = 2.5;
 // The cut faces beside and behind the floor, painted with the cave's rock.
 const FACE_WIDTH = 0.7;
@@ -227,10 +230,10 @@ export function carve(area, e, rock) {
                 // A stair down: a step every tread, from the ground to the floor.
                 const s = Math.floor((u - stairStart) / STAIR_TREAD);
                 h[k] = e.floor + e.rise - (s + 1) * (e.rise / stair);
-            } else if (stair && av <= half + 0.3 + SPACING && u < stairStart && u >= stairStart - 1.5) {
+            } else if (stair && av <= half + 0.3 && u < stairStart && u >= stairStart - 1.5) {
                 // (the ground at the stair's head, level)
                 h[k] = e.floor + e.rise;
-            } else if (gate && steps && av > half + 0.4 && av <= front && u < APRON && u >= APRON - (steps - 1) * STEP_TREAD) {
+            } else if (gate && steps && av > half + 0.4 && av <= front + GATE_CLEAR && u < APRON && u >= APRON - (steps - 1) * STEP_TREAD) {
                 // Beside a gate's steps, before its face: the ground falling with the flight, so the hill's steep rock stands
                 // nowhere in front of the face.
                 h[k] = e.floor - e.rise * Math.min(1, (APRON - u) / ((steps - 1) * STEP_TREAD));
@@ -245,7 +248,7 @@ export function carve(area, e, rock) {
                 // The floor, and a level apron before the mouth. A wide mouth's edges are rock, so its high walls are.
                 h[k] = e.floor;
                 if (e.width > 10 && u >= -0.5 && (av > half - FACE_WIDTH || u > e.depth - FACE_WIDTH)) paint(k);
-            } else if (gate && av <= front && u >= APRON && u < r.u0) {
+            } else if (gate && av <= front + GATE_CLEAR && u >= APRON && u < r.u0) {
                 // The level ground before a gate's carved face.
                 h[k] = e.floor;
             } else if (!stair && e.approach !== 'spiral' && av <= ramp + 1 && u < APRON) {
