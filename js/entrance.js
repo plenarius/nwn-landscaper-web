@@ -347,6 +347,9 @@ const LIP = -0.6,
     SIDE = 0.3,
     THICK = 0.7,
     READ_OUT = 1.2;
+/** How far the roof reaches past the opening's sides (m): a barrow's over the whole slot cut through its mound for the
+ *  chamber, whose walls would show round it from above. */
+const side = e => (e.kind === 'barrow' ? 1.2 : SIDE);
 
 const seed = e => e.x * 0.37 + e.y * 0.61;
 
@@ -377,7 +380,7 @@ const facadeTop = e => e.height + 1.8;
 /** The roof's top over the floor at (u, v): the hill round the opening blended across it. */
 export function top(e, u, v, height) {
     e = full(e);
-    const vr = e.width / 2 + SIDE,
+    const vr = e.width / 2 + side(e),
         u0 = square(e) ? FACE : LIP,
         u1 = e.depth;
     const s = Math.min(1, Math.max(0, (u - u0) / (u1 - u0)));
@@ -388,7 +391,15 @@ export function top(e, u, v, height) {
     };
     const along = s => u0 + s * (u1 - u0),
         across = t => -vr + t * 2 * vr;
-    const front = t => (e.kind === 'gate' ? facadeTop(e) : under(e, u0, across(t)) + THICK + Math.max(0, CAVE_HEIGHT - e.height));
+    // (a barrow's roof is the mound over it: its front at the mound's height beside it, not a thicker lip)
+    const thicker = e.kind === 'barrow' ? 0 : Math.max(0, CAVE_HEIGHT - e.height);
+    const mound = t => (1 - t) * ground(u0, -(vr + READ_OUT)) + t * ground(u0, vr + READ_OUT);
+    const front = t =>
+        e.kind === 'gate'
+            ? facadeTop(e)
+            : e.kind === 'barrow'
+              ? Math.max(under(e, u0, across(t)) + THICK, mound(t))
+              : under(e, u0, across(t)) + THICK + thicker;
     const back = t => ground(e.depth + READ_OUT, across(t));
     const left = s => ground(along(s), -(vr + READ_OUT));
     const right = s => ground(along(s), vr + READ_OUT);
@@ -410,8 +421,8 @@ export function top(e, u, v, height) {
 export function scenery(e, height) {
     e = full(e);
     const nu = Math.ceil((e.depth - LIP) / 0.5),
-        nv = Math.ceil((e.width + 2 * SIDE) / 0.5);
-    const vr = e.width / 2 + SIDE,
+        nv = Math.ceil((e.width + 2 * side(e)) / 0.5);
+    const vr = e.width / 2 + side(e),
         hw = e.width / 2;
     const world = (u, v, z) => {
         const [x, y] = at(e, u, v);
