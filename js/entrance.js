@@ -9,7 +9,7 @@
 // An entrance's frame: u into the slope along `dir` (radians from east,
 // anticlockwise), v across it, from the middle of the mouth on the floor.
 
-import { SPACING } from './area.js';
+import { SPACING, toBase64, fromBase64 } from './area.js';
 import * as dm from './dmath.js';
 
 /** The kinds of entrance, in the picker's order: each a preset of its opening's size and the shared options (landscaper's
@@ -17,7 +17,15 @@ import * as dm from './dmath.js';
 export const KINDS = {
     cave: { label: 'Cave mouth', height: 2.9, depth: 4, closure: 'open', approach: 'level', dressing: [] },
     choked: { label: 'Choked cave', height: 2.9, depth: 4, closure: 'rubble', approach: 'level', dressing: [] },
-    gate: { label: 'Great carved gate', width: 4.4, height: 4.2, depth: 4, closure: 'double', approach: 'steps', dressing: ['pillars', 'statues'] },
+    gate: {
+        label: 'Great carved gate',
+        width: 4.4,
+        height: 4.2,
+        depth: 4,
+        closure: 'double',
+        approach: 'steps',
+        dressing: ['pillars', 'statues'],
+    },
     adit: { label: 'Mine adit', width: 3, height: 2.6, depth: 4, closure: 'open', approach: 'level', dressing: ['rails', 'spoil'] },
     barrow: { label: 'Barrow', width: 2, height: 2.2, depth: 3, closure: 'stone', approach: 'level', dressing: ['stones', 'skulls'] },
     stairwell: { label: 'Stairwell down', width: 2.4, height: 2.4, depth: 2.5, closure: 'wood', approach: 'down', dressing: [] },
@@ -379,7 +387,7 @@ export function top(e, u, v, height) {
     return Math.max(coons, under(e, u, v) + THICK);
 }
 
-/** The scenery's triangles in area metres: { top, rock, back, stone, timber }, each a flat
+/** The scenery's triangles in area metres: { top, rock, back, parts: { part: triangles } }, each a flat
  *  array of x, y, z (three a triangle), as landscaper builds them. */
 export function scenery(e, height) {
     e = full(e);
@@ -396,7 +404,7 @@ export function scenery(e, height) {
             l = lip(e, v);
         return [l + (i * (e.depth - l)) / nu, v];
     };
-    const out = { top: [], rock: [], back: [], stone: [], timber: [] };
+    const out = { top: [], rock: [], back: [], parts: {} };
     const quad = (list, q) => list.push(...q[0], ...q[1], ...q[2], ...q[0], ...q[2], ...q[3]);
     for (let i = 0; i < nu; i++) {
         for (let j = 0; j < nv; j++) {
@@ -438,6 +446,10 @@ export const stepCount = e => Math.max(1, Math.round(e.rise / STEP_RISE));
 function frame(e, out) {
     const hw = e.width / 2,
         h = e.height;
+    const part = name => {
+        out.parts[name] ??= [];
+        return out.parts[name];
+    };
     const world = (u, v, z) => [...at(e, u, v), e.floor + z];
     const quad = (list, q) => list.push(...q[0], ...q[1], ...q[2], ...q[0], ...q[2], ...q[3]);
     const cuboid = (list, [u0, v0, z0], [u1, v1, z1]) => {
@@ -463,11 +475,12 @@ function frame(e, out) {
     if (e.kind === 'gate') {
         const fw = hw + 2.2,
             top = facadeTop(e);
-        across(out.rock, FACE, [hw, fw], [-0.4, top]);
-        across(out.rock, FACE, [-fw, -hw], [-0.4, top]);
-        across(out.rock, FACE, [-hw, hw], [h, top]);
-        cuboid(out.rock, [FACE, -fw, top - 0.4], [FACE + 1.4, fw, top]);
-        for (const s of [-1, 1]) along(out.rock, s * fw, [FACE, FACE + 1.4], () => [-0.4, top]);
+        const face = part('face');
+        across(face, FACE, [hw, fw], [-0.4, top]);
+        across(face, FACE, [-fw, -hw], [-0.4, top]);
+        across(face, FACE, [-hw, hw], [h, top]);
+        cuboid(face, [FACE, -fw, top - 0.4], [FACE + 1.4, fw, top]);
+        for (const s of [-1, 1]) along(face, s * fw, [FACE, FACE + 1.4], () => [-0.4, top]);
     }
     if (e.dressing.includes('pillars') || e.kind === 'gate') {
         const u0 = FACE - 0.9,
@@ -477,44 +490,44 @@ function frame(e, out) {
                 vb = s * (hw + 1.05);
             const v0 = Math.min(va, vb),
                 v1 = Math.max(va, vb);
-            cuboid(out.stone, [u0 - 0.1, v0 - 0.1, -0.3], [u1 + 0.1, v1 + 0.1, 0.35]);
-            cuboid(out.stone, [u0, v0, 0.35], [u1, v1, h - 0.3]);
-            cuboid(out.stone, [u0 - 0.1, v0 - 0.1, h - 0.3], [u1 + 0.1, v1 + 0.1, h]);
+            cuboid(part('pillars'), [u0 - 0.1, v0 - 0.1, -0.3], [u1 + 0.1, v1 + 0.1, 0.35]);
+            cuboid(part('pillars'), [u0, v0, 0.35], [u1, v1, h - 0.3]);
+            cuboid(part('pillars'), [u0 - 0.1, v0 - 0.1, h - 0.3], [u1 + 0.1, v1 + 0.1, h]);
         }
-        cuboid(out.stone, [u0 - 0.15, -(hw + 1.35), h], [u1 + 0.1, hw + 1.35, h + 0.8]);
+        cuboid(part('lintel'), [u0 - 0.15, -(hw + 1.35), h], [u1 + 0.1, hw + 1.35, h + 0.8]);
     }
     if (e.kind === 'adit') {
         const t = 0.26;
         for (const u of [FACE + 0.05, e.depth * 0.5]) {
             for (const s of [-1, 1]) {
                 const v = s * (hw - t / 2);
-                cuboid(out.timber, [u, v - t / 2, -0.05], [u + t, v + t / 2, h - t]);
+                cuboid(part('timbers'), [u, v - t / 2, -0.05], [u + t, v + t / 2, h - t]);
             }
-            cuboid(out.timber, [u - 0.05, -(hw + 0.15), h - t], [u + t + 0.05, hw + 0.15, h]);
+            cuboid(part('timbers'), [u - 0.05, -(hw + 0.15), h - t], [u + t + 0.05, hw + 0.15, h]);
         }
     }
     if (e.dressing.includes('rails')) {
         const u0 = APRON - 1,
             u1 = e.depth - 0.2;
-        for (let u = u0; u < u1; u += 0.6) cuboid(out.timber, [u, -0.65, -0.02], [u + 0.18, 0.65, 0.06]);
-        for (const s of [-1, 1]) cuboid(out.timber, [u0, s * 0.45 - 0.04, 0.06], [u1, s * 0.45 + 0.04, 0.14]);
+        for (let u = u0; u < u1; u += 0.6) cuboid(part('rails'), [u, -0.65, -0.02], [u + 0.18, 0.65, 0.06]);
+        for (const s of [-1, 1]) cuboid(part('rails'), [u0, s * 0.45 - 0.04, 0.06], [u1, s * 0.45 + 0.04, 0.14]);
     }
     if (e.kind === 'barrow') {
         for (const s of [-1, 1]) {
             const va = s * hw,
                 vb = s * (hw + 0.55);
-            cuboid(out.stone, [FACE - 0.35, Math.min(va, vb), -0.3], [FACE + 0.35, Math.max(va, vb), h]);
+            cuboid(part('slabs'), [FACE - 0.35, Math.min(va, vb), -0.3], [FACE + 0.35, Math.max(va, vb), h]);
         }
-        cuboid(out.stone, [FACE - 0.5, -(hw + 0.85), h], [FACE + 0.5, hw + 0.85, h + 0.55]);
+        cuboid(part('slabs'), [FACE - 0.5, -(hw + 0.85), h], [FACE + 0.5, hw + 0.85, h + 0.55]);
     }
     if (e.approach === 'steps') {
         const n = stepCount(e),
             r = e.rise / n,
             vw = hw + 0.4;
-        cuboid(out.stone, [APRON, -vw, -e.rise - 0.3], [FACE - 0.05, vw, 0.02]);
+        cuboid(part('steps'), [APRON, -vw, -e.rise - 0.3], [FACE - 0.05, vw, 0.02]);
         for (let k = 1; k < n; k++) {
             const u1 = APRON - (k - 1) * STEP_TREAD;
-            cuboid(out.stone, [u1 - STEP_TREAD, -vw, -e.rise - 0.3], [u1, vw, 0.02 - k * r]);
+            cuboid(part('steps'), [u1 - STEP_TREAD, -vw, -e.rise - 0.3], [u1, vw, 0.02 - k * r]);
         }
     } else if (e.approach === 'down') {
         const n = stepCount(e),
@@ -523,19 +536,19 @@ function frame(e, out) {
             start = APRON - len;
         for (let k = 0; k < n; k++) {
             const u0 = start + k * STEP_TREAD;
-            cuboid(out.stone, [u0, -hw - 0.05, -0.4], [u0 + STEP_TREAD, hw + 0.05, e.rise - (k + 1) * r + 0.02]);
+            cuboid(part('steps'), [u0, -hw - 0.05, -0.4], [u0 + STEP_TREAD, hw + 0.05, e.rise - (k + 1) * r + 0.02]);
         }
         const wall = hw + 0.3,
             top = e.rise + 0.8;
         for (const s of [-1, 1]) {
-            along(out.stone, s * wall, [start, FACE], u => [Math.min(e.rise, Math.max(0, (e.rise * (APRON - u)) / len)) - 0.3, top]);
+            along(part('walls'), s * wall, [start, FACE], u => [Math.min(e.rise, Math.max(0, (e.rise * (APRON - u)) / len)) - 0.3, top]);
             const va = s * wall,
                 vb = s * (wall + 0.45);
-            cuboid(out.stone, [start - 0.45, Math.min(va, vb), e.rise - 0.6], [FACE, Math.max(va, vb), top]);
+            cuboid(part('walls'), [start - 0.45, Math.min(va, vb), e.rise - 0.6], [FACE, Math.max(va, vb), top]);
         }
-        across(out.stone, FACE, [-(wall + 0.45), -hw], [-0.4, top]);
-        across(out.stone, FACE, [hw, wall + 0.45], [-0.4, top]);
-        across(out.stone, FACE, [-hw, hw], [h, top]);
+        across(part('walls'), FACE, [-(wall + 0.45), -hw], [-0.4, top]);
+        across(part('walls'), FACE, [hw, wall + 0.45], [-0.4, top]);
+        across(part('walls'), FACE, [-hw, hw], [h, top]);
     }
 }
 
@@ -560,8 +573,18 @@ export function dressing(e) {
         }
     }
     for (const d of e.dressing) {
-        if (d === 'statues') for (const [s, m] of [[1, 'plc_l09'], [-1, 'plc_l10']]) p(m, APRON + 0.25, s * (hw + 1.8), 0, 0, 1, true);
-        else if (d === 'runes') for (const [s, m] of [[1, 'plc_x0_rs1'], [-1, 'plc_x0_rs2']]) p(m, mouth - 1.2, s * (hw + 1), 0, 0, 1, true);
+        if (d === 'statues')
+            for (const [s, m] of [
+                [1, 'plc_l09'],
+                [-1, 'plc_l10'],
+            ])
+                p(m, APRON + 0.25, s * (hw + 1.8), 0, 0, 1, true);
+        else if (d === 'runes')
+            for (const [s, m] of [
+                [1, 'plc_x0_rs1'],
+                [-1, 'plc_x0_rs2'],
+            ])
+                p(m, mouth - 1.2, s * (hw + 1), 0, 0, 1, true);
         else if (d === 'stones') for (const s of [1, -1]) p('plc_x0_rpb', mouth - 2.5, s * (hw + 1.4), 0, s * 0.4, 1, true);
         else if (d === 'skulls') p('plc_k05', mouth + 0.6, hw - 0.5, 0, 0.5, 1, false);
         else if (d === 'cobwebs')
@@ -569,14 +592,26 @@ export function dressing(e) {
                 const v = s * (hw - 0.4);
                 p('px2_g02', mouth + 0.4, v, under(e, mouth + 0.4, v) - 0.9, 0, 1, false);
             }
-        else if (d === 'moss') for (const [u, s] of [[1, 1], [2.2, -1], [0.2, -1]]) p('plc_x0_mss', u, s * (hw - 0.3), 0, u, 1, false);
+        else if (d === 'moss')
+            for (const [u, s] of [
+                [1, 1],
+                [2.2, -1],
+                [0.2, -1],
+            ])
+                p('plc_x0_mss', u, s * (hw - 0.3), 0, u, 1, false);
         else if (d === 'spoil') {
             p('plc_rbl_006', APRON - 1, hw + 2.2, 0, 0.7, 1.6, true);
             p('plc_x0_tim', APRON - 0.5, -(hw + 1.3), 0, 1.3, 1, false);
         } else if (d === 'rope') p('px2_d03', -2 * SINK_RADIUS + 0.4, 0, 0, 0, 1, false);
     }
     const ground = u =>
-        e.approach === 'steps' && u < APRON ? -e.rise : e.approach === 'down' && u < APRON ? e.rise : e.approach === 'spiral' && u < APRON ? e.rise : 0;
+        e.approach === 'steps' && u < APRON
+            ? -e.rise
+            : e.approach === 'down' && u < APRON
+              ? e.rise
+              : e.approach === 'spiral' && u < APRON
+                ? e.rise
+                : 0;
     return out.map(q => {
         const [x, y] = at(e, q.u, q.v);
         return {
@@ -617,8 +652,12 @@ export function plan(area, p, dir, o = {}) {
         d = KINDS[kind];
     const size = CAVE_SIZES[o.size];
     const natural = !SQUARE.has(kind);
-    const [width, height, depth] =
-        natural && size ? size : [Math.min(8, Math.max(natural ? 2.5 : 1.6, d.width ?? o.width ?? 4)), d.height, d.depth];
+    const given = [o.width, o.height, o.depth].every(v => Number.isFinite(v) && v > 0);
+    const [width, height, depth] = given
+        ? [o.width, o.height, o.depth]
+        : natural && size
+          ? size
+          : [Math.min(8, Math.max(natural ? 2.5 : 1.6, d.width ?? o.width ?? 4)), d.height, d.depth];
     const e = {
         x: p.x,
         y: p.y,
@@ -658,4 +697,150 @@ export function plan(area, p, dir, o = {}) {
         if (levels.length) e.floor = Math.max(...levels) + 0.2;
     }
     return { entrance: e, moved };
+}
+
+/** The parts an entrance is built of: `[part, label, stock texture (null: its rock), words its likely textures' names hold]`
+ *  (landscaper's entrance.rs PARTS: the same parts and stock textures). */
+export const PARTS = [
+    ['face', 'Face', null, ['wall', 'stone', 'rock']],
+    ['pillars', 'Pillars', 'tni02_stone01', ['stone', 'wall', 'column', 'marble']],
+    ['lintel', 'Lintel', 'tni02_stone01', ['stone', 'wall', 'marble']],
+    ['steps', 'Steps', 'tni02_stone01', ['stone', 'floor', 'slab', 'cobble']],
+    ['timbers', 'Timbers', 'tcm02_wood01', ['wood', 'log', 'plank']],
+    ['rails', 'Rails', 'tcm02_wood01', ['wood', 'metal', 'iron']],
+    ['slabs', 'Slabs', 'tni02_stone01', ['stone', 'rock', 'wall']],
+    ['walls', 'Walls', 'trm02_wall01', ['wall', 'stone', 'brick']],
+];
+/** The parts entrance `e` has (its options filled in), for its Textures rows. */
+export function partsOf(e) {
+    e = full(e);
+    const has = new Set();
+    const add = (...list) => {
+        for (const p of list) has.add(p);
+    };
+    if (e.kind === 'gate') add('face', 'pillars', 'lintel');
+    if (e.dressing.includes('pillars')) add('pillars', 'lintel');
+    if (e.kind === 'adit') has.add('timbers');
+    if (e.dressing.includes('rails')) has.add('rails');
+    if (e.kind === 'barrow') has.add('slabs');
+    if (e.approach === 'steps' || e.approach === 'down') has.add('steps');
+    if (e.approach === 'down') has.add('walls');
+    return PARTS.filter(([p]) => has.has(p));
+}
+/** The texture entrance `e` builds part `part` in: its own, else the part's stock one; null: its rock. */
+export const partTexture = (e, part) => e.textures?.[part] || PARTS.find(([p]) => p === part)?.[2] || null;
+/** The footsteps (surfacemat.2da rows) of a kind's floor: stone for a built one, dirt for a mine; none: its paint's. */
+export const KIND_SURFACE = { gate: 4, barrow: 4, stairwell: 4, adit: 1 };
+/** An entrance's dimensions: [least, most] (m). */
+export const RANGES = { width: [1, 16], height: [1, 10], depth: [2, 10] };
+
+/** The mouth's sample (whole sample units), which `was` is kept relative to: a cut moves it with the entrance. */
+const mouthSample = e => [Math.round(e.x / SPACING), Math.round(e.y / SPACING)];
+
+/**
+ * Carves entrance `e` as `carve` does, and keeps on it (`e.was`) the samples the carving changed, as they were, so it can be
+ * put back (`uncarve`) and carved again when the entrance is changed. Returns the changed sample rectangle.
+ */
+export function carveKept(area, e, rock) {
+    const n = area.nx;
+    const before = new Map();
+    // (the rectangle carve may change: every sample it reaches)
+    const probe = { ...e };
+    const rect = carve(
+        {
+            ...area,
+            nx: n,
+            ny: area.ny,
+            heights: new Proxy(area.heights, {
+                set(t, k, v) {
+                    const i = +k;
+                    if (!before.has(i)) before.set(i, [t[i], area.materials[i], area.blend[i]]);
+                    t[i] = v;
+                    return true;
+                },
+                get: (t, k) => t[k],
+            }),
+            materials: new Proxy(area.materials, {
+                set(t, k, v) {
+                    const i = +k;
+                    if (!before.has(i)) before.set(i, [area.heights[i], t[i], area.blend[i]]);
+                    t[i] = v;
+                    return true;
+                },
+                get: (t, k) => t[k],
+            }),
+            blend: area.blend,
+            paintLog: area.paintLog,
+        },
+        probe,
+        rock,
+    );
+    const [mi, mj] = mouthSample(e);
+    const list = [];
+    for (const [k, [h, m, b]] of before) {
+        const i = k % n,
+            j = (k - i) / n;
+        if (area.heights[k] !== h || area.materials[k] !== m || area.blend[k] !== b) list.push(i - mi, j - mj, h, m, b);
+    }
+    e.was = toBase64(new Uint8Array(new Float32Array(list).buffer));
+    return rect;
+}
+
+/** Puts back the ground entrance `e`'s carving changed (its `was`); returns the rectangle it touched, or null without one. */
+export function uncarve(area, e) {
+    if (typeof e.was !== 'string' || !e.was) return null;
+    let list;
+    try {
+        const bytes = fromBase64(e.was);
+        list = new Float32Array(bytes.buffer, 0, Math.floor(bytes.length / 4));
+    } catch {
+        return null;
+    }
+    const n = area.nx,
+        [mi, mj] = mouthSample(e);
+    let i0 = Infinity,
+        i1 = -Infinity,
+        j0 = Infinity,
+        j1 = -Infinity;
+    for (let k = 0; k + 4 < list.length; k += 5) {
+        const i = mi + list[k],
+            j = mj + list[k + 1];
+        if (i < 0 || j < 0 || i >= n || j >= area.ny) continue;
+        const s = j * n + i;
+        area.heights[s] = list[k + 2];
+        area.materials[s] = list[k + 3];
+        area.blend[s] = list[k + 4];
+        area.paintLog?.add(s);
+        i0 = Math.min(i0, i);
+        i1 = Math.max(i1, i);
+        j0 = Math.min(j0, j);
+        j1 = Math.max(j1, j);
+    }
+    delete e.was;
+    return i0 <= i1 ? { i0, i1, j0, j1 } : null;
+}
+
+const finite = v => typeof v === 'number' && Number.isFinite(v);
+/** Throws when `e` isn't an entrance an area can hold, saying why. */
+export function checkEntrance(e) {
+    if (!e || typeof e !== 'object') throw new Error('an entrance is { x, y, dir, width, depth, floor, kind, ... }');
+    for (const k of ['x', 'y', 'dir', 'floor']) if (!finite(e[k])) throw new Error(`an entrance's ${k} is a number`);
+    for (const [k, [lo, hi]] of Object.entries(RANGES))
+        if (e[k] !== undefined && !(finite(e[k]) && e[k] >= lo && e[k] <= hi)) throw new Error(`an entrance is ${lo} to ${hi} m in ${k}`);
+    if (e.kind !== undefined && !KINDS[e.kind]) throw new Error(`an entrance's kind is ${Object.keys(KINDS).join(', ')}`);
+    if (e.closure !== undefined && !CLOSURES.includes(e.closure)) throw new Error(`an entrance's closure is ${CLOSURES.join(', ')}`);
+    if (e.approach !== undefined && !APPROACHES.includes(e.approach)) throw new Error(`an entrance's approach is ${APPROACHES.join(', ')}`);
+    if (e.dressing !== undefined && !(Array.isArray(e.dressing) && e.dressing.every(d => DRESSING.includes(d))))
+        throw new Error(`an entrance's dressing is a list of ${DRESSING.join(', ')}`);
+    if (e.rise !== undefined && !(finite(e.rise) && e.rise >= 0 && e.rise <= 20)) throw new Error("an entrance's rise is 0 to 20 m");
+    if (e.surface !== undefined && e.surface !== null && !(Number.isInteger(e.surface) && e.surface >= 0 && e.surface <= 255))
+        throw new Error("an entrance's footsteps are a surfacemat.2da row, 0 to 255");
+    if (e.textures !== undefined) {
+        if (!e.textures || typeof e.textures !== 'object' || Array.isArray(e.textures))
+            throw new Error("an entrance's textures are { part: texture }");
+        for (const [p, t] of Object.entries(e.textures)) {
+            if (!PARTS.some(([q]) => q === p)) throw new Error(`an entrance's parts are ${PARTS.map(([q]) => q).join(', ')}, not ${p}`);
+            if (typeof t !== 'string' || !/^[a-z0-9_]{1,16}$/.test(t)) throw new Error(`an entrance's ${p} texture is a texture's name`);
+        }
+    }
 }

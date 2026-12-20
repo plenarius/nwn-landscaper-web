@@ -89,7 +89,7 @@ import { initAmbienceTool, setAmbienceOpen, showAmbienceTool, loadParticles } fr
 import { initWater } from './water.js';
 import { keyBelongsTo, keymap } from './keys.js';
 import { initKeysDialog } from './keysui.js';
-import { initEntranceTool, showEntrances } from './entrancetool.js';
+import { initEntranceTool, showEntrances, entranceKey } from './entrancetool.js';
 import { initStrokes, currentStroke, endStroke, moving } from './strokes.js';
 import {
     initSave,
@@ -1347,6 +1347,11 @@ window.addEventListener('keydown', e => {
     }
     // Enter, Backspace and Escape while a shape is being outlined (Paint's Fill a shape).
     if (tool === 'paint' && shapeKey(e)) {
+        e.preventDefault();
+        return;
+    }
+    // Escape closes an open entrance.
+    if (tool === 'entrance' && entranceKey(e)) {
         e.preventDefault();
         return;
     }
