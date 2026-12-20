@@ -81,7 +81,7 @@ const roofOf = e =>
         : e.kind === 'stairwell'
           ? e.height + 0.7
           : e.kind === 'barrow'
-            ? e.height + 1.2
+            ? e.height + 1.6
             : e.approach === 'spiral'
               ? (e.rise ?? 0) // (a sinkhole's room is under the ground as it is: no rock raised over it)
               : Math.max(ROOF, e.height + 1.6);
@@ -640,10 +640,14 @@ export function dressing(e) {
             ])
                 p('plc_x0_mss', u, s * (hw - 0.3), 0, u, 1, false);
         else if (d === 'spoil') {
-            p('plc_l02', APRON - 1.5, hw + 1.6, -0.05, 0.7, 1.8, true);
+            p('plc_rock03', APRON - 1.5, hw + 1.6, -0.1, 0.7, 1.8, true);
             p('plc_rock01', APRON - 0.6, hw + 1.2, 0, 0.2, 1.3, false);
             p('plc_rock03', APRON - 0.9, -(hw + 1.3), 0, 1.3, 1, false);
-        } else if (d === 'rope') p('px2_d03', -2 * SINK_RADIUS + 0.4, 0, 0, 0, 1, false);
+        } else if (d === 'rope') {
+            // (down the pit's wall beside the mouth, where it is deepest: the 6 m rope from the floor to the rim)
+            const v = Math.sqrt(SINK_RADIUS * SINK_RADIUS - (APRON + SINK_RADIUS) * (APRON + SINK_RADIUS)) - 0.3;
+            p('px2_d03', APRON, v, 0, 0, Math.max(0.3, (e.rise || 4) / 6), false);
+        }
     }
     const ground = u =>
         e.approach === 'steps' && u < APRON
