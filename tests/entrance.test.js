@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import './browser.js';
 
 const { Area } = await import('../js/area.js');
-const { scenery, dressing, under, top, options, plan, partsOf, checkEntrance, at: entranceAt } = await import('../js/entrance.js');
+const { scenery, dressing, under, top, options, plan, partsOf, checkEntrance, carve, at: entranceAt } = await import('../js/entrance.js');
 
 const h = (x, _y) => Math.max(0, x - 20);
 const base = { id: 1, x: 20, y: 30, dir: 0, width: 4, depth: 4, floor: 0 };
@@ -70,6 +70,12 @@ test('a new entrance of each kind takes its options; a gate climbs steps, a stai
     // (its pit and its mouth in one tile: the game can't route from a pit in one tile to a mouth in the next)
     const tileOf = u => [entranceAt(sink, u, 0)].map(([x, y]) => `${Math.floor(x / 10)},${Math.floor(y / 10)}`)[0];
     assert.equal(tileOf(-6), tileOf(sink.depth));
+    // (a maw's floor and apron rock: a cave, not a lawn)
+    const maw = { ...plan(a, { x: 30, y: 33 }, N, { kind: 'cave', size: 'maw' }).entrance, x: 30, y: 30, floor: 0 };
+    const g = Area.create('ep', 6, 'flat', 0);
+    carve(g, maw, 7);
+    const paintAt = (u, v) => [entranceAt(maw, u, v)].map(([x, y]) => g.materials[Math.round(y / 0.625) * g.nx + Math.round(x / 0.625)])[0];
+    assert.deepEqual([paintAt(0, 0), paintAt(-1.2, 0), paintAt(1, 4)], [7, 7, 7]);
     const crawl = plan(a, { x: 5, y: 33 }, N, { kind: 'cave', size: 'crawl' }).entrance;
     assert.deepEqual([crawl.width, crawl.height, crawl.depth], [1.4, 1.2, 3]);
     assert.doesNotThrow(() => checkEntrance(gate));

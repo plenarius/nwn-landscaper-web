@@ -245,9 +245,9 @@ export function carve(area, e, rock) {
                 // Under the steps: a ramp touching each tread's inner edge, so the treads hide it and walking up them climbs it.
                 h[k] = Math.max(e.floor - e.rise, e.floor - (e.rise / steps) * ((APRON - u) / STEP_TREAD + 1));
             } else if (av <= half && u >= APRON && u <= e.depth) {
-                // The floor, and a level apron before the mouth. A wide mouth's edges are rock, so its high walls are.
+                // The floor, and a level apron before the mouth. A wide mouth's floor and apron are rock: a cave, not a lawn.
                 h[k] = e.floor;
-                if (e.width > 10 && u >= -0.5 && (av > half - FACE_WIDTH || u > e.depth - FACE_WIDTH)) paint(k);
+                if (e.width > 10) paint(k);
             } else if (gate && av <= front + GATE_CLEAR && u >= APRON && u < r.u0) {
                 // The level ground before a gate's carved face.
                 h[k] = e.floor;
