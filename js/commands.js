@@ -42,7 +42,7 @@ import { checkSections, widest } from './sections.js';
 import { checkCliff, cliffRecord } from './cliffs.js';
 import { checkForest, drawForest, removeForest, forestsOwning, followTrees } from './forests.js';
 import { waterfallRecord } from './waterfalls.js';
-import { carveKept, uncarve, checkEntrance } from './entrance.js';
+import { carveKept, uncarve, checkEntrance, paintsEarth, SINK_EARTH } from './entrance.js';
 import { checkBridge, bridgeRecord, BRIDGES_MAX } from './bridges.js';
 import { lightStamp, lightFill } from './lights.js';
 import { ambienceStamp, fill, clearKinds, seeded } from './ambience.js';
@@ -666,7 +666,8 @@ const HANDLERS = {
             area.entrances.push(e);
             // (unpainted when the area has 255 textures without it)
             const rock = paintable(area, e.rock);
-            return { entrance: e, painted: rock !== undefined, rect: carveKept(area, e, rock), wet: reflood(area) };
+            const rect = carveKept(area, e, rock, earthOf(area, e));
+            return { entrance: e, painted: rock !== undefined, rect, wet: reflood(area) };
         },
     },
     /** `{ id, entrance: { ... } }`: entrance `id` changed (its kind, size, options, place or textures): the ground its carving
@@ -685,7 +686,7 @@ const HANDLERS = {
             delete e.was;
             area.entrances[k] = e;
             const rock = paintable(area, e.rock);
-            const rect = carveKept(area, e, rock);
+            const rect = carveKept(area, e, rock, earthOf(area, e));
             const join = (a, b) =>
                 a ? { i0: Math.min(a.i0, b.i0), i1: Math.max(a.i1, b.i1), j0: Math.min(a.j0, b.j0), j1: Math.max(a.j1, b.j1) } : b;
             return { entrance: e, was: old, painted: rock !== undefined, rect: join(back, rect), wet: reflood(area) };
@@ -1180,6 +1181,9 @@ function pondLevel(area, cmd, self = null) {
 function notStreamWater(area, k) {
     if (streamWater(area, area.water[k])) throw new Error("that water is a stream's: change or remove the stream with Draw");
 }
+
+/** The palette index a sinkhole's slope is painted (added when new), else undefined. */
+const earthOf = (area, e) => (paintsEarth(e) ? paintable(area, SINK_EARTH) : undefined);
 
 /** Texture `id`'s palette index, added when new; undefined with no id, or with no room left for it (255 textures). */
 function paintable(area, id) {

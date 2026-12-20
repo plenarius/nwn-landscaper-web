@@ -69,6 +69,10 @@ export const STEP_RISE = 0.3,
     FACE = -0.3;
 /** A sinkhole's radius (m). */
 export const SINK_RADIUS = 3;
+/** The paint of the slope down a sinkhole's pit: earth, walked (rock is not), darker than the grass round it. */
+export const SINK_EARTH = 'dirt';
+/** Whether entrance `e` is a sinkhole's pit, whose slope takes SINK_EARTH. */
+export const paintsEarth = e => (e.approach ?? KINDS[e.kind]?.approach) === 'spiral';
 
 // The rise a cave needs over its floor: lower ground round it is raised to
 // this as a rocky outcrop, its outer slope steep so it is one compact
@@ -183,10 +187,10 @@ function pit(e, u, v) {
 /**
  * Carves entrance `e` into the area's heights (and paints its walls with
  * `rock`, a palette index): its floor and walls, the rock it is cut into, and
- * its approach (a ramp, steps up, a stair down or a sinkhole's pit). Returns
+ * its approach (a ramp, steps up, a stair down or a sinkhole's pit; its slope painted `earth`, a palette index). Returns
  * the changed sample rectangle.
  */
-export function carve(area, e, rock) {
+export function carve(area, e, rock, earth) {
     e = full(e);
     const n = area.nx,
         h = area.heights;
@@ -216,9 +220,9 @@ export function carve(area, e, rock) {
         i1 = Math.min(n - 1, Math.ceil((e.x + reach) / SPACING));
     const j0 = Math.max(0, Math.floor((e.y - reach) / SPACING)),
         j1 = Math.min(area.ny - 1, Math.ceil((e.y + reach) / SPACING));
-    const paint = k => {
-        if (rock === undefined) return;
-        area.materials[k] = rock;
+    const paint = (k, m = rock) => {
+        if (m === undefined) return;
+        area.materials[k] = m;
         area.blend[k] = 0;
         area.paintLog?.add(k);
     };
@@ -230,11 +234,16 @@ export function carve(area, e, rock) {
             // (a sinkhole's pit reaches the lip, so no straight notch walls stand in it)
             const sink = e.approach === 'spiral' && u < 0 ? pit(e, u, v) : null;
             if (sink !== null) {
-                // A sinkhole's pit: rock on its walls and at the mouth, the slope down its middle left as the ground is
-                // painted (rock is not walked), a way down that reads from the rim.
+                // A sinkhole's pit: rock on its walls and at the mouth, the slope down its middle earth (rock is not walked),
+                // a way down that reads from the rim.
                 h[k] = Math.min(h[k], e.floor + sink);
-                if (av > 1.3 || u >= APRON) paint(k);
+                paint(k, av > 1.3 || u >= APRON ? rock : earth);
                 continue;
+            }
+            if (e.approach === 'spiral' && u < LIP && pitRim(e, u, v) > -1.1 * SPACING && !(u < -2 * SINK_RADIUS && av < 2.2)) {
+                // (the ground a sample round its rim rock too, so its wall is rock to the top, not blended into the grass; not where
+                // its way down starts)
+                paint(k);
             }
             if (stair && av <= half + 0.3 + SPACING && u >= stairStart - STAIR_TREAD && u < APRON) {
                 // A stair down: one even ramp through each tread's front edge, so the treads hide it. (Terraces a tread apart
@@ -904,7 +913,7 @@ const mouthSample = e => [Math.round(e.x / SPACING), Math.round(e.y / SPACING)];
  * Carves entrance `e` as `carve` does, and keeps on it (`e.was`) the samples the carving changed, as they were, so it can be
  * put back (`uncarve`) and carved again when the entrance is changed. Returns the changed sample rectangle.
  */
-export function carveKept(area, e, rock) {
+export function carveKept(area, e, rock, earth) {
     const n = area.nx;
     const before = new Map();
     // (the rectangle carve may change: every sample it reaches)
@@ -937,6 +946,7 @@ export function carveKept(area, e, rock) {
         },
         probe,
         rock,
+        earth,
     );
     const [mi, mj] = mouthSample(e);
     const list = [];

@@ -103,6 +103,17 @@ test("a sinkhole's pit drops upright all round to a slope down to its mouth, a s
     assert.ok(Math.abs(ground(-1.2, 0)) < 0.05 && ground(-6.6, 0) > sink.rise - 1, `${ground(-1.2, 0)} ${ground(-6.6, 0)}`);
     // (each step between two samples down its middle walkable: under 0.75 m)
     for (let u = -7; u < -1.5; u += 0.625) assert.ok(Math.abs(ground(u + 0.625, 0) - ground(u, 0)) < 0.75, `at ${u}`);
+    // (painted: its slope earth, walked; its walls, its mouth and a sample round its rim rock, but not where its way down
+    // starts; the ground over its room and past the rim as it was)
+    const c = Area.create('eu', 4, 'flat', 0);
+    carve(c, sink, 1, 2);
+    const paint = (u, v) => {
+        const [x, y] = entranceAt(sink, u, v);
+        return c.materials[c.nx * Math.round(y / 0.625) + Math.round(x / 0.625)];
+    };
+    const expect = { 2: [-6.1, 0, -4.5, 0, -3, 0, -2, 0], 1: [-3, 2.6, -1, 0, -3, 3.2, -0.8, 2.6], 0: [1.2, 0, 1, 2.6, -7.4, 0, -3, 4.4] };
+    for (const [m, p] of Object.entries(expect))
+        for (let k = 0; k < p.length; k += 2) assert.equal(paint(p[k], p[k + 1]), +m, `the paint at ${p[k]}, ${p[k + 1]}`);
     const b = Area.create('et', 4, 'flat', 0);
     const st = plan(b, { x: 20, y: 25 }, N, { kind: 'stairwell' }).entrance;
     carve(b, st, 1);
