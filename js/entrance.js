@@ -161,7 +161,7 @@ function sinkRim(e, a) {
     const s = seed(e),
         m = dm.sq(Math.max(0, dm.cos(a)));
     const ragged = 0.07 * dm.sin(3 * a + s) + 0.05 * dm.sin(5 * a + 2 * s) + 0.03 * dm.sin(9 * a + 3 * s);
-    return SINK_RADIUS * (0.9 + ragged * (1 - m)) + 0.9 * m;
+    return SINK_RADIUS * (0.9 + ragged * (1 - m)) + 0.5 * m;
 }
 
 /** How far (m) (u, v) in a sinkhole's pit is inside its rim. */
@@ -175,7 +175,8 @@ function pitRim(e, u, v) {
  *  gives up on). */
 function pit(e, u, v) {
     const cut = u < -SINK_RADIUS && u >= SINK_START && Math.abs(v) <= 1.4 + 0.15 * dm.sin(2.1 * u + seed(e));
-    if (!cut && pitRim(e, u, v) < 0) return null;
+    // (not past the lip: under the roof the room is its own cut, no wider than the roof)
+    if (u > LIP || (!cut && pitRim(e, u, v) < 0)) return null;
     return e.rise * Math.min(1, Math.max(0, (APRON - u) / (APRON - SINK_START)));
 }
 

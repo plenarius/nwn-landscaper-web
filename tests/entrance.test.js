@@ -54,7 +54,7 @@ test("each kind's shape and dressing are landscaper's", () => {
     assert.equal(signature({ ...base, kind: 'waterfall' }), ' rock:340 sum:54400 | ');
     assert.equal(
         signature({ ...base, kind: 'sinkhole', width: 3, depth: 1.5, rise: 4, dressing: ['rope'] }),
-        ' rock:96 sum:15130 | px2_d03@18.50,32.10,0.00',
+        ' rock:96 sum:15130 | px2_d03@18.50,31.95,0.00',
     );
 });
 
