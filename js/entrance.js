@@ -1,10 +1,10 @@
 // SPDX-FileCopyrightText: Copyright (C) 2026 plenarius
 // SPDX-License-Identifier: MIT
 
-// Cave entrances (landscaper src/generator/entrance.rs): a notch carved into the
-// slope (a flat floor, rock walls and a rim round it), with a rock hood and
-// a dark back that landscaper builds into the tile, and a transition door
-// at the back to link in the toolset.
+// Entrances (landscaper src/generator/entrance.rs, docs/DESIGN-entrances.md): a
+// notch carved into the slope (a flat floor, rock walls and a rim round it, and
+// its approach), with a hood, a dark back and its kind's frame and dressing that
+// landscaper builds into the tile, and a transition door to link in the toolset.
 //
 // An entrance's frame: u into the slope along `dir` (radians from east,
 // anticlockwise), v across it, from the middle of the mouth on the floor.
@@ -12,15 +12,65 @@
 import { SPACING } from './area.js';
 import * as dm from './dmath.js';
 
+/** The kinds of entrance, in the picker's order: each a preset of its opening's size and the shared options (landscaper's
+ *  entrance.rs `Kind`, the same defaults). `sizes`: a cave's sizes, [width, height, depth]. */
+export const KINDS = {
+    cave: { label: 'Cave mouth', height: 2.9, depth: 4, closure: 'open', approach: 'level', dressing: [] },
+    choked: { label: 'Choked cave', height: 2.9, depth: 4, closure: 'rubble', approach: 'level', dressing: [] },
+    gate: { label: 'Great carved gate', width: 4.4, height: 4.2, depth: 4, closure: 'double', approach: 'steps', dressing: ['pillars', 'statues'] },
+    adit: { label: 'Mine adit', width: 3, height: 2.6, depth: 4, closure: 'open', approach: 'level', dressing: ['rails', 'spoil'] },
+    barrow: { label: 'Barrow', width: 2, height: 2.2, depth: 3, closure: 'stone', approach: 'level', dressing: ['stones', 'skulls'] },
+    stairwell: { label: 'Stairwell down', width: 2.4, height: 2.4, depth: 2.5, closure: 'wood', approach: 'down', dressing: [] },
+    sinkhole: { label: 'Sinkhole', height: 2.9, depth: 4, closure: 'open', approach: 'spiral', dressing: ['rope'] },
+    seacave: { label: 'Sea cave', height: 2.9, depth: 4, closure: 'open', approach: 'level', dressing: ['moss'] },
+    waterfall: { label: 'Behind a waterfall', height: 2.9, depth: 4, closure: 'water', approach: 'level', dressing: [] },
+};
+/** A cave's sizes: [width, height, depth] (m). */
+export const CAVE_SIZES = { crawl: [1.4, 1.2, 3], person: [2.5, 2.9, 4], wagon: [5, 4, 5], maw: [15, 9, 8] };
+export const CLOSURES = ['open', 'wood', 'iron', 'stone', 'double', 'portcullis', 'bars', 'rubble', 'vines', 'water'];
+export const APPROACHES = ['level', 'steps', 'down', 'spiral'];
+export const DRESSING = ['pillars', 'statues', 'runes', 'skulls', 'cobwebs', 'moss', 'rails', 'spoil', 'stones', 'rope'];
+/** The kinds whose opening is cut square. */
+const SQUARE = new Set(['gate', 'adit', 'barrow', 'stairwell']);
+const square = e => SQUARE.has(e.kind);
+
+/** Entrance `e`'s options, its kind's defaults where it has none (an entrance saved before kinds is the cave it was), as
+ *  landscaper reads them (entrance.rs `options`). */
+export function options(e) {
+    const k = KINDS[e.kind] ? e.kind : 'cave',
+        d = KINDS[k];
+    return {
+        kind: k,
+        height: e.height > 0.3 ? e.height : d.height,
+        closure: CLOSURES.includes(e.closure) ? e.closure : d.closure,
+        approach: APPROACHES.includes(e.approach) ? e.approach : d.approach,
+        rise: Math.abs(e.rise ?? 0) || 0,
+        dressing: Array.isArray(e.dressing) ? e.dressing.filter(x => DRESSING.includes(x)) : d.dressing,
+    };
+}
+/** `e` with its options filled in (for the shape's functions below). */
+const full = e => ({ ...e, ...options(e) });
+
+// The steps' rise and tread, where the level apron before the mouth ends (the steps or stair start there), and where a square
+// opening's face is (u).
+export const STEP_RISE = 0.3,
+    STEP_TREAD = 0.6,
+    APRON = -1.5,
+    FACE = -0.3;
+/** A sinkhole's radius (m). */
+export const SINK_RADIUS = 5;
+const SINK_LEDGE = 1.6;
+
 // The rise a cave needs over its floor: lower ground round it is raised to
 // this as a rocky outcrop, its outer slope steep so it is one compact
 // obstacle. (A walkable slope round a blocked crest made a ring NWN's
-// in-tile search loses itself in.)
+// in-tile search loses itself in.) 4.5 for a cave 2.9 m high; a taller one's is its height and 1.6.
 const ROOF = 4.5;
+const roofOf = e => (e.kind === 'gate' ? e.height + 1.8 : e.kind === 'stairwell' ? e.height + 0.7 : Math.max(ROOF, e.height + 1.6));
 const WALL = 1.2;
 const MOUND_SLOPE = 2.5;
 // The cut faces beside and behind the floor, painted with the cave's rock.
-const FACE = 0.7;
+const FACE_WIDTH = 0.7;
 // Rise per metre of the ramp up (or down) to the mouth: walkable.
 const RAMP = 0.5;
 // Open ground before the mouth kept in the notch's tile (fitInTile).
@@ -51,73 +101,146 @@ export function local(e, x, y) {
 /** The outcrop's height over the floor at (u, v): a rounded rectangle
  *  hugging the walls' rectangle `r` (kept compact: a bigger one spilled
  *  into the next tile and made its ground winding for the game's
- *  pathfinding), ROOF high and a little domed, its ragged edge falling
- *  steeply. */
-function outcrop(e, r, u, v) {
+ *  pathfinding), `roof` high and a little domed, its ragged edge falling
+ *  steeply (`slope` a metre). A barrow's is a smooth grassy dome. */
+function outcrop(e, r, u, v, roof = ROOF, slope = MOUND_SLOPE) {
     const uc = (r.u0 + r.u1) / 2,
         a = ((r.u1 - r.u0) / 2) * 1.1,
         b = r.v * 1.1;
     const du = Math.abs(u - uc) / a,
         dv = Math.abs(v) / b;
     const q = dm.pow(dm.pow(du, 4) + dm.pow(dv, 4), 0.25);
+    if (e.kind === 'barrow') {
+        // A long dome from the mouth's face back, its front cut steep where the slabs stand.
+        const A = (r.u1 - FACE) / 2 + 1.5,
+            B = r.v + 1,
+            d = dm.hypot((u - (FACE + r.u1) / 2) / A, v / B);
+        const dome = d >= 1 ? -Infinity : roof * Math.min(1, 1.3 * Math.sqrt(1 - d * d));
+        return u >= FACE ? dome : dome - MOUND_SLOPE * (FACE - u);
+    }
     const angle = dm.atan2(dv, du),
         s = e.x * 0.37 + e.y * 0.61;
     const ragged = 0.3 * dm.sin(3 * angle + s) + 0.2 * dm.sin(7 * angle + 2 * s);
-    // Inside the walls' rectangle it is at least ROOF (the cave's walls).
+    // Inside the walls' rectangle it is at least the roof (the cave's walls).
     const inWalls = u >= r.u0 && u <= r.u1 && Math.abs(v) <= r.v;
-    if (q <= 1 || inWalls) return ROOF + 0.6 * Math.max(0, 1 - q * q);
+    if (q <= 1 || inWalls) return roof + 0.6 * Math.max(0, 1 - q * q);
     const d = (q - 1) * Math.min(a, b) - ragged;
-    return d <= 0 ? ROOF : ROOF - MOUND_SLOPE * d;
+    return d <= 0 ? roof : roof - slope * d;
+}
+
+/** The height over the floor of a sinkhole's ground at (u, v) in front of its mouth (the pit's middle at u = -SINK_RADIUS), or
+ *  null outside the pit: a ledge round its wall climbing from the mouth's left, anticlockwise, to the rim on its right. */
+function pit(e, u, v) {
+    const cu = u + SINK_RADIUS,
+        r = dm.hypot(cu, v);
+    if (r > SINK_RADIUS) return null;
+    if (r < SINK_RADIUS - SINK_LEDGE) return 0;
+    // (the angle round from the mouth, anticlockwise looking down: v is to the mouth's left)
+    let t = dm.atan2(v, cu);
+    if (t < 0) t += 2 * Math.PI;
+    const start = 0.75,
+        end = 2 * Math.PI - 1.1;
+    if (t >= end + 0.35) return 0;
+    return e.rise * Math.min(1, Math.max(0, (t - start) / (end - start)));
 }
 
 /**
  * Carves entrance `e` into the area's heights (and paints its walls with
- * `rock`, a palette index); returns the changed sample rectangle.
+ * `rock`, a palette index): its floor and walls, the rock it is cut into, and
+ * its approach (a ramp, steps up, a stair down or a sinkhole's pit). Returns
+ * the changed sample rectangle.
  */
 export function carve(area, e, rock) {
+    e = full(e);
     const n = area.nx,
         h = area.heights;
-    const half = e.width / 2;
-    // The walls' outline: from the mouth (u = -0.5) to behind the back.
-    const r = { u0: -0.5, u1: e.depth + WALL, v: half + WALL };
-    const reach = dm.hypot(e.depth + WALL, half + WALL) + ROOF / MOUND_SLOPE + 1;
+    const half = e.width / 2,
+        gate = e.kind === 'gate',
+        barrow = e.kind === 'barrow';
+    // The width of the level ground before the mouth: a gate's whole carved face.
+    const front = gate ? half + 2.2 : half;
+    const steps = e.approach === 'steps' ? Math.max(1, Math.round(e.rise / STEP_RISE)) : 0;
+    const stair = e.approach === 'down' ? Math.max(1, Math.round(e.rise / STEP_RISE)) : 0;
+    const stairStart = APRON - stair * STEP_TREAD;
+    // The walls' outline: from the mouth (u = -0.5) to behind the back; a gate's from its face, as wide as it; a barrow's mound
+    // runs on behind.
+    const r = {
+        u0: gate ? FACE : -0.5,
+        u1: e.depth + WALL + (barrow ? 2.5 : 0),
+        v: (gate ? front : half) + WALL + (barrow ? 1.5 : 0),
+    };
+    const roof = roofOf(e),
+        slope = barrow ? 1 : MOUND_SLOPE;
+    const back = e.approach === 'spiral' ? 2 * SINK_RADIUS + 1 : stair ? -stairStart + 2 : steps ? 2 + steps * STEP_TREAD : 0;
+    const reach = dm.hypot(e.depth + WALL + back, r.v) + roof / slope + 1 + (barrow ? 4 : 0);
     const i0 = Math.max(0, Math.floor((e.x - reach) / SPACING)),
         i1 = Math.min(n - 1, Math.ceil((e.x + reach) / SPACING));
     const j0 = Math.max(0, Math.floor((e.y - reach) / SPACING)),
         j1 = Math.min(area.ny - 1, Math.ceil((e.y + reach) / SPACING));
+    const paint = k => {
+        if (rock === undefined) return;
+        area.materials[k] = rock;
+        area.blend[k] = 0;
+        area.paintLog?.add(k);
+    };
     for (let j = j0; j <= j1; j++) {
         for (let i = i0; i <= i1; i++) {
             const k = j * n + i;
             const [u, v] = local(e, i * SPACING, j * SPACING);
-            if (Math.abs(v) <= half && u >= -1.5 && u <= e.depth) {
+            const av = Math.abs(v);
+            const sink = e.approach === 'spiral' && u < APRON ? pit(e, u, v) : null;
+            if (sink !== null) {
+                // A sinkhole's pit and its ledge.
+                h[k] = Math.min(h[k], e.floor + sink);
+                continue;
+            }
+            if (stair && av <= half + 0.3 && u >= stairStart && u < APRON) {
+                // A stair down: a step every tread, from the ground to the floor.
+                const s = Math.floor((u - stairStart) / STEP_TREAD);
+                h[k] = e.floor + e.rise - (s + 1) * (e.rise / stair);
+            } else if (stair && av <= half + 0.3 && u < stairStart && u >= stairStart - 1.5) {
+                // (the ground at the stair's head, level)
+                h[k] = e.floor + e.rise;
+            } else if (steps && av <= half + 0.4 && u < APRON && u >= APRON - (steps - 1) * STEP_TREAD) {
+                // Under the steps: a ramp touching each tread's inner edge, so the treads hide it and walking up them climbs it.
+                h[k] = Math.max(e.floor - e.rise, e.floor - (e.rise / steps) * ((APRON - u) / STEP_TREAD + 1));
+            } else if (av <= half && u >= APRON && u <= e.depth) {
                 // The floor, and a level apron before the mouth.
                 h[k] = e.floor;
-            } else if (Math.abs(v) <= half + 1 && u < -1.5) {
-                // A ramp to the apron, cut or filled, gentle enough to walk
-                // (and blended out at its sides).
-                const d = -1.5 - u,
-                    side = Math.max(0, Math.abs(v) - half);
+            } else if (gate && av <= front && u >= APRON && u < FACE) {
+                // The level ground before a gate's carved face.
+                h[k] = e.floor;
+            } else if (!stair && av <= (steps ? half + 0.4 : front) + 1 && u < APRON) {
+                // A ramp to the apron (or the foot of the steps), cut or filled, gentle enough to walk (and blended out at its
+                // sides).
+                const foot = steps ? APRON - (steps - 1) * STEP_TREAD : APRON,
+                    base = steps ? e.floor - e.rise : e.floor;
+                if (u >= foot) {
+                    // (beside the steps: the ground the rise lower, sloping up to the apron's level)
+                    const t = (u - foot) / (APRON - foot);
+                    const target = base + t * e.rise;
+                    const side = Math.max(0, av - (half + 0.4));
+                    h[k] = Math.min(Math.max(h[k], target - 2 * side), target + 2 * side);
+                    continue;
+                }
+                const d = foot - u,
+                    side = Math.max(0, av - (steps ? half + 0.4 : front));
                 const slack = RAMP * d + 2 * side;
-                h[k] = Math.min(Math.max(h[k], e.floor - slack), e.floor + slack);
-            } else if (!(Math.abs(v) <= half && u < r.u0)) {
+                h[k] = Math.min(Math.max(h[k], base - slack), base + slack);
+            } else if (stair && u < APRON) {
+                // Beside a stair: the ground as it is.
+            } else if (!(av <= front && u < r.u0)) {
                 // The rock the cave is in, where the ground is lower: an oval
                 // round the walls, slightly domed, its edge ragged and
                 // steep (one compact obstacle for the game's pathfinding).
-                const target = e.floor + outcrop(e, r, u, v);
+                // A barrow's is a grassy mound, painted only on its cut faces.
+                const target = e.floor + outcrop(e, r, u, v, roof, slope);
                 if (target > h[k] + 0.05) {
                     h[k] = target;
-                    if (rock !== undefined) {
-                        area.materials[k] = rock;
-                        area.blend[k] = 0;
-                        area.paintLog?.add(k);
-                    }
+                    if (!barrow) paint(k);
                 }
                 // The cut faces beside and behind the floor: rock whatever the hill is painted.
-                if (rock !== undefined && Math.abs(v) <= half + FACE && u >= r.u0 && u <= e.depth + FACE) {
-                    area.materials[k] = rock;
-                    area.blend[k] = 0;
-                    area.paintLog?.add(k);
-                }
+                if (av <= half + FACE_WIDTH && u >= r.u0 && u <= e.depth + FACE_WIDTH) paint(k);
             }
         }
     }
@@ -201,25 +324,35 @@ const LIP = -0.6,
 
 const seed = e => e.x * 0.37 + e.y * 0.61;
 
-/** u of the lip's edge at v: ragged. */
+const CAVE_HEIGHT = 2.9;
+
+/** u of the lip's edge at v: ragged; a square-cut opening's is straight, at its face. */
 function lip(e, v) {
+    if (square(e)) return FACE;
     const s = seed(e);
     return LIP + 0.22 * dm.sin(2.3 * v + s) + 0.13 * dm.sin(5.1 * v + 2 * s);
 }
 
-/** The arch's underside over the floor at (u, v). */
+/** The underside over the floor at (u, v): a cave's rough arch, scaled to its height; a square opening's flat at its height. */
 export function under(e, u, v) {
+    const height = e.height > 0.3 ? e.height : (KINDS[e.kind] ?? KINDS.cave).height;
+    if (square(e)) return height;
+    const k = height / CAVE_HEIGHT;
     const t = Math.min(1, Math.max(-1, v / (e.width / 2)));
-    const arch = 1 + 1.9 * Math.sqrt(Math.max(0, 1 - t * t));
-    const rough = 0.12 * dm.sin(3.7 * v + 1.3 * u + seed(e));
-    const droop = 0.25 * Math.min(1, Math.max(0, (0.4 - u) / 1));
+    const arch = k * (1 + 1.9 * Math.sqrt(Math.max(0, 1 - t * t)));
+    const rough = k * 0.12 * dm.sin(3.7 * v + 1.3 * u + seed(e));
+    const droop = k * 0.25 * Math.min(1, Math.max(0, (0.4 - u) / 1));
     return arch + rough - droop;
 }
 
+/** The top of a gate's carved face over the floor (m). */
+const facadeTop = e => e.height + 1.8;
+
 /** The roof's top over the floor at (u, v): the hill round the opening blended across it. */
 export function top(e, u, v, height) {
+    e = full(e);
     const vr = e.width / 2 + SIDE,
-        u0 = LIP,
+        u0 = square(e) ? FACE : LIP,
         u1 = e.depth;
     const s = Math.min(1, Math.max(0, (u - u0) / (u1 - u0)));
     const t = Math.min(1, Math.max(0, (v + vr) / (2 * vr)));
@@ -229,7 +362,7 @@ export function top(e, u, v, height) {
     };
     const along = s => u0 + s * (u1 - u0),
         across = t => -vr + t * 2 * vr;
-    const front = t => under(e, u0, across(t)) + THICK;
+    const front = t => (e.kind === 'gate' ? facadeTop(e) : under(e, u0, across(t)) + THICK + Math.max(0, CAVE_HEIGHT - e.height));
     const back = t => ground(e.depth + READ_OUT, across(t));
     const left = s => ground(along(s), -(vr + READ_OUT));
     const right = s => ground(along(s), vr + READ_OUT);
@@ -246,9 +379,10 @@ export function top(e, u, v, height) {
     return Math.max(coons, under(e, u, v) + THICK);
 }
 
-/** The scenery's triangles in area metres: { top, rock, back }, each a flat
+/** The scenery's triangles in area metres: { top, rock, back, stone, timber }, each a flat
  *  array of x, y, z (three a triangle), as landscaper builds them. */
 export function scenery(e, height) {
+    e = full(e);
     const nu = Math.ceil((e.depth - LIP) / 0.5),
         nv = Math.ceil((e.width + 2 * SIDE) / 0.5);
     const vr = e.width / 2 + SIDE,
@@ -262,7 +396,7 @@ export function scenery(e, height) {
             l = lip(e, v);
         return [l + (i * (e.depth - l)) / nu, v];
     };
-    const out = { top: [], rock: [], back: [] };
+    const out = { top: [], rock: [], back: [], stone: [], timber: [] };
     const quad = (list, q) => list.push(...q[0], ...q[1], ...q[2], ...q[0], ...q[2], ...q[3]);
     for (let i = 0; i < nu; i++) {
         for (let j = 0; j < nv; j++) {
@@ -293,7 +427,168 @@ export function scenery(e, height) {
             v1 = -hw + ((j + 1) * e.width) / nv;
         quad(out.back, [world(ub, v0, -0.1), world(ub, v1, -0.1), world(ub, v1, under(e, ub, v1)), world(ub, v0, under(e, ub, v0))]);
     }
+    frame(e, out);
     return out;
+}
+
+/** How many steps an entrance's flight has. */
+export const stepCount = e => Math.max(1, Math.round(e.rise / STEP_RISE));
+
+/** The built frame of entrance `e` (its options filled in) into `out`: as landscaper's entrance.rs `frame`. */
+function frame(e, out) {
+    const hw = e.width / 2,
+        h = e.height;
+    const world = (u, v, z) => [...at(e, u, v), e.floor + z];
+    const quad = (list, q) => list.push(...q[0], ...q[1], ...q[2], ...q[0], ...q[2], ...q[3]);
+    const cuboid = (list, [u0, v0, z0], [u1, v1, z1]) => {
+        const w = world;
+        quad(list, [w(u0, v0, z1), w(u1, v0, z1), w(u1, v1, z1), w(u0, v1, z1)]);
+        quad(list, [w(u0, v0, z0), w(u0, v1, z0), w(u0, v1, z1), w(u0, v0, z1)]);
+        quad(list, [w(u1, v0, z0), w(u1, v1, z0), w(u1, v1, z1), w(u1, v0, z1)]);
+        quad(list, [w(u0, v0, z0), w(u1, v0, z0), w(u1, v0, z1), w(u0, v0, z1)]);
+        quad(list, [w(u0, v1, z0), w(u1, v1, z0), w(u1, v1, z1), w(u0, v1, z1)]);
+    };
+    const across = (list, u, [v0, v1], [z0, z1]) => quad(list, [world(u, v0, z0), world(u, v1, z0), world(u, v1, z1), world(u, v0, z1)]);
+    const along = (list, v, [u0, u1], z) => {
+        const n = Math.max(1, Math.ceil((u1 - u0) / 0.6));
+        for (let i = 0; i < n; i++) {
+            const ua = u0 + ((u1 - u0) * i) / n,
+                ub = u0 + ((u1 - u0) * (i + 1)) / n;
+            const [a0, a1] = z(ua),
+                [b0, b1] = z(ub);
+            quad(list, [world(ua, v, a0), world(ub, v, b0), world(ub, v, b1), world(ua, v, a1)]);
+        }
+    };
+    if (square(e)) for (const s of [-1, 1]) along(out.rock, s * hw, [FACE, e.depth], () => [-0.1, h]);
+    if (e.kind === 'gate') {
+        const fw = hw + 2.2,
+            top = facadeTop(e);
+        across(out.rock, FACE, [hw, fw], [-0.4, top]);
+        across(out.rock, FACE, [-fw, -hw], [-0.4, top]);
+        across(out.rock, FACE, [-hw, hw], [h, top]);
+        cuboid(out.rock, [FACE, -fw, top - 0.4], [FACE + 1.4, fw, top]);
+        for (const s of [-1, 1]) along(out.rock, s * fw, [FACE, FACE + 1.4], () => [-0.4, top]);
+    }
+    if (e.dressing.includes('pillars') || e.kind === 'gate') {
+        const u0 = FACE - 0.9,
+            u1 = FACE - 0.1;
+        for (const s of [-1, 1]) {
+            const va = s * (hw + 0.25),
+                vb = s * (hw + 1.05);
+            const v0 = Math.min(va, vb),
+                v1 = Math.max(va, vb);
+            cuboid(out.stone, [u0 - 0.1, v0 - 0.1, -0.3], [u1 + 0.1, v1 + 0.1, 0.35]);
+            cuboid(out.stone, [u0, v0, 0.35], [u1, v1, h - 0.3]);
+            cuboid(out.stone, [u0 - 0.1, v0 - 0.1, h - 0.3], [u1 + 0.1, v1 + 0.1, h]);
+        }
+        cuboid(out.stone, [u0 - 0.15, -(hw + 1.35), h], [u1 + 0.1, hw + 1.35, h + 0.8]);
+    }
+    if (e.kind === 'adit') {
+        const t = 0.26;
+        for (const u of [FACE + 0.05, e.depth * 0.5]) {
+            for (const s of [-1, 1]) {
+                const v = s * (hw - t / 2);
+                cuboid(out.timber, [u, v - t / 2, -0.05], [u + t, v + t / 2, h - t]);
+            }
+            cuboid(out.timber, [u - 0.05, -(hw + 0.15), h - t], [u + t + 0.05, hw + 0.15, h]);
+        }
+    }
+    if (e.dressing.includes('rails')) {
+        const u0 = APRON - 1,
+            u1 = e.depth - 0.2;
+        for (let u = u0; u < u1; u += 0.6) cuboid(out.timber, [u, -0.65, -0.02], [u + 0.18, 0.65, 0.06]);
+        for (const s of [-1, 1]) cuboid(out.timber, [u0, s * 0.45 - 0.04, 0.06], [u1, s * 0.45 + 0.04, 0.14]);
+    }
+    if (e.kind === 'barrow') {
+        for (const s of [-1, 1]) {
+            const va = s * hw,
+                vb = s * (hw + 0.55);
+            cuboid(out.stone, [FACE - 0.35, Math.min(va, vb), -0.3], [FACE + 0.35, Math.max(va, vb), h]);
+        }
+        cuboid(out.stone, [FACE - 0.5, -(hw + 0.85), h], [FACE + 0.5, hw + 0.85, h + 0.55]);
+    }
+    if (e.approach === 'steps') {
+        const n = stepCount(e),
+            r = e.rise / n,
+            vw = hw + 0.4;
+        cuboid(out.stone, [APRON, -vw, -e.rise - 0.3], [FACE - 0.05, vw, 0.02]);
+        for (let k = 1; k < n; k++) {
+            const u1 = APRON - (k - 1) * STEP_TREAD;
+            cuboid(out.stone, [u1 - STEP_TREAD, -vw, -e.rise - 0.3], [u1, vw, 0.02 - k * r]);
+        }
+    } else if (e.approach === 'down') {
+        const n = stepCount(e),
+            r = e.rise / n,
+            len = n * STEP_TREAD,
+            start = APRON - len;
+        for (let k = 0; k < n; k++) {
+            const u0 = start + k * STEP_TREAD;
+            cuboid(out.stone, [u0, -hw - 0.05, -0.4], [u0 + STEP_TREAD, hw + 0.05, e.rise - (k + 1) * r + 0.02]);
+        }
+        const wall = hw + 0.3,
+            top = e.rise + 0.8;
+        for (const s of [-1, 1]) {
+            along(out.stone, s * wall, [start, FACE], u => [Math.min(e.rise, Math.max(0, (e.rise * (APRON - u)) / len)) - 0.3, top]);
+            const va = s * wall,
+                vb = s * (wall + 0.45);
+            cuboid(out.stone, [start - 0.45, Math.min(va, vb), e.rise - 0.6], [FACE, Math.max(va, vb), top]);
+        }
+        across(out.stone, FACE, [-(wall + 0.45), -hw], [-0.4, top]);
+        across(out.stone, FACE, [hw, wall + 0.45], [-0.4, top]);
+        across(out.stone, FACE, [-hw, hw], [h, top]);
+    }
+}
+
+/** The stock models standing round entrance `e`: [{ model, x, y, z, bearing, scale, solid }] in area metres, as landscaper bakes
+ *  them (entrance.rs `dressing`). */
+export function dressing(e) {
+    e = full(e);
+    const hw = e.width / 2,
+        out = [];
+    const p = (model, u, v, z, turn, scale, solid) => out.push({ model, u, v, z, turn, scale, solid });
+    const mouth = square(e) ? FACE : LIP;
+    if (e.closure === 'rubble') {
+        const s = Math.min(2, Math.max(0.4, e.width / 6));
+        p('plc_rbl_006', 0.3, hw * 0.75, 0, 0.3, s, true);
+        p('plc_rbl_006', 0.1, -hw * 0.78, 0, 2.1, s, true);
+        p('plc_l02', 1.2, 0, -0.1, 1.2, s * 0.6, false);
+    } else if (e.closure === 'vines') {
+        const n = Math.max(2, Math.ceil(e.width / 1.2));
+        for (let k = 0; k < n; k++) {
+            const v = -hw + (e.width * (k + 0.5)) / n;
+            p('plc_x0_ivy', mouth + 0.3, v, 0, 0, 1, false);
+        }
+    }
+    for (const d of e.dressing) {
+        if (d === 'statues') for (const [s, m] of [[1, 'plc_l09'], [-1, 'plc_l10']]) p(m, APRON + 0.25, s * (hw + 1.8), 0, 0, 1, true);
+        else if (d === 'runes') for (const [s, m] of [[1, 'plc_x0_rs1'], [-1, 'plc_x0_rs2']]) p(m, mouth - 1.2, s * (hw + 1), 0, 0, 1, true);
+        else if (d === 'stones') for (const s of [1, -1]) p('plc_x0_rpb', mouth - 2.5, s * (hw + 1.4), 0, s * 0.4, 1, true);
+        else if (d === 'skulls') p('plc_k05', mouth + 0.6, hw - 0.5, 0, 0.5, 1, false);
+        else if (d === 'cobwebs')
+            for (const s of [-1, 1]) {
+                const v = s * (hw - 0.4);
+                p('px2_g02', mouth + 0.4, v, under(e, mouth + 0.4, v) - 0.9, 0, 1, false);
+            }
+        else if (d === 'moss') for (const [u, s] of [[1, 1], [2.2, -1], [0.2, -1]]) p('plc_x0_mss', u, s * (hw - 0.3), 0, u, 1, false);
+        else if (d === 'spoil') {
+            p('plc_rbl_006', APRON - 1, hw + 2.2, 0, 0.7, 1.6, true);
+            p('plc_x0_tim', APRON - 0.5, -(hw + 1.3), 0, 1.3, 1, false);
+        } else if (d === 'rope') p('px2_d03', -2 * SINK_RADIUS + 0.4, 0, 0, 0, 1, false);
+    }
+    const ground = u =>
+        e.approach === 'steps' && u < APRON ? -e.rise : e.approach === 'down' && u < APRON ? e.rise : e.approach === 'spiral' && u < APRON ? e.rise : 0;
+    return out.map(q => {
+        const [x, y] = at(e, q.u, q.v);
+        return {
+            model: q.model,
+            x,
+            y,
+            z: e.floor + q.z + (q.z === 0 ? ground(q.u) : 0),
+            bearing: e.dir + Math.PI + q.turn,
+            scale: q.scale,
+            solid: q.solid,
+        };
+    });
 }
 
 /** The rock that suits a slope painted `category` (texture library
@@ -309,4 +604,58 @@ export function rockFor(category, groundId, has) {
         Snow: 'winterRock',
     }[category];
     return [pick, 'rockCliff', 'rock'].find(id => id && has(id)) ?? null;
+}
+
+/**
+ * A new entrance of kind `o.kind` at the area point `p` (metres), facing `dir` into the slope: its size, options and floor as
+ * the Entrance tool makes it (not yet carved: `entranceAdd` does that). `o`: { kind, size (a cave's: CAVE_SIZES), width (the
+ * brush's, for kinds with no width of their own), closure, approach, dressing } (each left out: the kind's). A sinkhole's `p` is
+ * its pit's middle; the mouth is in the pit's wall, `dir` from it. Returns the entrance and how far it moved to sit in one tile.
+ */
+export function plan(area, p, dir, o = {}) {
+    const kind = KINDS[o.kind] ? o.kind : 'cave',
+        d = KINDS[kind];
+    const size = CAVE_SIZES[o.size];
+    const natural = !SQUARE.has(kind);
+    const [width, height, depth] =
+        natural && size ? size : [Math.min(8, Math.max(natural ? 2.5 : 1.6, d.width ?? o.width ?? 4)), d.height, d.depth];
+    const e = {
+        x: p.x,
+        y: p.y,
+        dir,
+        width,
+        depth,
+        floor: 0,
+        kind,
+        height,
+        closure: CLOSURES.includes(o.closure) ? o.closure : d.closure,
+        approach: APPROACHES.includes(o.approach) ? o.approach : d.approach,
+        dressing: Array.isArray(o.dressing) ? o.dressing.filter(x => DRESSING.includes(x)) : [...d.dressing],
+    };
+    if (e.approach === 'spiral') {
+        // (the mouth in the pit's wall; the pit's floor its depth under the ground)
+        [e.x, e.y] = at(e, SINK_RADIUS, 0);
+    }
+    const moved = fitInTile(e, 10, area.sizeX, area.sizeY);
+    const ground = area.heightAt(e.x, e.y);
+    e.floor = ground;
+    if (e.approach === 'steps') {
+        // The floor over the ground before it, the steps' rise: 3 to 10 steps.
+        const below = area.heightAt(...at(e, APRON - 2.4, 0));
+        e.rise = Math.min(3, Math.max(0.9, Math.round((ground - below) / STEP_RISE) * STEP_RISE));
+        e.floor = below + e.rise;
+    } else if (e.approach === 'down') {
+        // Under the ground at the stair's head, by its height and a roof.
+        e.rise = Math.ceil((e.height + 0.6) / STEP_RISE) * STEP_RISE;
+        e.floor = area.heightAt(...at(e, APRON - (e.rise / STEP_RISE) * STEP_TREAD - 0.5, 0)) - e.rise;
+    } else if (e.approach === 'spiral') {
+        e.rise = Math.max(4.5, e.height + 1.6);
+        e.floor = area.heightAt(...at(e, -SINK_RADIUS, 0)) - e.rise;
+    }
+    if (kind === 'seacave') {
+        // At the water's edge: the floor just over the highest water under the mouth.
+        const levels = (area.water ?? []).map(w => w.level).filter(l => Number.isFinite(l) && l <= ground + 0.5 && l > ground - 4);
+        if (levels.length) e.floor = Math.max(...levels) + 0.2;
+    }
+    return { entrance: e, moved };
 }
