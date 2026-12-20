@@ -844,3 +844,25 @@ export function checkEntrance(e) {
         }
     }
 }
+
+/** The sheet of falling water in front of a mouth closed by water: triangles in area metres (a flat x, y, z array), as
+ *  landscaper's entrance.rs `curtain` hangs it. Empty for any other closure. */
+export function curtain(e, height) {
+    e = full(e);
+    if (e.closure !== 'water') return [];
+    const hw = e.width / 2 + 0.8,
+        u = (square(e) ? FACE : LIP) - 0.6,
+        n = Math.ceil((2 * hw) / 0.5);
+    const at3 = (v, z) => [...at(e, u, v), e.floor + z];
+    const clampV = v => Math.min(e.width / 2, Math.max(-e.width / 2, v));
+    const out = [];
+    for (let j = 0; j < n; j++) {
+        const v0 = -hw + (2 * hw * j) / n,
+            v1 = -hw + (2 * hw * (j + 1)) / n;
+        const t0 = top(e, LIP, clampV(v0), height) + 0.2,
+            t1 = top(e, LIP, clampV(v1), height) + 0.2;
+        const q = [at3(v0, -0.2), at3(v1, -0.2), at3(v1, t1), at3(v0, t0)];
+        out.push(...q[0], ...q[1], ...q[2], ...q[0], ...q[2], ...q[3]);
+    }
+    return out;
+}

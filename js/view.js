@@ -20,7 +20,14 @@ import { REACH, groundNormals } from './normals.js';
 import { fogRange, waterView, workShare } from './atmosphere.js';
 import { BOUNCE, shadeArea, shadeChanged, SHADE_STEP } from './shade.js';
 import { lightTexels, LIGHT_HEIGHT, LIGHT_RADIUS } from './lights.js';
-import { at as entranceAt, groundBehind, scenery as entranceScenery, partTexture, dressing as entranceDressing } from './entrance.js';
+import {
+    at as entranceAt,
+    groundBehind,
+    scenery as entranceScenery,
+    partTexture,
+    dressing as entranceDressing,
+    curtain as entranceCurtain,
+} from './entrance.js';
 import { metresOf, reliefGlsl, triplanarGlsl, variedGlsl, varyOf } from './triplanar.js';
 import { AmbienceLayer } from './ambienceview.js';
 import { SOFT_GLSL, SoftGrid, edgeOf, seed } from './softpaint.js';
@@ -1604,6 +1611,21 @@ export class View {
             for (const [part, tris] of Object.entries(sc.parts)) {
                 const name = partTexture(e, part);
                 this.entranceGroup.add(mesh(tris, boxed, name ? this.gameTextureMaterial(name, 0x8a857c) : rock));
+            }
+            // Falling water over a mouth closed by it.
+            const sheet = entranceCurtain(e, height);
+            if (sheet.length) {
+                this.fallSheetMaterial ??= Object.assign(
+                    new THREE.MeshBasicMaterial({
+                        color: 0xb8d8ee,
+                        transparent: true,
+                        opacity: 0.55,
+                        side: THREE.DoubleSide,
+                        depthWrite: false,
+                    }),
+                    { userData: { shared: true } },
+                );
+                this.entranceGroup.add(mesh(sheet, flat, this.fallSheetMaterial));
             }
             // Its dressing: the stock models it stands round it.
             for (const o of entranceDressing(e)) this.addDressing(o);
