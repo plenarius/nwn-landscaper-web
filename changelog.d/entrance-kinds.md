@@ -11,3 +11,7 @@
   steps fall with them (and 1.5 m past the face's ends), so no slope of the hill stands in front of the face; a stairwell's
   landing reaches under its walls; a sinkhole's pit reaches its mouth (no straight notch walls in it) with the ground's paint
   left down its slope; a maw's walls are painted rock.
+- A stairwell's ground runs under its treads as one even slope, so it no longer shows over them, and slopes down beside the
+  stair's head so the game still walks into it. A sinkhole is a ragged pit whose wall drops upright all round, its floor a
+  slope from a cut through the far rim down to the mouth, with no rock rim round its mouth's room and no rope unless one is
+  asked for. A gate's face has dressed-stone wing walls past its ends; a waterfall's water pours over a rock lip.

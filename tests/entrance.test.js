@@ -42,7 +42,7 @@ test('an entrance from before kinds is the cave it was, its arch as landscaper b
 test("each kind's shape and dressing are landscaper's", () => {
     assert.equal(
         signature({ ...base, kind: 'gate', width: 4.4, rise: 1.5 }),
-        'face:28,lintel:20,pillars:60,steps:50 rock:252 sum:66200 | plc_l09@18.75,34.00,0.00 plc_l10@18.75,26.00,0.00',
+        'face:228,lintel:20,pillars:60,steps:50 rock:252 sum:96770 | plc_l09@18.75,34.00,0.00 plc_l10@18.75,26.00,0.00',
     );
     assert.equal(
         signature({ ...base, kind: 'adit', width: 3 }),
@@ -50,6 +50,12 @@ test("each kind's shape and dressing are landscaper's", () => {
     );
     assert.equal(signature({ ...base, kind: 'stairwell', width: 2.4, depth: 2.5, rise: 3 }), 'steps:100,walls:116 rock:116 sum:49800 | ');
     assert.equal(signature({ ...base, kind: 'choked', closure: 'vines' }), 'vines:76 rock:220 sum:47150 | ');
+    // (a waterfall's rock lip, a sinkhole's rope inside its rim)
+    assert.equal(signature({ ...base, kind: 'waterfall' }), ' rock:340 sum:54400 | ');
+    assert.equal(
+        signature({ ...base, kind: 'sinkhole', width: 3, depth: 1.5, rise: 4, dressing: ['rope'] }),
+        ' rock:96 sum:15130 | px2_d03@18.50,32.10,0.00',
+    );
 });
 
 test('a new entrance of each kind takes its options; a gate climbs steps, a stair goes down, a sinkhole is a pit', () => {
@@ -80,4 +86,35 @@ test('a new entrance of each kind takes its options; a gate climbs steps, a stai
     assert.deepEqual([crawl.width, crawl.height, crawl.depth], [1.4, 1.2, 3]);
     assert.doesNotThrow(() => checkEntrance(gate));
     assert.throws(() => checkEntrance({ ...gate, textures: { steps: 'Not a name' } }), /texture's name/);
+});
+
+test("a sinkhole's pit drops upright all round to a slope down to its mouth, a stair's ground stays under its treads", () => {
+    const N = Math.PI / 2;
+    const a = Area.create('es', 4, 'flat', 0);
+    const sink = plan(a, { x: 20, y: 15 }, N, { kind: 'sinkhole' }).entrance;
+    carve(a, sink, 1);
+    const ground = (u, v) => a.heightAt(...entranceAt(sink, u, v)) - sink.floor;
+    // (its wall a metre and more deep everywhere round its rim but at the cut its way down starts from, its floor at the mouth)
+    for (let deg = -150; deg <= 150; deg += 30) {
+        const t = (deg * Math.PI) / 180,
+            rim = [Math.cos(t), Math.sin(t)].map(c => c * 2.2);
+        assert.ok(ground(-3 + rim[0], rim[1]) < sink.rise - 0.5, `the pit at ${deg} degrees: ${ground(-3 + rim[0], rim[1])}`);
+    }
+    assert.ok(Math.abs(ground(-1.2, 0)) < 0.05 && ground(-6.6, 0) > sink.rise - 1, `${ground(-1.2, 0)} ${ground(-6.6, 0)}`);
+    // (each step between two samples down its middle walkable: under 0.75 m)
+    for (let u = -7; u < -1.5; u += 0.625) assert.ok(Math.abs(ground(u + 0.625, 0) - ground(u, 0)) < 0.75, `at ${u}`);
+    const b = Area.create('et', 4, 'flat', 0);
+    const st = plan(b, { x: 20, y: 25 }, N, { kind: 'stairwell' }).entrance;
+    carve(b, st, 1);
+    const n = Math.round(st.rise / 0.3),
+        start = -1.5 - n * 0.45;
+    const g = (u, v) => b.heightAt(...entranceAt(st, u, v)) - st.floor;
+    for (let k = 0; k < n; k++) {
+        // (the ground under each tread's top, where it meets the tread before it too)
+        const treadTop = st.rise - (k + 1) * (st.rise / n);
+        for (const f of [0.02, 0.5, 0.98]) assert.ok(g(start + (k + f) * 0.45, 0) <= treadTop + 1e-3, `tread ${k} at ${f}`);
+    }
+    // (beside its head the ground slopes down with it, so the stair joins it in its tile: no drop over 0.75 m across there)
+    const edge = st.width / 2 + 0.3 + 0.625;
+    for (const u of [start + 0.3, start + 0.9]) assert.ok(g(u, edge + 0.6) - g(u, edge - 0.1) < 0.75, `beside the head at ${u}`);
 });
