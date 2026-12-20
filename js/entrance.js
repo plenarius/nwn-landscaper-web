@@ -151,7 +151,10 @@ function outcrop(e, r, u, v, roof = ROOF, slope = MOUND_SLOPE) {
  *  null outside the pit: its floor a slope of fallen ground from the far rim down to the mouth (a ledge round its wall, or a
  *  ramp with the floor beside it, is a winding path the game's in-tile search gives up on). */
 function pit(e, u, v) {
-    if (dm.hypot(u + SINK_RADIUS, v) > SINK_RADIUS) return null;
+    // (its rim ragged: a fall of ground, not a drilled hole)
+    const a = dm.atan2(v, u + SINK_RADIUS),
+        r = SINK_RADIUS * (0.88 + 0.06 * dm.sin(3 * a + seed(e)) + 0.06 * dm.sin(5 * a + 2 * seed(e)));
+    if (dm.hypot(u + SINK_RADIUS, v) > r) return null;
     return e.rise * Math.min(1, Math.max(0, (APRON - u) / (APRON + 2 * SINK_RADIUS)));
 }
 
@@ -205,6 +208,7 @@ export function carve(area, e, rock) {
             if (sink !== null) {
                 // A sinkhole's pit and its ledge.
                 h[k] = Math.min(h[k], e.floor + sink);
+                paint(k);
                 continue;
             }
             if (stair && av <= half + 0.3 && u >= stairStart && u < APRON) {
@@ -244,7 +248,8 @@ export function carve(area, e, rock) {
                 h[k] = Math.min(Math.max(h[k], base - slack), base + slack);
             } else if (stair && u < APRON) {
                 // Beside a stair: the ground as it is.
-            } else if (!(av <= front && u < r.u0)) {
+            } else if (!((gate || av <= front) && u < r.u0)) {
+                // (a gate's rock is cut upright along its whole face)
                 // The rock the cave is in, where the ground is lower: an oval
                 // round the walls, slightly domed, its edge ragged and
                 // steep (one compact obstacle for the game's pathfinding).
@@ -399,7 +404,9 @@ export function top(e, u, v, height) {
             ? facadeTop(e)
             : e.kind === 'barrow'
               ? Math.max(under(e, u0, across(t)) + THICK, mound(t))
-              : under(e, u0, across(t)) + THICK + thicker;
+              : e.kind === 'sinkhole'
+                ? Math.max(e.rise, under(e, u0, across(t)) + 0.3)
+                : under(e, u0, across(t)) + THICK + thicker;
     const back = t => ground(e.depth + READ_OUT, across(t));
     const left = s => ground(along(s), -(vr + READ_OUT));
     const right = s => ground(along(s), vr + READ_OUT);
@@ -502,14 +509,15 @@ function frame(e, out) {
     };
     if (square(e)) for (const s of [-1, 1]) along(out.rock, s * hw, [FACE, e.depth], () => [-0.1, h]);
     if (e.kind === 'gate') {
-        const fw = hw + 2.2,
-            top = facadeTop(e);
+        const fw = hw + 4.0,
+            top = facadeTop(e) + 0.6;
         const face = part('face');
         across(face, FACE, [hw, fw], [-0.4, top]);
         across(face, FACE, [-fw, -hw], [-0.4, top]);
         across(face, FACE, [-hw, hw], [h, top]);
         cuboid(face, [FACE, -fw, top - 0.4], [FACE + 1.4, fw, top]);
         for (const s of [-1, 1]) along(face, s * fw, [FACE, FACE + 1.4], () => [-0.4, top]);
+        cuboid(part('lintel'), [FACE - 0.35, -fw - 0.2, top - 0.3], [FACE + 0.1, fw + 0.2, top + 0.1]);
     }
     if (e.dressing.includes('pillars') || e.kind === 'gate') {
         const u0 = FACE - 0.9,
@@ -593,13 +601,14 @@ function frame(e, out) {
             cuboid(part('steps'), [u0, -hw - 0.05, -0.4], [u0 + STAIR_TREAD, hw + 0.05, e.rise - (k + 1) * r + 0.02]);
         }
         const wall = hw + 0.3,
-            top = e.rise + 0.8;
+            top = e.rise + 0.15;
         for (const s of [-1, 1]) {
             along(part('walls'), s * wall, [start, FACE], u => [Math.min(e.rise, Math.max(0, (e.rise * (APRON - u)) / len)) - 0.3, top]);
-            const va = s * wall,
-                vb = s * (wall + 0.45);
-            cuboid(part('walls'), [start - 0.45, Math.min(va, vb), e.rise - 0.6], [FACE, Math.max(va, vb), top]);
+            const va = s * (wall - 0.1),
+                vb = s * (wall + 0.55);
+            cuboid(part('walls'), [start, Math.min(va, vb), top], [FACE + 0.3, Math.max(va, vb), top + 0.18]);
         }
+        cuboid(part('walls'), [FACE - 0.1, -(wall + 0.55), top], [FACE + 0.3, wall + 0.55, top + 0.18]);
         across(part('walls'), FACE, [-(wall + 0.45), -hw], [-0.4, top]);
         across(part('walls'), FACE, [hw, wall + 0.45], [-0.4, top]);
         across(part('walls'), FACE, [-hw, hw], [h, top]);
@@ -761,7 +770,7 @@ export function plan(area, p, dir, o = {}) {
 /** The parts an entrance is built of: `[part, label, stock texture (null: its rock), words its likely textures' names hold]`
  *  (landscaper's entrance.rs PARTS: the same parts and stock textures). */
 export const PARTS = [
-    ['face', 'Face', null, ['wall', 'stone', 'rock']],
+    ['face', 'Face', 'trm02_wall01', ['wall', 'stone', 'rock']],
     ['pillars', 'Pillars', 'tni02_stone01', ['stone', 'wall', 'column', 'marble']],
     ['lintel', 'Lintel', 'tni02_stone01', ['stone', 'wall', 'marble']],
     ['steps', 'Steps', 'tni02_stone01', ['stone', 'floor', 'slab', 'cobble']],
@@ -911,19 +920,24 @@ export function checkEntrance(e) {
 export function curtain(e, height) {
     e = full(e);
     if (e.closure !== 'water') return [];
-    const hw = e.width / 2 + 0.8,
+    const hw = e.width / 2 + 1,
         u = (square(e) ? FACE : LIP) - 0.6,
         n = Math.ceil((2 * hw) / 0.5);
-    const at3 = (v, z) => [...at(e, u, v), e.floor + z];
     const clampV = v => Math.min(e.width / 2, Math.max(-e.width / 2, v));
+    // (one level top over the lip's highest, overlapping streams 1.1 m wide every 0.5 m, each spilling back over the lip)
+    let t = -Infinity;
+    for (let j = 0; j <= n; j++) t = Math.max(t, top(e, LIP, clampV(-hw + (2 * hw * j) / n), height));
+    t += 0.5;
     const out = [];
-    for (let j = 0; j < n; j++) {
-        const v0 = -hw + (2 * hw * j) / n,
-            v1 = -hw + (2 * hw * (j + 1)) / n;
-        const t0 = top(e, LIP, clampV(v0), height) + 0.2,
-            t1 = top(e, LIP, clampV(v1), height) + 0.2;
-        const q = [at3(v0, -0.2), at3(v1, -0.2), at3(v1, t1), at3(v0, t0)];
-        out.push(...q[0], ...q[1], ...q[2], ...q[0], ...q[2], ...q[3]);
+    for (let j = 0; j <= n; j++) {
+        const c = -hw + (2 * hw * j) / n,
+            v0 = c - 0.55,
+            v1 = c + 0.55,
+            du = j % 2 === 0 ? 0 : -0.03;
+        const at3 = (uu, v, z) => [...at(e, uu + du, v), e.floor + z];
+        const spill = [at3(u + 0.8, v0, t + 0.35), at3(u + 0.8, v1, t + 0.35), at3(u, v1, t), at3(u, v0, t)];
+        const drop = [at3(u, v0, t), at3(u, v1, t), at3(u, v1, -0.2), at3(u, v0, -0.2)];
+        for (const q of [spill, drop]) out.push(...q[0], ...q[1], ...q[2], ...q[0], ...q[2], ...q[3]);
     }
     return out;
 }
