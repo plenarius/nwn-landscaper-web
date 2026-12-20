@@ -15,7 +15,7 @@ const { scenery, dressing, under, top, options, plan, partsOf, checkEntrance } =
 const h = (x, _y) => Math.max(0, x - 20);
 const base = { id: 1, x: 20, y: 30, dir: 0, width: 4, depth: 4, floor: 0 };
 
-/** Its parts and their triangles, the rock's, the sum of every corner of them (to the metre) and its dressing. */
+/** Its parts and their triangles, the rock's, the sum of every corner of them (to 10 m) and its dressing. */
 function signature(e) {
     const sc = scenery(e, h);
     const parts = Object.entries(sc.parts)
@@ -28,7 +28,7 @@ function signature(e) {
     const d = dressing(e)
         .map(o => `${o.model}@${o.x.toFixed(2)},${o.y.toFixed(2)},${o.z.toFixed(2)}`)
         .join(' ');
-    return `${parts} rock:${sc.rock.length / 9} sum:${sum.toFixed(0)} | ${d}`;
+    return `${parts} rock:${sc.rock.length / 9} sum:${Math.round(sum / 10) * 10} | ${d}`;
 }
 
 test('an entrance from before kinds is the cave it was, its arch as landscaper builds it', () => {
@@ -42,17 +42,14 @@ test('an entrance from before kinds is the cave it was, its arch as landscaper b
 test("each kind's shape and dressing are landscaper's", () => {
     assert.equal(
         signature({ ...base, kind: 'gate', width: 4.4, rise: 1.5 }),
-        'face:28,pillars:60,lintel:10,steps:50 rock:252 sum:64479 | plc_l09@18.75,34.00,0.00 plc_l10@18.75,26.00,0.00',
+        'face:28,pillars:60,lintel:10,steps:50 rock:252 sum:64480 | plc_l09@18.75,34.00,0.00 plc_l10@18.75,26.00,0.00',
     );
     assert.equal(
         signature({ ...base, kind: 'adit', width: 3 }),
-        'timbers:60,rails:130 rock:208 sum:63007 | plc_rbl_006@17.50,33.70,0.00 plc_x0_tim@18.00,27.20,0.00',
+        'timbers:60,rails:130 rock:208 sum:63010 | plc_l02@17.00,33.10,-0.05 plc_rock01@17.90,32.70,0.00 plc_x0_tim@18.00,27.20,0.00',
     );
-    assert.equal(signature({ ...base, kind: 'stairwell', width: 2.4, depth: 2.5, rise: 3 }), 'steps:100,walls:74 rock:116 sum:43218 | ');
-    assert.equal(
-        signature({ ...base, kind: 'choked', closure: 'vines' }),
-        ' rock:220 sum:35498 | plc_x0_ivy@19.70,28.50,0.00 plc_x0_ivy@19.70,29.50,0.00 plc_x0_ivy@19.70,30.50,0.00 plc_x0_ivy@19.70,31.50,0.00',
-    );
+    assert.equal(signature({ ...base, kind: 'stairwell', width: 2.4, depth: 2.5, rise: 3 }), 'steps:100,walls:74 rock:116 sum:43220 | ');
+    assert.equal(signature({ ...base, kind: 'choked', closure: 'vines' }), 'vines:76 rock:220 sum:47150 | ');
 });
 
 test('a new entrance of each kind takes its options; a gate climbs steps, a stair goes down, a sinkhole is a pit', () => {

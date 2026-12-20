@@ -496,6 +496,31 @@ function frame(e, out) {
         }
         cuboid(part('lintel'), [u0 - 0.15, -(hw + 1.35), h], [u1 + 0.1, hw + 1.35, h + 0.8]);
     }
+    if (e.closure === 'vines') {
+        const mouth = square(e) ? FACE : LIP,
+            n = Math.ceil(e.width / 0.22),
+            vines = part('vines');
+        for (let k = 0; k < n; k++) {
+            const v = -hw + (e.width * (k + 0.5)) / n;
+            const top = under(e, mouth + 0.2, v) + 0.1;
+            const len = top * (0.45 + 0.5 * (0.5 + 0.5 * Math.sin(k * 2.17 + seed(e))));
+            const u = mouth + 0.15 + 0.12 * Math.sin(k * 1.3);
+            for (const [a, b] of [
+                [-0.13, 0.13],
+                [0.13, -0.13],
+            ]) {
+                const [x0, y0] = at(e, u, v + a),
+                    [x1, y1] = at(e, u, v + b);
+                const q = [
+                    [x0, y0, e.floor + top - len],
+                    [x1, y1, e.floor + top - len],
+                    [x1, y1, e.floor + top],
+                    [x0, y0, e.floor + top],
+                ];
+                vines.push(...q[0], ...q[1], ...q[2], ...q[0], ...q[2], ...q[3]);
+            }
+        }
+    }
     if (e.kind === 'adit') {
         const t = 0.26;
         for (const u of [FACE + 0.05, e.depth * 0.5]) {
@@ -561,16 +586,13 @@ export function dressing(e) {
     const p = (model, u, v, z, turn, scale, solid) => out.push({ model, u, v, z, turn, scale, solid });
     const mouth = square(e) ? FACE : LIP;
     if (e.closure === 'rubble') {
-        const s = Math.min(2, Math.max(0.4, e.width / 6));
-        p('plc_rbl_006', 0.3, hw * 0.75, 0, 0.3, s, true);
-        p('plc_rbl_006', 0.1, -hw * 0.78, 0, 2.1, s, true);
-        p('plc_l02', 1.2, 0, -0.1, 1.2, s * 0.6, false);
-    } else if (e.closure === 'vines') {
-        const n = Math.max(2, Math.ceil(e.width / 1.2));
-        for (let k = 0; k < n; k++) {
-            const v = -hw + (e.width * (k + 0.5)) / n;
-            p('plc_x0_ivy', mouth + 0.3, v, 0, 0, 1, false);
-        }
+        const s = Math.min(2, Math.max(0.5, e.width / 4));
+        p('plc_c05', 0.3, hw * 0.7, -0.3, 0.3, s * 0.8, true);
+        p('plc_c05', 0.1, -hw * 0.72, -0.3, 2.1, s * 0.7, true);
+        p('plc_l02', 0.8, hw * 0.2, -0.05, 1.2, s * 1.2, false);
+        p('plc_l02', -0.2, -hw * 0.35, -0.05, 4, s, false);
+        p('plc_rock01', -0.6, hw * 0.45, 0, 0.7, 1, false);
+        p('plc_rock03', -0.4, -hw * 0.15, 0, 2.5, 1, false);
     }
     for (const d of e.dressing) {
         if (d === 'statues')
@@ -585,7 +607,7 @@ export function dressing(e) {
                 [-1, 'plc_x0_rs2'],
             ])
                 p(m, mouth - 1.2, s * (hw + 1), 0, 0, 1, true);
-        else if (d === 'stones') for (const s of [1, -1]) p('plc_x0_rpb', mouth - 2.5, s * (hw + 1.4), 0, s * 0.4, 1, true);
+        else if (d === 'stones') for (const s of [1, -1]) p('plc_c05', mouth - 2.5, s * (hw + 1.4), -0.2, s * 0.4, 0.9, true);
         else if (d === 'skulls') p('plc_k05', mouth + 0.6, hw - 0.5, 0, 0.5, 1, false);
         else if (d === 'cobwebs')
             for (const s of [-1, 1]) {
@@ -600,7 +622,8 @@ export function dressing(e) {
             ])
                 p('plc_x0_mss', u, s * (hw - 0.3), 0, u, 1, false);
         else if (d === 'spoil') {
-            p('plc_rbl_006', APRON - 1, hw + 2.2, 0, 0.7, 1.6, true);
+            p('plc_l02', APRON - 1.5, hw + 1.6, -0.05, 0.7, 2.5, true);
+            p('plc_rock01', APRON - 0.6, hw + 1.2, 0, 0.2, 1.3, false);
             p('plc_x0_tim', APRON - 0.5, -(hw + 1.3), 0, 1.3, 1, false);
         } else if (d === 'rope') p('px2_d03', -2 * SINK_RADIUS + 0.4, 0, 0, 0, 1, false);
     }
@@ -710,6 +733,7 @@ export const PARTS = [
     ['rails', 'Rails', 'tcm02_wood01', ['wood', 'metal', 'iron']],
     ['slabs', 'Slabs', 'tni02_stone01', ['stone', 'rock', 'wall']],
     ['walls', 'Walls', 'trm02_wall01', ['wall', 'stone', 'brick']],
+    ['vines', 'Vines', 'tdr01_e_plt01', ['plt', 'ivy', 'vine', 'leaf']],
 ];
 /** The parts entrance `e` has (its options filled in), for its Textures rows. */
 export function partsOf(e) {
@@ -725,6 +749,7 @@ export function partsOf(e) {
     if (e.kind === 'barrow') has.add('slabs');
     if (e.approach === 'steps' || e.approach === 'down') has.add('steps');
     if (e.approach === 'down') has.add('walls');
+    if (e.closure === 'vines') has.add('vines');
     return PARTS.filter(([p]) => has.has(p));
 }
 /** The texture entrance `e` builds part `part` in: its own, else the part's stock one; null: its rock. */
