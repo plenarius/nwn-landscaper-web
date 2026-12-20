@@ -684,7 +684,7 @@ function frame(e, out, height) {
         across(part('walls'), FACE, [-hw, hw], [h, top]);
     }
     if (e.closure === 'water') {
-        // The rock lip the water pours over: a ragged ledge of blocks across it, their tops just under its brink (entrance.rs
+        // The rock lip the water pours over: a ragged ledge of blocks across it, their tops 5 cm under its brink (entrance.rs
         // `water_lip`).
         const { hw: sw, n, u, t } = spill(e, height),
             sd = seed(e);
