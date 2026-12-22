@@ -357,3 +357,15 @@ test('a gate is put in the open wall, slid, changed, turned and taken out, each 
     t.key('Delete');
     assert.equal(a.walls.length, 0);
 });
+
+test('a gate put on a slope says how far it hangs off it', () => {
+    const a = flat(),
+        t = tool(a),
+        said = () => document.getElementById('statusMsg').textContent;
+    for (let j = 0; j < a.ny; j++) for (let i = 0; i < a.nx; i++) a.heights[j * a.nx + i] = 5 + 0.2 * i * 0.625;
+    applyCommand(a, { type: 'wall', wall: straight() });
+    t.click(15, 5);
+    document.getElementById('drawGateField').onclick();
+    t.click(15, 5);
+    assert.match(said(), /Gate 1 hangs level, 4\d cm off this slope/);
+});
