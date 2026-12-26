@@ -62,17 +62,17 @@ import {
 import {
     GATE_KINDS,
     GATES_MAX,
-    TALL_HEIGHT_MAX,
+    PALISADE_HEIGHT_MAX,
     BRIGHTNESS_MAX,
     BRIGHTNESS_MIN,
     TEXTURES_MAX,
     WALL_CAPS,
-    WALL_HEIGHT_DEFAULT,
     WALL_HEIGHT_MIN,
     WALL_POINTS_MAX,
     WALL_SETS,
     WALL_STYLES,
     wallMaterial,
+    heightDefault,
     joinAt,
     nearestOnWall,
     nextGateId,
@@ -1866,7 +1866,7 @@ export const TOOLS = {
             'uneven top, for old field walls; or a fence: `rail` (split rails between posts), `picket` (pointed pales), `wattle` (rods ' +
             'woven between stakes), `zigzag` (split rails stacked crosswise, no posts: a frontier farm’s, about 1 m across), `buck` (poles on ' +
             'crossed legs, for rocky or frozen ground, as wide), `iron` (wrought iron bars with spear heads, up to 2.5 m high: a graveyard’s, a ' +
-            'manor’s or a town garden’s; with `base` on a low stone wall 45 cm high); or `hedge`, clipped, up to 2.5 m high, or `deadhedge`, cut branches piled between ' +
+            'manor’s or a town garden’s; with `base` on a low stone wall 45 cm high), `palisade` (round logs sharpened to a point, side by side, up to 3 m high and 2.6 m unless told: a fort’s or a stockade’s); or `hedge`, clipped, up to 2.5 m high, or `deadhedge`, cut branches piled between ' +
             'stakes. These are a far smaller download than stone, but for wattle and deadhedge, half and three quarters of a rough wall’s. ' +
             '`wear` slumps a wall’s top and lays fallen stones at its foot, takes rails and pales off a fence, rusts and bends iron, leaves a hedge ragged; ' +
             '`moss` grows moss on it in patches (not on a clipped hedge or iron, but on iron’s `base`); `ivy` climbs it (not a hedge); creatures can’t cross even a worn one. `soil` darkens the ground along ' +
@@ -1875,7 +1875,7 @@ export const TOOLS = {
             `${lookNames('stone')}; for a fence or dead hedge ${lookNames('wood')}; for iron ${lookNames('iron')}; for a clipped hedge ${lookNames('leaves')}; or \`own\`, its style’s. ` +
             '`textures` names one to three of the game’s instead (find_game_textures; a hedge’s are its leaves, then what is behind them), and ' +
             '`brightness` makes any of them darker or lighter. It follows the ground and blocks walking all ' +
-            'along, so give it `gates` where paths go through: `field` (a pair of farm gates, 3.7 m wide), `garden` or `iron` (2 m), ' +
+            'along, so give it `gates` where paths go through: `field` (a pair of farm gates, 3.7 m wide), `garden` or `iron` (2 m), `stockade` (3.7 m, leaves of sharpened logs 2.4 m high for a palisade; the module’s doortypes.2da needs a row whose Model is ls_palgate_01), ' +
             'the game’s own doors between posts, or `gap` (2 m, open). Each is put on the wall nearest the point you give, on a ' +
             'fairly straight stretch with 1.2 m of wall each side; `flip` opens it to the other side. Run check_paths after: it walks ' +
             'every gate and names one to slide along (`gates`). A gap left between two walls isn\u2019t a gate to it: keep one off the ' +
@@ -1899,9 +1899,11 @@ export const TOOLS = {
             height: z
                 .number()
                 .min(WALL_HEIGHT_MIN)
-                .max(TALL_HEIGHT_MAX)
+                .max(PALISADE_HEIGHT_MAX)
                 .optional()
-                .describe('Metres out of the ground (0.6 to 1.8, a clipped hedge or iron to 2.5; default 1.2)'),
+                .describe(
+                    'Metres out of the ground (0.6 to 1.8, a clipped hedge or iron to 2.5, a palisade to 3; default 1.2, a palisade 2.6)',
+                ),
             style: z.enum(WALL_STYLES).optional().describe('Default coursed'),
             base: z.boolean().optional().describe('An iron fence on a low stone wall; its height is the two together, 1 m at least'),
             cap: z.enum(WALL_CAPS).optional().describe('A coursed wall’s coping (default broad)'),
@@ -1965,7 +1967,7 @@ export const TOOLS = {
             // (stone’s textures are no use to a fence)
             else if (was && wallMaterial(was.style) !== material) given.textures ??= [];
             let wall = wallRecord({
-                height: WALL_HEIGHT_DEFAULT,
+                height: heightDefault(style),
                 style: 'coursed',
                 seed: a.nextWallId,
                 ...was,
