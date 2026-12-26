@@ -62,17 +62,17 @@ import {
 import {
     GATE_KINDS,
     GATES_MAX,
-    TALL_HEIGHT_MAX,
+    PALISADE_HEIGHT_MAX,
     BRIGHTNESS_MAX,
     BRIGHTNESS_MIN,
     TEXTURES_MAX,
     WALL_CAPS,
-    WALL_HEIGHT_DEFAULT,
     WALL_HEIGHT_MIN,
     WALL_POINTS_MAX,
     WALL_SETS,
     WALL_STYLES,
     wallMaterial,
+    heightDefault,
     joinAt,
     nearestOnWall,
     nextGateId,
@@ -1866,7 +1866,7 @@ export const TOOLS = {
             'uneven top, for old field walls; or a fence: `rail` (split rails between posts), `picket` (pointed pales), `wattle` (rods ' +
             'woven between stakes), `zigzag` (split rails stacked crosswise, no posts: a frontier farm’s, about 1 m across), `buck` (poles on ' +
             'crossed legs, for rocky or frozen ground, as wide), `iron` (wrought iron bars with spear heads, up to 2.5 m high: a graveyard’s, a ' +
-            'manor’s or a town garden’s; with `base` on a low stone wall 45 cm high); or `hedge`, clipped, up to 2.5 m high, or `deadhedge`, cut branches piled between ' +
+            'manor’s or a town garden’s; with `base` on a low stone wall 45 cm high), `palisade` (round logs sharpened to a point, side by side, up to 3 m high and 2.6 m unless told: a fort’s or a stockade’s); or `hedge`, clipped, up to 2.5 m high, or `deadhedge`, cut branches piled between ' +
             'stakes. These are a far smaller download than stone, but for wattle and deadhedge, half and three quarters of a rough wall’s. ' +
             '`wear` slumps a wall’s top and lays fallen stones at its foot, takes rails and pales off a fence, rusts and bends iron, leaves a hedge ragged; ' +
             '`moss` grows moss on it in patches (not on a clipped hedge or iron, but on iron’s `base`); `ivy` climbs it (not a hedge); creatures can’t cross even a worn one. `soil` darkens the ground along ' +
@@ -1899,9 +1899,11 @@ export const TOOLS = {
             height: z
                 .number()
                 .min(WALL_HEIGHT_MIN)
-                .max(TALL_HEIGHT_MAX)
+                .max(PALISADE_HEIGHT_MAX)
                 .optional()
-                .describe('Metres out of the ground (0.6 to 1.8, a clipped hedge or iron to 2.5; default 1.2)'),
+                .describe(
+                    'Metres out of the ground (0.6 to 1.8, a clipped hedge or iron to 2.5, a palisade to 3; default 1.2, a palisade 2.6)',
+                ),
             style: z.enum(WALL_STYLES).optional().describe('Default coursed'),
             base: z.boolean().optional().describe('An iron fence on a low stone wall; its height is the two together, 1 m at least'),
             cap: z.enum(WALL_CAPS).optional().describe('A coursed wall’s coping (default broad)'),
@@ -1965,7 +1967,7 @@ export const TOOLS = {
             // (stone’s textures are no use to a fence)
             else if (was && wallMaterial(was.style) !== material) given.textures ??= [];
             let wall = wallRecord({
-                height: WALL_HEIGHT_DEFAULT,
+                height: heightDefault(style),
                 style: 'coursed',
                 seed: a.nextWallId,
                 ...was,

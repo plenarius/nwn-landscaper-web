@@ -17,11 +17,14 @@ import * as dm from './dmath.js';
 
 const tanHalf = a => dm.sin(a / 2) / dm.cos(a / 2);
 
-/** How far (m) a wall stands out of the ground: the engine's HEIGHT, and its TALL_MOST for a hedge or an iron fence. */
+/** How far (m) a wall stands out of the ground: the engine's HEIGHT, its TALL_MOST for a hedge or an iron fence, and its
+ *  PALISADE_MOST and PALISADE_USUAL. */
 export const WALL_HEIGHT_MIN = 0.6;
 export const WALL_HEIGHT_MAX = 1.8;
 export const TALL_HEIGHT_MAX = 2.5;
+export const PALISADE_HEIGHT_MAX = 3;
 export const WALL_HEIGHT_DEFAULT = 1.2;
+export const PALISADE_HEIGHT_DEFAULT = 2.6;
 /** The most points a wall runs through (the engine's MAX_POINTS) and the least between two (its APART_MIN). */
 export const WALL_POINTS_MAX = 64;
 const APART_MIN = 0.5;
@@ -32,15 +35,18 @@ const LENGTH_MAX = 400;
 export const WALLS_MAX = 128;
 /** `coursed`: squared stones in rows under a coping (ajh's); `rough`: weathered rubble with loose stones on top; `rail`: split
  *  rails between posts; `picket`: pointed pales; `wattle`: rods woven between stakes; `zigzag`: split rails
- *  stacked crosswise; `buck`: poles on crossed legs; `iron`: wrought iron bars; `hedge`: a clipped one; `deadhedge`: cut branches between stakes. */
-export const WALL_STYLES = ['coursed', 'rough', 'rail', 'picket', 'wattle', 'zigzag', 'buck', 'iron', 'hedge', 'deadhedge'];
+ *  stacked crosswise; `buck`: poles on crossed legs; `iron`: wrought iron bars; `palisade`: sharpened logs side by side; `hedge`: a clipped one; `deadhedge`: cut branches between stakes. */
+export const WALL_STYLES = ['coursed', 'rough', 'rail', 'picket', 'wattle', 'zigzag', 'buck', 'iron', 'palisade', 'hedge', 'deadhedge'];
 /** The least height (m) of an iron fence on a low wall, the two together (the engine's plinth.rs WITH_FENCE). */
 export const BASE_HEIGHT_MIN = 1;
 /** Whether `w` is an iron fence on a low stone wall. */
 export const onBase = w => w.style === 'iron' && !!w.base;
 /** The least `w` stands out of the ground (m), and the most a wall of `style` does. */
 export const heightLeast = w => (onBase(w) ? BASE_HEIGHT_MIN : WALL_HEIGHT_MIN);
-export const heightMost = style => (['hedge', 'iron'].includes(style) ? TALL_HEIGHT_MAX : WALL_HEIGHT_MAX);
+export const heightMost = style =>
+    style === 'palisade' ? PALISADE_HEIGHT_MAX : ['hedge', 'iron'].includes(style) ? TALL_HEIGHT_MAX : WALL_HEIGHT_MAX;
+/** How high a new one of `style` is when nothing says. */
+export const heightDefault = style => (style === 'palisade' ? PALISADE_HEIGHT_DEFAULT : WALL_HEIGHT_DEFAULT);
 /** Whether moss grows on `w` (on the low wall under an iron fence), and whether ivy does on one of `style`. */
 export const growsMoss = w => onBase(w) || !['hedge', 'iron'].includes(w.style);
 export const growsIvy = style => wallNoun(style) !== 'hedge';
