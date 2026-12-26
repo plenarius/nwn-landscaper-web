@@ -1875,7 +1875,7 @@ export const TOOLS = {
             `${lookNames('stone')}; for a fence or dead hedge ${lookNames('wood')}; for iron ${lookNames('iron')}; for a clipped hedge ${lookNames('leaves')}; or \`own\`, its style’s. ` +
             '`textures` names one to three of the game’s instead (find_game_textures; a hedge’s are its leaves, then what is behind them), and ' +
             '`brightness` makes any of them darker or lighter. It follows the ground and blocks walking all ' +
-            'along, so give it `gates` where paths go through: `field` (a pair of farm gates, 3.7 m wide), `garden` or `iron` (2 m), ' +
+            'along, so give it `gates` where paths go through: `field` (a pair of farm gates, 3.7 m wide), `garden` or `iron` (2 m), `stockade` (3.7 m, leaves of sharpened logs 2.4 m high for a palisade; the module’s doortypes.2da needs a row whose Model is ls_palgate_01), ' +
             'the game’s own doors between posts, or `gap` (2 m, open). Each is put on the wall nearest the point you give, on a ' +
             'fairly straight stretch with 1.2 m of wall each side; `flip` opens it to the other side. Run check_paths after: it walks ' +
             'every gate and names one to slide along (`gates`). A gap left between two walls isn\u2019t a gate to it: keep one off the ' +

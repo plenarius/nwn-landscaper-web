@@ -107,9 +107,9 @@ const TEXTURE_NAME = /^[a-z0-9_]{1,16}$/;
 /** A coursed wall's coping. */
 export const WALL_CAPS = ['broad', 'pointed'];
 /** What a wall's gate may be: the game's own doors between posts, or a plain way through. */
-export const GATE_KINDS = ['field', 'garden', 'iron', 'gap'];
+export const GATE_KINDS = ['field', 'garden', 'iron', 'stockade', 'gap'];
 /** Half how much of the wall's line (m) each takes, posts and all (the engine's GateKind::half). */
-const GATE_HALF = { field: 2.125, garden: 1.325, iron: 1.46, gap: 1 };
+const GATE_HALF = { field: 2.125, garden: 1.325, iron: 1.46, stockade: 2.165, gap: 1 };
 /** The most gates a wall has and the most a gate's number is; the least wall (m) beside a gate, and how much shorter than the
  *  line under it a gate's straight line may be (each the engine's, a little over: its line is cut finer than this one). */
 export const GATES_MAX = 32;

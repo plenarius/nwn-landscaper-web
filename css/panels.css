@@ -550,9 +550,6 @@ input[type="color"] {
 .tiles.beside button.wide {
     grid-column: span 2;
 }
-.tiles.four {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-}
 .tiles[hidden],
 .acts[hidden] {
     display: none;

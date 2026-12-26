@@ -407,7 +407,7 @@ test('gates stand where there is room for them, and are saved and sent with thei
     assert.throws(() => checkWall(straight([{ ...gate, at: 0.1 }])), /gate 1 needs 1.2 m of wall/);
     assert.throws(() => checkWall(straight([gate, { id: 2, kind: 'gap', at: 0.65 }])), /needs 1.2 m of wall/);
     assert.throws(() => checkWall(straight([gate, { ...gate, at: 0.2 }])), /its own number/);
-    assert.throws(() => checkWall(straight([{ ...gate, kind: 'door' }])), /field, garden, iron, gap/);
+    assert.throws(() => checkWall(straight([{ ...gate, kind: 'door' }])), /field, garden, iron, stockade, gap/);
     const corner = {
         ...wall,
         points: [
@@ -506,6 +506,8 @@ test('a gate is put in the open wall, slid, changed, turned and taken out, each 
     assert.ok(gates()[0].at > 0.85 && gates()[0].at < 0.87, `${gates()[0].at}`);
     a.undo();
     wallTool.follow(a);
+    press('drawGateStockade');
+    assert.equal(gates()[0].kind, 'stockade');
     press('drawGateField');
     assert.equal(gates()[0].kind, 'field');
     press('drawGateFlip');
