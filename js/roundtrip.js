@@ -110,6 +110,8 @@ function noteButton(textContent, off, go) {
 
 /** Note `n` of a canvas as the dialog shows it. */
 function pieceNote(n) {
+    const summary = el('p', { className: 'note', textContent: pieceSummary(n) });
+    if (n.undone) return el('section', {}, summary);
     const list = (head, items, className = 'note') =>
         items.length ? [head && el('h3', { textContent: head }), el('ul', { className }, ...items)].filter(Boolean) : [];
     const texts = all => (all ?? []).map(textContent => el('li', { textContent }));
@@ -121,11 +123,11 @@ function pieceNote(n) {
     return el(
         'section',
         {},
-        el('p', { className: 'note', textContent: pieceSummary(n) }),
+        summary,
         ...list('', texts(n.changes)),
         ...list('Yours can come back', clashes, 'round-trip-clashes'),
         ...list("Couldn't come back", texts(n.left)),
-        ...(any && !n.undone
+        ...(any
             ? [noteButton('Put the canvas back as it was', false, () => putBack(n, 'all', `${n.name}: the canvas is as it was before.`))]
             : []),
     );

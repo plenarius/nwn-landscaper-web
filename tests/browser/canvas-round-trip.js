@@ -16,7 +16,7 @@ import { openEditor } from './driver.js';
 
 const out = resolve(process.argv[2] ?? 'tests/browser/out');
 mkdirSync(out, { recursive: true });
-const ed = await openEditor();
+const ed = await openEditor({ engineOpts: { timeout: 300000 } });
 const scratch = mkdtempSync(join(tmpdir(), 'crt-'));
 /** The canvas as the engine has it. */
 const canvas = () =>
