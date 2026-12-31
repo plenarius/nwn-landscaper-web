@@ -16,7 +16,7 @@ const SMALLEST = 0.015;
 export class AreaMap {
     /** `page` as page.js makes it; `box` holds the areas, `lines` (an SVG) the ways over them. */
     constructor(page, box, lines) {
-        Object.assign(this, { page, box, lines, x: 0, y: 0, k: 1, pos: {}, titles: [], tiles: new Map(), order: [] });
+        Object.assign(this, { page, box, lines, x: 0, y: 0, k: 1, pos: {}, titles: [], tiles: new Map(), order: [], room: [0, 0] });
     }
 
     get aspect() {
@@ -71,7 +71,7 @@ export class AreaMap {
     inView(r) {
         const [x, y] = this.pixel(this.pos[r]);
         const [w, h] = this.page.atlas.size(r).map(n => n * this.k);
-        return x < this.box.clientWidth + 40 && y < this.box.clientHeight + 40 && x + w > -40 && y + h > -40;
+        return x < this.room[0] + 40 && y < this.room[1] + 40 && x + w > -40 && y + h > -40;
     }
 
     /** The size area `r`'s picture is wanted at now; null while it is out of view. */
@@ -84,6 +84,8 @@ export class AreaMap {
         const { atlas, selected } = this.page;
         const taken = [];
         let seen = 0;
+        // (Read once: asked for between two changes to the page, it is laid out again each time, over a second for 600 areas.)
+        this.room = [this.box.clientWidth, this.box.clientHeight];
         const order = selected in this.pos ? [selected, ...this.order.filter(r => r !== selected)] : this.order;
         for (const r of order) {
             const { tile, name } = this.tiles.get(r);

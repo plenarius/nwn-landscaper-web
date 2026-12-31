@@ -14,7 +14,7 @@ const AN_EMPTY_WORLD = 1000; // km a flat map with no pins shows across
 export class WorldMap {
     /** `page` as page.js makes it; `lines` is the SVG the map is drawn in. */
     constructor(page, lines) {
-        Object.assign(this, { page, lines, x: 0, y: 0, k: 1, spots: [], unit: 1, fitted: false });
+        Object.assign(this, { page, lines, x: 0, y: 0, k: 1, spots: [], unit: 1, fitted: false, room: [0, 0] });
     }
 
     /** Gathers the pins again, from the atlas. */
@@ -72,6 +72,7 @@ export class WorldMap {
     draw() {
         const { atlas, selected, trip, modes, arranging, within } = this.page;
         const { lines } = this;
+        this.room = [lines.clientWidth, lines.clientHeight]; // (once: areamap.js draw())
         lines.textContent = '';
         this.#grid();
         const mine = this.spotOf(selected);
@@ -108,7 +109,7 @@ export class WorldMap {
     #pin(s, r, on, port) {
         const { atlas } = this.page;
         const [cx, cy] = this.pixel(s.xy);
-        if (cx < -20 || cy < -20 || cx > this.lines.clientWidth + 20 || cy > this.lines.clientHeight + 20) return;
+        if (cx < -20 || cy < -20 || cx > this.room[0] + 20 || cy > this.room[1] + 20) return;
         const dot = svg('circle', { cx, cy, r, class: `pin ${on ? 'on' : (port ?? '')}` }, this.lines);
         dot.spot = s;
         const more = s.areas.length - 1;
@@ -122,7 +123,7 @@ export class WorldMap {
 
     /** Lines every 10 degrees, or every round number of kilometres that leaves them 60 pixels apart or more, with one's length written. */
     #grid() {
-        const { clientWidth: w, clientHeight: h } = this.lines;
+        const [w, h] = this.room;
         const line = (a, b) => svg('line', { x1: a[0], y1: a[1], x2: b[0], y2: b[1], class: 'grid' }, this.lines);
         if (!this.page.atlas.flat) {
             for (let i = -180; i <= 180; i += 10) {
@@ -144,7 +145,7 @@ export class WorldMap {
     /** Names where they cover no other: the chosen area's, the regions', then each pin's. */
     #names(mine) {
         const { atlas, region } = this.page;
-        const { clientWidth: w, clientHeight: h } = this.lines;
+        const [w, h] = this.room;
         const taken = [];
         const put = (xy, text, big) => {
             const long = text.length * (big ? 9.4 : 7.2);

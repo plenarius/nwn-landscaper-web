@@ -13,7 +13,8 @@ const AGAIN_MS = 1500;
 export const sizeFor = pixels => (pixels <= 150 ? 'small' : pixels <= 640 ? 'medium' : 'large');
 
 export class Pictures {
-    /** Module `module`'s pictures. `wanted(area, size)` says whether one is still in view; `changed()` is called as they come. */
+    /** Module `module`'s pictures. `wanted(area, size)` says whether one is still in view; `changed(left)` is called as they come, with how many
+     *  of those in view are still being drawn. */
     constructor(module, wanted, changed) {
         Object.assign(this, { module, wanted, changed, here: new Map(), asked: new Map(), timer: 0, busy: false, closed: false });
     }
@@ -45,12 +46,12 @@ export class Pictures {
 
     async #fetch() {
         for (const [key, { r, size }] of this.asked) if (!this.wanted(r, size)) this.asked.delete(key);
-        if (!this.asked.size) return;
+        if (!this.asked.size) return this.changed(0);
         this.busy = true;
-        let came = 0;
         const bySize = Map.groupBy(this.asked.values(), a => a.size);
         for (const [size, list] of bySize) {
-            for (let n = 0; n < list.length && !this.closed; n += MOST) {
+            // (The first last: the engine draws what it was asked for last first, and the map asks for its largest first.)
+            for (let n = Math.floor((list.length - 1) / MOST) * MOST; n >= 0 && !this.closed; n -= MOST) {
                 const areas = list.slice(n, n + MOST).map(a => a.r);
                 const res = await api(
                     `/api/world/pictures?module=${encodeURIComponent(this.module)}&size=${size}&areas=${areas.join(',')}`,
@@ -60,13 +61,12 @@ export class Pictures {
                     if (picture === null) continue;
                     this.here.set(`${size}/${r}`, picture && URL.createObjectURL(blobOf(picture)));
                     this.asked.delete(`${size}/${r}`);
-                    came++;
                 }
             }
         }
         this.busy = false;
         if (this.closed) return;
-        if (came) this.changed();
+        this.changed(this.asked.size);
         if (this.asked.size) this.#soon(AGAIN_MS);
     }
 }

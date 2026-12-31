@@ -463,6 +463,7 @@ async function open(name, r) {
     const mine = ++opening;
     stopAsking();
     page.pictures?.close();
+    $('drawing').textContent = '';
     Object.assign(page, { atlas: null, selected: null, exit: null, trip: null, region: null, arranging: false });
     past.length = undone.length = 0;
     $('world').hidden = true;
@@ -483,7 +484,8 @@ async function open(name, r) {
     page.pictures = new Pictures(
         name,
         (r, size) => (page.view === 'areas' && page.map.pictureSize(r) === size) || (r === page.selected && size === 'medium'),
-        () => {
+        left => {
+            $('drawing').textContent = left > 1 ? `Drawing ${left} pictures, once for each area` : '';
             details.picture();
             redraw();
         },
