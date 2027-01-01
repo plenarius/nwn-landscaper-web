@@ -41,7 +41,7 @@ import { metresOf, reliefGlsl, triplanarGlsl, variedGlsl, varyOf } from './tripl
 import { AmbienceLayer } from './ambienceview.js';
 import { EffectsLayer } from './effectsview.js';
 import { SOFT_GLSL, SoftGrid, edgeOf, seed } from './softpaint.js';
-import { reliefBand, reliefTiles } from './ground.js';
+import { paintedOver, reliefBand, reliefTiles } from './ground.js';
 import { settingsOf, unwalkedDepth } from './exportsettings.js';
 import { normalOf } from './textures.js';
 import { CoverView } from './coverview.js';
@@ -433,6 +433,8 @@ export class View {
         this.scene.add(this.cursor);
 
         this.showWalkability = true;
+        // The ground past the area's edge a little darker, to tell it from the area (not in a picture of it as the game shows it).
+        this.shadeEdge = true;
         // The game's walkable surfacemat.2da rows (null: not known), and how deep the water is that the export walks on a row
         // the game doesn't (the water's shader, 1e9: none): Walkability shows it red, as the game keeps creatures out of it.
         this.walkedRows = null;
@@ -1468,6 +1470,7 @@ export class View {
         this.uploadRows(wall, w0, w1, v0, v1);
         this.uploadPaint(i0, i1, j0, j1);
         this.refreshSoft(r);
+        this.updatePatches();
         // Only what the change reaches: on a 32×32 area each of these over the whole mesh took most of a 245 ms frame.
         this.updateNormals(i0 - REACH, i1 + REACH, j0 - REACH, j1 + REACH);
         this.updateBounds(i0, i1, j0, j1);
@@ -2283,7 +2286,7 @@ export class View {
         mesh.renderOrder = 1;
         mesh.userData.object = o;
         mesh.userData.decal = true;
-        mesh.visible = this.objectVisible(o);
+        mesh.visible = this.objectVisible(o) && !paintedOver(area, name);
         group.add(mesh);
     }
 
@@ -3046,7 +3049,7 @@ export class View {
         const verts = corners + 4 * 4;
         const geo = new THREE.BufferGeometry();
         geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(verts * 3), 3));
-        geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(verts * 3).fill(0.72), 3));
+        geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(verts * 3).fill(this.shadeEdge ? 0.72 : 1), 3));
         geo.setAttribute('aDeep', new THREE.BufferAttribute(new Float32Array(verts), 1));
         // (no cave void out there: without it the shader read 0, under VOID_BELOW, and drew the edge scenery black)
         geo.setAttribute('aGap', new THREE.BufferAttribute(new Float32Array(verts).fill(1e9), 1));
@@ -3084,7 +3087,7 @@ export class View {
         const { n, nx, ny } = band;
         const geo = new THREE.BufferGeometry();
         geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(nx * ny * 3), 3));
-        geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(nx * ny * 3).fill(0.8), 3));
+        geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(nx * ny * 3).fill(1), 3));
         geo.setAttribute('aDeep', new THREE.BufferAttribute(new Float32Array(nx * ny), 1));
         geo.setAttribute('aGap', new THREE.BufferAttribute(new Float32Array(nx * ny).fill(1e9), 1));
         geo.setAttribute('aCap', new THREE.BufferAttribute(new Float32Array(nx * ny), 1));
@@ -3144,7 +3147,7 @@ export class View {
                     shown = Math.min(h[k], top);
                 pos.setXYZ(k, (i - n) * SPACING, shown, sy - (j - n) * SPACING);
                 gap.setX(k, cave ? top - shown : 1e9);
-                const s = wet(k) ? 1 : 0.8;
+                const s = wet(k) || !this.shadeEdge ? 1 : 0.8;
                 shade.setXYZ(k, s, s, s);
                 cap.setX(k, drop ? drop(top) : 0);
             }
@@ -4125,8 +4128,20 @@ export class View {
         this.objectBatches.rebuild();
         this.showLegacyTiles = on;
         for (const c of this.objectGroup?.children ?? []) c.visible = this.objectVisible(c.userData.object);
+        this.updatePatches();
         if (this.selectionBox && this.selected && !this.objectVisible(this.selected)) this.selectionBox.visible = false;
         this.updateObjectShadows();
+    }
+
+    /** Shows the ground patches of an import whose ground is in the area, and hides them once it is all painted over. */
+    updatePatches() {
+        const gone = new Map();
+        for (const c of this.objectGroup?.children ?? []) {
+            if (!c.userData.decal) continue;
+            const name = c.userData.object.model.slice('@import:'.length).split(':')[0];
+            if (!gone.has(name)) gone.set(name, paintedOver(this.area, name));
+            c.visible = !gone.get(name) && this.objectVisible(c.userData.object);
+        }
     }
 
     /** Whether object `o` shows (Show > Imported tile objects, Trees). */
@@ -4140,6 +4155,7 @@ export class View {
         this.objectBatches.rebuild();
         this.showTrees = on;
         for (const c of this.objectGroup?.children ?? []) c.visible = this.objectVisible(c.userData.object);
+        this.updatePatches();
         if (this.selectionBox && this.selected && !this.objectVisible(this.selected)) this.selectionBox.visible = false;
         this.updateObjectShadows();
     }

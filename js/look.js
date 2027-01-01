@@ -21,6 +21,8 @@ import { wear } from './seasons.js';
 const view = new View(document.getElementById('viewport'));
 // (the ground as a player sees it: not the editor's red over what is too steep to walk)
 view.showWalkability = false;
+// (nor its darker ground past the area's edge)
+view.shadeEdge = false;
 // (drawn only for a picture: the view's own loop draws every frame, which on software GL takes the page's whole time)
 view.covered = true;
 // (everything that moves held at one moment, a flame in mid-burn: the same area gives the same picture)
