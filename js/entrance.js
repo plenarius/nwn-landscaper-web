@@ -211,7 +211,7 @@ export function roofNormal(e, x, y, height, ground) {
         own = [-gx / l, -gy / l, 1 / l];
     const f = full(e),
         [u, v] = local(e, x, y),
-        vr = f.width / 2 + side(f),
+        vr = f.width / 2 + sideAt(f, height),
         r = reachOf(f, height),
         out = r > 0 ? Math.min(1, Math.max(0, Math.max(u - f.depth, Math.abs(v) - vr) / r)) : 0,
         c = hill(f, height),
@@ -239,7 +239,7 @@ function hiddenOf(area, e) {
     const was = wasHeights(e),
         f = full(e);
     if (!was || !hill(f, height)) return out;
-    const vr = f.width / 2 + side(f),
+    const vr = f.width / 2 + sideAt(f, height),
         r = reachOf(f, height);
     for (const [key, h] of was) {
         const i = key % 65536,
@@ -401,6 +401,9 @@ export function carve(area, e, rock, earth) {
         slope = barrow ? 1 : MOUND_SLOPE;
     // (in a cliff: the ground as it was, read swollen forward)
     const swell = swellOf(area, e, roof),
+        // (in a cliff, the floor cut a sample wider than the opening, under its rock's sides: cut to its width, the ground's grid
+        // left a sample a few centimetres past it uncut, and the wall up to it stood up to a sample inside the opening)
+        cutHalf = swell === null || e.approach === 'spiral' ? half : half + SPACING - 0.05,
         was = swell === null ? null : new Float32Array(area.nx * area.ny).map((_, k) => h[k]),
         wasPaint =
             swell === null ? null : [new Uint8Array(area.nx * area.ny).map((_, k) => area.materials[k]), Uint16Array.from(area.blend)];
@@ -418,6 +421,10 @@ export function carve(area, e, rock, earth) {
             area.blend[k] = wasPaint[1][f];
             area.paintLog?.add(k);
         };
+    // (how far out the floor runs beside a cliff cave's mouth: a sample past its lip under its rock, out to JAMB; to its lip past
+    // that, out to the swell's own foot)
+    const lipFoot = (v, av) =>
+        av <= half + JAMB + 0.05 ? lip(e, v) + SPACING : lip(e, v) + (APRON - lip(e, v)) * smoothstep(half + JAMB, half + JAMB + 4, av);
     const back = e.approach === 'spiral' ? -sinkStart(e) + 1 : stair ? -stairStart + 2 : steps ? 2 + steps * STEP_TREAD : 0;
     const reach = dm.hypot(e.depth + WALL + back, r.v) + roof / slope + 1 + (barrow ? 2.2 * roof : 0);
     const i0 = Math.max(0, Math.floor((e.x - reach) / SPACING)),
@@ -490,7 +497,7 @@ export function carve(area, e, rock, earth) {
                 // Under the steps: a ramp touching each tread's inner edge, so the treads hide it and walking up them climbs it.
                 h[k] = Math.max(e.floor - e.rise, e.floor - (e.rise / steps) * ((APRON - u) / STEP_TREAD + 1));
             } else if (
-                e.approach === 'spiral' ? av <= half - 0.3 && u >= LIP && u <= e.depth - 0.6 : av <= half && u >= APRON && u <= e.depth
+                e.approach === 'spiral' ? av <= half - 0.3 && u >= LIP && u <= e.depth - 0.6 : av <= cutHalf && u >= APRON && u <= e.depth
             ) {
                 // The floor, and a level apron before the mouth. A wide mouth's floor and apron are rock: a cave, not a lawn. (A
                 // sinkhole's room cut a sample inside its roof's edges, so its cut walls slope down under the roof, not round it.)
@@ -530,6 +537,10 @@ export function carve(area, e, rock, earth) {
                         ramp = e.floor + e.rise - r * ((u - stairStart) / STAIR_TREAD + 1);
                     h[k] = Math.min(h[k], Math.max(ramp, e.floor - r) + 1.5 * r * Math.ceil((av - cut) / SPACING));
                 }
+            } else if (swell !== null && av > half && u >= APRON && u < lipFoot(v, av)) {
+                // (in a cliff, the floor on out beside the mouth up to its lip, under its rock a sample past it: the face swelled
+                // before the lip sloped back, and the ground's triangles from the floor up to it stood before the arch as folds)
+                h[k] = e.floor;
             } else if (!((gate || av <= front) && u < r.u0)) {
                 // (a gate's rock is cut upright along its whole face)
                 // The rock the cave is in, where the ground is lower: an oval
@@ -717,11 +728,19 @@ const LIP = -0.6,
     ON_CLIFF = 0.03,
     OVER_CUT = 0.08,
     // How far out from a cliff's face its roof stands over it (m).
-    STAND_OUT = 0.25;
+    STAND_OUT = 0.25,
+    // How far past the opening's sides a cliff cave's rock reaches, down to its floor (m): past the last sample its carve cuts.
+    JAMB = 1.25;
 /** How far the roof reaches past the opening's sides (m): a barrow's over the whole slot cut through its mound for the
  *  chamber, whose walls would show round it from above. */
 const side = e => (e.kind === 'barrow' ? 1.2 : SIDE),
     sideOf = side;
+/** [side] of entrance `e` on the ground `height`: a cave cut into a cliff's out to JAMB, its sides down to the floor (scenery),
+ *  over the ground's walls up from its floor, which the height grid leaves up to a sample past the opening, slanting. */
+function sideAt(e, height) {
+    return jambs(e, height) ? JAMB : side(e);
+}
+const jambs = (e, height) => natural(e.kind) && e.kind !== 'sinkhole' && e.kind !== 'waterfall' && !!hill(e, height);
 /** How far past its rock's sides and back the roof's top runs: out over the carve's cut faces to where it reads the ground, so it
  *  ends on the hill. None for a sinkhole's or a stair's, whose roof is the ground's level. */
 const reach = e => (e.kind === 'sinkhole' || e.kind === 'stairwell' ? 0 : READ_OUT);
@@ -823,7 +842,7 @@ function hill(e, height) {
  *  Past the rock's sides and back (out to `reach`) it runs on to the ground, a little under it. */
 export function top(e, u, v, height) {
     e = full(e);
-    const vr = e.width / 2 + side(e),
+    const vr = e.width / 2 + sideAt(e, height),
         r = reachOf(e, height),
         vo = vr + r,
         u0 = square(e) ? FACE : LIP,
@@ -923,10 +942,10 @@ export function hoodTop(entrances, x, y, height) {
     for (const e of entrances ?? []) {
         const [u, v] = local(e, x, y),
             r = reachOf(e, height);
-        if (u > e.depth + r || Math.abs(v) > e.width / 2 + side(e) + r || u < lip(e, v)) continue;
+        if (u > e.depth + r || Math.abs(v) > e.width / 2 + sideAt(e, height) + r || u < lip(e, v)) continue;
         const z = e.floor + top(e, u, v, height);
         // (past its rock it is the roof only over the cut's slanting edge, which it covers)
-        if ((u > e.depth || Math.abs(v) > e.width / 2 + side(e)) && z <= height(x, y)) continue;
+        if ((u > e.depth || Math.abs(v) > e.width / 2 + sideAt(e, height)) && z <= height(x, y)) continue;
         if (best === null || z > best) best = z;
     }
     return best;
@@ -958,8 +977,8 @@ export const fallLands = (entrances, x, y, z) =>
 export function scenery(e, height) {
     e = full(e);
     const nu = Math.ceil((e.depth - LIP) / 0.5),
-        nv = Math.ceil((e.width + 2 * side(e)) / 0.5);
-    const vr = e.width / 2 + side(e),
+        nv = Math.ceil((e.width + 2 * sideAt(e, height)) / 0.5);
+    const vr = e.width / 2 + sideAt(e, height),
         hw = e.width / 2;
     const world = (u, v, z) => {
         const [x, y] = at(e, u, v);
@@ -974,6 +993,13 @@ export function scenery(e, height) {
         -MIDDLE,
         MIDDLE,
     );
+    // (a cliff cave's sides, JAMB past its opening, down to its floor: columns at the opening's edges, the jambs' inner faces)
+    const jamb = jambs(e, height);
+    if (jamb) {
+        for (const v of [-hw - 0.05, -hw, hw, hw + 0.05]) if (!cols.some(c => Math.abs(c - v) < 0.02)) cols.push(v);
+        cols.sort((a, b) => a - b);
+    }
+    const low = (u, v) => (jamb && Math.abs(v) > hw + 0.03 ? -0.1 : under(e, u, v));
     const nc = cols.length - 1;
     const uvAt = (i, j) => {
         const v = cols[j],
@@ -987,7 +1013,7 @@ export function scenery(e, height) {
             const c = [uvAt(i, j), uvAt(i + 1, j), uvAt(i + 1, j + 1), uvAt(i, j + 1)];
             quad(
                 out.rock,
-                c.map(([u, v]) => world(u, v, under(e, u, v))),
+                c.map(([u, v]) => world(u, v, low(u, v))),
             );
         }
     }
@@ -1012,8 +1038,8 @@ export function scenery(e, height) {
         const [u0, v0] = uvAt(0, j),
             [u1, v1] = uvAt(0, j + 1);
         quad(out.rock, [
-            world(u0, v0, under(e, u0, v0)),
-            world(u1, v1, under(e, u1, v1)),
+            world(u0, v0, low(u0, v0)),
+            world(u1, v1, low(u1, v1)),
             world(u1, v1, top(e, u1, v1, height)),
             world(u0, v0, top(e, u0, v0, height)),
         ]);
@@ -1025,8 +1051,8 @@ export function scenery(e, height) {
             const [u0, v0] = uvAt(i, j),
                 [u1, v1] = uvAt(i + 1, j),
                 q = [
-                    world(u0, v0, under(e, u0, v0)),
-                    world(u1, v1, under(e, u1, v1)),
+                    world(u0, v0, low(u0, v0)),
+                    world(u1, v1, low(u1, v1)),
                     world(u1, v1, top(e, u1, v1, height)),
                     world(u0, v0, top(e, u0, v0, height)),
                 ];

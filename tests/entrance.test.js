@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import './browser.js';
 
-const { Area } = await import('../js/area.js');
+const { Area, toBase64 } = await import('../js/area.js');
 const {
     scenery,
     dressing,
@@ -25,6 +25,9 @@ const {
     darkness,
     curtain,
     local,
+    roofGround,
+    roofNormal,
+    roofSide,
 } = await import('../js/entrance.js');
 const { mouthStrips } = await import('../js/falls.js');
 
@@ -315,4 +318,82 @@ test("a waterfall's water has no rags where a rock stands out beside it (landsca
         const [x, y, z] = [0, 1, 2].map(q => (c[k + q] + c[k + 3 + q] + c[k + 6 + q]) / 3);
         assert.ok(z < 0.3 || z > 1.6 || z > ground(x, y), `the pillar through the water at ${local(e, x, y)}, ${z}`);
     }
+});
+
+test('a cave in a cliff cuts its floor a sample past its opening and leaves no ground standing before its lip', () => {
+    // (the ground's grid cut to its width left a sample a few centimetres past a side uncut, and the wall up to it stood inside
+    // the opening; the face swelled before the lip stood before the arch's rock: both slanted folds by the arch, close up)
+    const a = Area.create('el', 3, 'flat', 0);
+    for (let j = 0; j < a.ny; j++)
+        for (let i = 0; i < a.nx; i++) a.heights[j * a.nx + i] = Math.min(8, Math.max(0, (i * 0.625 - 19.5) * 5));
+    const e = { ...base, kind: 'cave', x: 19.6, y: 15, dir: 0.028, width: 2.5, height: 2.9 };
+    carve(a, e, 1, 2);
+    const standing = [];
+    for (let j = 0; j < a.ny; j++)
+        for (let i = 0; i < a.nx; i++) {
+            const [u, v] = local(e, i * 0.625, j * 0.625),
+                z = a.heights[j * a.nx + i];
+            const floor = (Math.abs(v) <= 1.8 && u >= -1.5 && u <= e.depth) || (Math.abs(v) <= 2.5 && u >= -1.5 && u < -1);
+            if (floor && z > 1e-4) standing.push(`${u.toFixed(2)},${v.toFixed(2)}:${z.toFixed(2)}`);
+        }
+    assert.deepEqual(standing, []);
+});
+
+test("a cave's roof in a cliff and its rock's jambs are landscaper's", () => {
+    // A cliff rising 5 m a metre from x = 19.5 to 8 m, a box cut into it round the notch down to the floor, the cliff as it was
+    // kept in `was`. (landscaper's entrance.rs pins the same, `a_caves_roof_in_a_cliff_stands_out_from_its_face_and_reads_the_
+    // ground_beside_it_as_the_editor_does`: keep them in step.)
+    const o = x => Math.min(8, Math.max(0, (x - 19.5) * 5)),
+        inBox = (x, y) => x >= 19 && x <= 25.2 && Math.abs(y - 30) <= 3.2,
+        g = (x, y) => (inBox(x, y) ? 0 : o(x));
+    const list = [];
+    for (let j = 0; j < 80; j++)
+        for (let i = 0; i < 80; i++) if (inBox(i * 0.625, j * 0.625) && o(i * 0.625) > 0) list.push(i - 32, j - 48, o(i * 0.625), 0, 0);
+    list.push(0);
+    const e = { ...base, kind: 'cave', was: toBase64(new Uint8Array(new Float32Array(list).buffer)) };
+    const f = v => (Math.round(v * 1e4) / 1e4 + 0).toFixed(4);
+    const pins = [
+        [-0.5, 0],
+        [1, 0],
+        [3, 1.5],
+        [4.5, 0],
+        [2, 2.6],
+        [2, 3.5],
+        [0, 4.2],
+        [-0.3, 2.5],
+    ];
+    assert.equal(pins.map(([u, v]) => f(top(e, u, v, g))).join(' '), '3.4451 7.5800 8.0800 8.0648 8.0800 8.0724 3.8012 1.8776');
+    const pts = [
+        [19.6, 30],
+        [21, 31.5],
+        [22, 27.5],
+        [24.9, 30],
+        [20.5, 33.6],
+    ];
+    assert.equal(
+        pts
+            .map(([x, y]) =>
+                roofGround(e, x, y, roofSide(e, x, y), g)
+                    .map(f)
+                    .join(','),
+            )
+            .join(' '),
+        '20.2000,33.4000 21.0000,33.4000 22.0000,30.2000 24.9000,33.4000 20.5000,33.6000',
+    );
+    assert.equal(
+        pts
+            .map(([x, y]) =>
+                roofNormal(e, x, y, g, () => [0, 0, 1])
+                    .map(f)
+                    .join(','),
+            )
+            .join(' '),
+        '-0.3212,-0.3191,0.8916 -0.9578,0.0000,0.2873 0.0000,0.0000,1.0000 0.0000,0.0000,1.0000 -0.1087,0.0007,0.9941',
+    );
+    const sc = scenery(e, g),
+        sum = t => Math.round(t.reduce((a, b) => a + b, 0) / 10) * 10;
+    assert.equal(
+        `top:${sc.top.length / 9} sum:${sum(sc.top)} rock:${sc.rock.length / 9} sum:${sum(sc.rock)}`,
+        'top:870 sum:156340 rock:458 sum:72950',
+    );
 });

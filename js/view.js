@@ -1900,12 +1900,15 @@ export class View {
                 b = [0, 1, 2].map(k => p[2][k] - p[0][k]),
                 f = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]],
                 fl = Math.hypot(...f) * (f[2] > 0 ? -1 : 1) || 1,
-                own = f.map(c => c / fl);
+                own = f.map(c => c / fl),
+                // (and its sides, upright and facing across the mouth, a jamb's inside: read at the face, lit and painted as it
+                // across a turn of the corner, they streaked)
+                side = rock && Math.abs(own[2]) < 0.5 && Math.abs(own[0] * Math.cos(e.dir) + own[1] * Math.sin(e.dir)) < 0.5;
             order.forEach((o, k) => {
                 const [x, y, z] = p[o],
                     v = t + k;
                 pos.set([x, z, size - y], v * 3);
-                const [bx, by] = readAt(x, y, roofSide(e, x, y)),
+                const [bx, by] = side ? [x, y] : readAt(x, y, roofSide(e, x, y)),
                     g =
                         e.kind === 'sinkhole'
                             ? normalAt(x, y)
