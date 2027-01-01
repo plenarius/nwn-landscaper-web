@@ -84,6 +84,11 @@ test('the report names the export settings other than the defaults, and the swit
         "Export settings: deep water walked at swim depth (surface row 24, short swimmers' row 25).",
     );
     assert.equal(settingsLine({ ...plain, fall_sounds: false }).textContent, 'Export settings: waterfalls silent.');
+    const fade = { west: [25, 50], east: [25, 50], south: [25, 50], north: [43, 50] };
+    assert.equal(
+        settingsLine({ ...plain, sun_shadows: false, edge_fade: fade }).textContent,
+        'Export settings: no sun shadows, edge fading north 43-50 m.',
+    );
     assert.equal(
         settingsLine({ ...plain, switches: ['LS_BAKE'] }).textContent,
         "Debugging switches set: LS_BAKE, over the area's choices.",

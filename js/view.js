@@ -20,7 +20,7 @@ import { waterMesh, WATER_FILM } from './watermesh.js';
 import { coverCaves, FLOW_SPEED, fallStrips, mouthStrips, flowTexture, sheetColumns } from './falls.js';
 import { REACH, groundNormals } from './normals.js';
 import { fogRange, waterView, workShare } from './atmosphere.js';
-import { BOUNCE, shadeArea, shadeChanged, SHADE_STEP } from './shade.js';
+import { BOUNCE, shadeArea, shadeChanged, SHADE_STEP, sunShadows } from './shade.js';
 import { lightTexels, LIGHT_HEIGHT, LIGHT_RADIUS } from './lights.js';
 import {
     at as entranceAt,
@@ -986,15 +986,15 @@ export class View {
     }
 
     /** Draws the baked objects' shadows again (they moved, came or went, or the area changed): the shadow light's map over
-     *  the area and its objects, about 6 cm a texel up to 4096 a side. None underground, at strength 0, or with no baked
-     *  object (the engine bakes none then either). */
+     *  the area and its objects, about 6 cm a texel up to 4096 a side. None underground or with the sun's shadows off, at
+     *  strength 0, or with no baked object (the engine casts none then either). */
     updateObjectShadows() {
         this.cover.markObjects();
         const area = this.area,
             light = this.shadowSun,
             group = this.objectGroup;
         const casting = group?.visible && group.children.some(c => c.userData.object?.baked !== false && !c.userData.decal);
-        const on = !!(area && area.shadow > 0 && !area.enclosed() && casting);
+        const on = !!(area && area.shadow > 0 && sunShadows(area) && casting);
         this.uniforms.uShadowStrength.value = area?.shadow ?? 0;
         this.uniforms.uObjectShadows.value = on;
         if (light.castShadow !== on) light.castShadow = on;

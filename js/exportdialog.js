@@ -6,7 +6,7 @@
 // export's measured size and time. Enter exports with the choices shown, which the area keeps; Esc closes it without exporting.
 
 import { $ } from './dom.js';
-import { costs, factsOf, keptOf, lastLine, settingsOf, size, surfaceRow } from './exportsettings.js';
+import { costs, EDGE_FADE, factsOf, fadeText, keptOf, lastLine, settingsOf, SIDES, size, surfaceRow } from './exportsettings.js';
 import { CEILING_RELIEF_MOST, reliefOf, texturesOf } from './ceiling.js';
 
 const GROUPS = {
@@ -19,6 +19,7 @@ const GROUPS = {
     deep_water: 'exportDeepWater',
     fall_sounds: 'exportFallSounds',
     ceiling: 'exportCeiling',
+    sun_shadows: 'exportSunShadows',
 };
 /** Each option's row, hidden where it makes no difference (its note null). */
 const ROWS = {
@@ -31,6 +32,7 @@ const ROWS = {
     deep_water: 'exportDeepWaterOption',
     fall_sounds: 'exportFallSoundsRow',
     ceiling: 'exportCeilingRow',
+    sun_shadows: 'exportSunShadowsRow',
 };
 const NOTES = {
     ground: 'exportGroundNote',
@@ -43,7 +45,11 @@ const NOTES = {
     deep_water_module: 'exportDeepWaterModule',
     fall_sounds: 'exportFallSoundsNote',
     ceiling: 'exportCeilingNote',
+    sun_shadows: 'exportSunShadowsNote',
 };
+/** Each side's fade box. */
+const FADES = { west: 'exportFadeWest', east: 'exportFadeEast', south: 'exportFadeSouth', north: 'exportFadeNorth' };
+const BOOLEANS = new Set(['fall_sounds', 'ceiling', 'sun_shadows']);
 
 /** The settings the dialog opened with. */
 let shown = null;
@@ -53,8 +59,15 @@ function chosen() {
     const s = {};
     for (const [key, name] of Object.entries(GROUPS)) {
         const v = document.querySelector(`[name=${name}]:checked`)?.value;
-        s[key] = key === 'picture' ? Number(v) : key === 'fall_sounds' || key === 'ceiling' ? v !== 'false' : v;
+        s[key] = key === 'picture' ? Number(v) : BOOLEANS.has(key) ? v !== 'false' : v;
     }
+    // (a side left empty, or not from-to within the scenery: the default)
+    const fade = {};
+    for (const side of SIDES) {
+        const d = fadeText($(FADES[side]).value);
+        if (d && (d[0] !== EDGE_FADE[0] || d[1] !== EDGE_FADE[1])) fade[side] = d;
+    }
+    if (Object.keys(fade).length) s.edge_fade = fade;
     // (empty or not a number: the default relief; the textures a comma-separated list, empty: automatic)
     const relief = $('exportCeilingRelief').value.trim();
     s.ceiling_relief = reliefOf({ ceiling_relief: relief === '' ? null : Number(relief) });
@@ -75,6 +88,7 @@ function showRow() {
     const ceiling = chosen().ceiling;
     $('exportCeilingReliefRow').hidden = !ceiling;
     $('exportCeilingTexturesRow').hidden = !ceiling;
+    $('exportEdgeFadeRow').hidden = chosen().edge === 'none';
 }
 
 /** Shows what settings `s` cost for an area of facts `f` (and the last export, `last`). */
@@ -101,6 +115,7 @@ export function askExportSettings(area) {
     $('exportCeilingRelief').value = String(s.ceiling_relief);
     $('exportCeilingRelief').max = String(CEILING_RELIEF_MOST);
     $('exportCeilingTextures').value = s.ceiling_textures.join(', ');
+    for (const side of SIDES) $(FADES[side]).value = s.edge_fade?.[side] ? s.edge_fade[side].join('-') : '';
     shown = s;
     showRow();
     // (an import: its original border, or the Landscaper's scenery rebuilt in its place)

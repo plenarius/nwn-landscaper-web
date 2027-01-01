@@ -1236,6 +1236,12 @@
                         <label id="exportEdgeOriginal"><input type="radio" name="exportEdge" value="original"> Keep the original border</label>
                         <label><input type="radio" name="exportEdge" value="build"> <span id="exportEdgeBuild">Build it</span></label>
                         <label><input type="radio" name="exportEdge" value="none"> None</label>
+                        <span id="exportEdgeFadeRow" title="How far past each side (m) the scenery fades to the fog: from-to, 50 at most; empty: 25-50">Fade <small>m</small>
+                            <label>W <input type="text" id="exportFadeWest" size="5" placeholder="25-50" spellcheck="false"></label>
+                            <label>E <input type="text" id="exportFadeEast" size="5" placeholder="25-50" spellcheck="false"></label>
+                            <label>S <input type="text" id="exportFadeSouth" size="5" placeholder="25-50" spellcheck="false"></label>
+                            <label>N <input type="text" id="exportFadeNorth" size="5" placeholder="25-50" spellcheck="false"></label>
+                        </span>
                     </div>
                     <p class="note" id="exportEdgeNote"></p>
                 </div>
@@ -1294,6 +1300,14 @@
                         <label id="exportCeilingTexturesRow" title="Up to three library textures the ceiling blends, comma-separated; empty: the walls' rock and rocks like it">Textures <input type="text" id="exportCeilingTextures" placeholder="automatic" spellcheck="false"></label>
                     </div>
                     <p class="note" id="exportCeilingNote"></p>
+                </div>
+                <div class="export-option" role="radiogroup" aria-labelledby="exportName10" id="exportSunShadowsRow">
+                    <span class="export-name"><span id="exportName10">Sun shadows</span>&nbsp;<a class="export-help" href="https://landscaper.layonara.com/handbook/export/#sun-shadows" target="_blank" rel="noopener" title="Sun shadows in the handbook" aria-label="Sun shadows in the handbook">?</a></span>
+                    <div class="export-choices">
+                        <label><input type="radio" name="exportSunShadows" value="false"> Off</label>
+                        <label><input type="radio" name="exportSunShadows" value="true"> On</label>
+                    </div>
+                    <p class="note" id="exportSunShadowsNote"></p>
                 </div>
             </div>
             <p class="export-total" id="exportTotal" role="status" aria-live="polite"></p>

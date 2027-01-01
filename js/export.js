@@ -249,7 +249,10 @@ export function initExport(c) {
             if (refused()) return;
         }
         if (JSON.stringify(a.export) !== JSON.stringify({ ...settingsOf(a), ...s })) {
+            const sun = settingsOf(a).sun_shadows;
             saveSettings(a, s);
+            // (the view's shade follows the export's: with the sun's shadows or without)
+            if (sun !== s.sun_shadows) ctx.view?.updateShade?.(true);
             // (the dialog's choice is no undo step: the base moves past it, so the next step doesn't take it back)
             a.settle?.(null);
             ctx.saveSoon?.();

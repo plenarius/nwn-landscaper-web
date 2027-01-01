@@ -9,6 +9,10 @@
 
 import { darkness } from './entrance.js';
 
+/** Whether `area`'s shade has the sun's shadows: not underground, nor where its export turns them off (the engine's
+ *  Heightmap::sun). */
+export const sunShadows = area => !area.enclosed() && area.export?.sun_shadows !== false;
+
 const SUN = (() => {
     const l = Math.hypot(4000, 4500, 7000);
     return [4000 / l, 4500 / l, 7000 / l];
@@ -121,7 +125,7 @@ function shadeRect(area, strength, data, r) {
         for (let i = i0; i <= i1; i++) {
             const x = i * SHADE_STEP,
                 y = j * SHADE_STEP;
-            const t = terrain(x, y, height, !area.enclosed()),
+            const t = terrain(x, y, height, sunShadows(area)),
                 dark = darkness(area.entrances, x, y, height(x, y));
             data.set(
                 [Math.round(255 * combine(strength, t) * dark), Math.round(255 * t[0]), Math.round(255 * t[1]), Math.round(255 * dark)],
