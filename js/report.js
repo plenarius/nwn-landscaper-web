@@ -221,6 +221,12 @@ export function settingsLine(s) {
     if (s.ceiling === false) said.push('no cave ceiling');
     else if (typeof s.ceiling_relief === 'number' && s.ceiling_relief !== 2) said.push(`cave ceiling relief ${s.ceiling_relief} m`);
     if (s.ceiling_textures?.length) said.push(`cave ceiling in ${s.ceiling_textures.join(', ')}`);
+    if (s.sun_shadows === false) said.push('no sun shadows');
+    // (the engine names every side when one differs: only those that do)
+    const fades = Object.entries(s.edge_fade ?? {})
+        .filter(([, [a, b]]) => a !== 25 || b !== 50)
+        .map(([side, [a, b]]) => `${side} ${a}-${b} m`);
+    if (fades.length) said.push(`edge fading ${fades.join(', ')}`);
     const switches = s.switches?.length ? ` Debugging switches set: ${s.switches.join(', ')}, over the area's choices.` : '';
     if (!said.length && !switches) return null;
     const text = said.length ? `Export settings: ${said.join(', ')}.${switches}` : switches.trim();

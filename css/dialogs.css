@@ -784,6 +784,18 @@ dialog div:where(.dialog-buttons) button.primary {
 #exportDialog .export-choices label[hidden] {
     display: none;
 }
+#exportEdgeFadeRow {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 10px;
+}
+#exportEdgeFadeRow[hidden] {
+    display: none;
+}
+#exportEdgeFadeRow input {
+    width: 4.5em;
+}
 .export-option .note {
     grid-column: 2;
 }

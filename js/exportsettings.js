@@ -25,7 +25,33 @@ export const DEFAULTS = Object.freeze({
     ceiling: true,
     ceiling_relief: CEILING_RELIEF,
     ceiling_textures: Object.freeze([]),
+    sun_shadows: true,
 });
+/** How far past the edge (m) the scenery starts and ends fading to the fog colour, on a side that doesn't say: the engine's
+ *  EDGE_FADE; a fade ends no farther than EDGE_FADE_MOST, where the scenery ends. */
+export const EDGE_FADE = Object.freeze([25, 50]);
+export const EDGE_FADE_MOST = 50;
+/** The sides in `edge_fade`. */
+export const SIDES = Object.freeze(['west', 'east', 'south', 'north']);
+const isFade = d => Array.isArray(d) && d.length === 2 && d.every(Number.isFinite) && d[0] >= 0 && d[0] < d[1] && d[1] <= EDGE_FADE_MOST;
+
+/** Export settings `e`'s sides that fade other than [EDGE_FADE], as a key to spread; none when every side is as the default, so
+ *  an area that never chose saves as before. */
+function fadeOf(e) {
+    const out = {};
+    for (const side of SIDES) {
+        const d = e.edge_fade?.[side];
+        if (isFade(d) && (d[0] !== EDGE_FADE[0] || d[1] !== EDGE_FADE[1])) out[side] = [...d];
+    }
+    return Object.keys(out).length ? { edge_fade: out } : {};
+}
+
+/** A side's fade written as text, `43-50` (or with an en dash or a comma): [from, to], else null; empty: null too. */
+export function fadeText(text) {
+    const m = String(text ?? '').match(/^\s*(\d+(?:\.\d+)?)\s*[-\u2013,]\s*(\d+(?:\.\d+)?)\s*$/);
+    const d = m && [Number(m[1]), Number(m[2])];
+    return d && isFade(d) ? d : null;
+}
 /** An import's scenery past the edge when it never chose: the original tileset's own border, as the original area had. */
 export const IMPORT_EDGE = 'original';
 /** The ground picture sizes the dialog offers (pixels a side of a tile's picture). */
@@ -74,6 +100,8 @@ export function settingsOf(area) {
         ceiling: e.ceiling !== false,
         ceiling_relief: reliefOf(e),
         ceiling_textures: texturesOf(e),
+        sun_shadows: e.sun_shadows !== false,
+        ...fadeOf(e),
         // (the short swimmers' row and its depths only when set, so an area without them saves as before)
         ...shortOf(e),
     };
@@ -195,6 +223,8 @@ export function factsOf(area, kept = null) {
         falls: fallColumns(area).length > 0,
         // (a cave with a roof: the export builds its ceiling)
         cave: !!area.enclosed?.() && Number.isFinite(area.roof),
+        // (shade maps with the sun's shadows in them: above ground, with shadows on)
+        shaded: !area.enclosed?.() && area.shadow > 0,
         // (a canvas's pieces each have a band: past its outer edge and past the cuts between them; its 10 m tiles)
         edgeArea:
             !area.canvas && !area.band
@@ -355,6 +385,12 @@ export function costs(f, s, last = null) {
           : `${s.ceiling_relief > 0 ? `Domes and hollows up to ${s.ceiling_relief} m deep` : 'Flat under the roof'}, in ${
                 s.ceiling_textures.length ? s.ceiling_textures.join(', ') : "the walls' rock and rocks like it"
             }; unseen from above.`;
+    // The sun's shadows in the shade maps (the engine's shade.rs): the game's sun never moves, a module's own may.
+    out.sun_shadows = !f.shaded
+        ? null
+        : s.sun_shadows
+          ? "Shadows cast away from the game's sun, and the shade in hollows and under things."
+          : 'Only the shade in hollows, corners and under things, for a module whose own shadows follow a moving sun.';
     // The whole hak, from the last export's.
     out.hak = null;
     if (last?.hakBytes > 0 && last.settings) {

@@ -44,6 +44,7 @@ test('an area that never chose exports with the defaults, and saves no settings'
         ceiling: true,
         ceiling_relief: 2,
         ceiling_textures: [],
+        sun_shadows: true,
     });
     assert.equal('export' in a.toJSON(), false);
     assert.equal('lastExport' in a.toJSON(), false);
@@ -64,6 +65,8 @@ test('the settings are saved with the area and read back', () => {
         ceiling: false,
         ceiling_relief: 0,
         ceiling_textures: ['rockCave', 'rockSlate'],
+        sun_shadows: false,
+        edge_fade: { north: [43, 50] },
     };
     S.saveSettings(a, s);
     a.lastExport = { hakBytes: 1234, seconds: 9.5, settings: { ...s } };
@@ -84,6 +87,8 @@ test('the settings are saved with the area and read back', () => {
         ceiling: 'no',
         ceiling_relief: '3',
         ceiling_textures: 'rockCave',
+        sun_shadows: 'no',
+        edge_fade: { north: [50, 43], south: [10, 60], east: [25, 50], west: 'far' },
     };
     assert.deepEqual(S.settingsOf(back), S.DEFAULTS);
 });
@@ -398,4 +403,31 @@ test("a cave's ceiling note says its relief and textures, and shows only for a c
     assert.match(S.costs(f, { ...s, ceiling_relief: 0, ceiling_textures: ['rockCave'] }).ceiling, /^Flat under the roof, in rockCave/);
     assert.match(S.costs(f, { ...s, ceiling: false }).ceiling, /^None/);
     assert.equal(S.costs({ ...f, cave: false }, s).ceiling, null);
+});
+
+test("each side's fade reads as from-to within the scenery, and the sun's shadows are said only where there are any", () => {
+    assert.deepEqual(['43-50', ' 43 \u2013 50 ', '0,12.5', ''].map(S.fadeText), [[43, 50], [43, 50], [0, 12.5], null]);
+    assert.deepEqual(['50-43', '10-60', '43', 'far', '-1-5'].map(S.fadeText), [null, null, null, null, null]);
+    const a = Area.create('aa', 3, 'flat', 5);
+    a.shadow = 0.6;
+    const f = S.factsOf(a);
+    assert.match(S.costs(f, S.settingsOf(a)).sun_shadows, /game's sun/);
+    assert.match(S.costs(f, { ...S.settingsOf(a), sun_shadows: false }).sun_shadows, /moving sun/);
+    a.shadow = 0;
+    assert.equal(S.costs(S.factsOf(a), S.settingsOf(a)).sun_shadows, null, 'no shadows: nothing to say');
+});
+
+test("the view's shade takes the sun's shadows out where the export does, and keeps the sky's", async () => {
+    const { shadeArea } = await import('../js/shade.js');
+    const a = Area.create('aa', 3, 'flat', 5);
+    // A 10 m block in the middle: it casts a shadow south-west and hides the sky round its foot.
+    for (let j = 0; j < a.ny; j++)
+        for (let i = 0; i < a.nx; i++) if (Math.abs(i - a.nx / 2) < 4 && Math.abs(j - a.ny / 2) < 4) a.heights[j * a.nx + i] += 10;
+    const channel = (d, c) => Array.from({ length: d.length / 4 }, (_, k) => d[4 * k + c]);
+    const on = shadeArea(a, 0.6).data;
+    a.export = { sun_shadows: false };
+    const off = shadeArea(a, 0.6).data;
+    assert.ok(Math.max(...channel(on, 1)) > 100, 'a cast shadow with the sun');
+    assert.equal(Math.max(...channel(off, 1)), 0, 'none without');
+    assert.deepEqual(channel(off, 2), channel(on, 2), "the sky's shade the same");
 });
