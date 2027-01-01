@@ -1720,9 +1720,7 @@ export class View {
         }
         // (those with every neighbour hidden too keep their own: the cut's edge rows are the notch's walls, seen beside the roof
         // nearly edge on, and lit as the cut they showed as a dark line up from the arch)
-        m.inside = new Set(
-            [...m.keys()].filter(k => [-1, 0, 1].every(dj => [-1, 0, 1].every(di => m.has(k + dj * area.nx + di)))),
-        );
+        m.inside = new Set([...m.keys()].filter(k => [-1, 0, 1].every(dj => [-1, 0, 1].every(di => m.has(k + dj * area.nx + di)))));
         this.hiddenKey = key;
         this.hidden = m;
         return m;

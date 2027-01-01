@@ -188,11 +188,11 @@ export function roofGround(e, x, y, side, height) {
     // past it beside it: a column further out was another part of a brink that curves. Not the top behind it where that is nearer:
     // a triangle reading one at a corner and the other at the next smeared the floor's dark across it)
     const [bx, by] =
-        f.kind === 'waterfall' || !hill(f, height)
-            ? at(e, u, side * (hw + sideOf(f) + reachOf(f, height)))
-            : lat <= 0 || back <= 0
-              ? [x, y]
-              : at(e, u, side * (hw + OWN_FROM)),
+            f.kind === 'waterfall' || !hill(f, height)
+                ? at(e, u, side * (hw + sideOf(f) + reachOf(f, height)))
+                : lat <= 0 || back <= 0
+                  ? [x, y]
+                  : at(e, u, side * (hw + OWN_FROM)),
         inset = 0.2;
     return [
         Math.min(Math.max(bx, tx * TILE + inset), (tx + 1) * TILE - inset),
@@ -403,9 +403,7 @@ export function carve(area, e, rock, earth) {
     const swell = swellOf(area, e, roof),
         was = swell === null ? null : new Float32Array(area.nx * area.ny).map((_, k) => h[k]),
         wasPaint =
-            swell === null
-                ? null
-                : [new Uint8Array(area.nx * area.ny).map((_, k) => area.materials[k]), Uint16Array.from(area.blend)];
+            swell === null ? null : [new Uint8Array(area.nx * area.ny).map((_, k) => area.materials[k]), Uint16Array.from(area.blend)];
     // (where the face swelled forward, and below the roof's height, the face's own paint carried forward with it: rock laid on the
     // ground swollen at its foot read as a patch beside the mouth, and grass left before it stretched up the new foot)
     const swellFrom = (u, v, av) => {
@@ -970,7 +968,12 @@ export function scenery(e, height) {
     // Its columns across, with two a hair either side of its middle: a roof drawn as the ground reads each side's ground on its
     // own side (roofGround), so the two meet in a line there, not across a triangle's width.
     const cols = Array.from({ length: nv + 1 }, (_, j) => -vr + (j * 2 * vr) / nv).filter(v => Math.abs(v) > MIDDLE);
-    cols.splice(cols.findIndex(v => v > 0), 0, -MIDDLE, MIDDLE);
+    cols.splice(
+        cols.findIndex(v => v > 0),
+        0,
+        -MIDDLE,
+        MIDDLE,
+    );
     const nc = cols.length - 1;
     const uvAt = (i, j) => {
         const v = cols[j],
