@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import './browser.js';
 
-const { mixedTiles, mapBytes, BAKED_BYTES, MAP_BYTES, MAP_BYTES_RGB } = await import('../js/ground.js');
+const { mixedTiles, paintedOver, mapBytes, BAKED_BYTES, MAP_BYTES, MAP_BYTES_RGB } = await import('../js/ground.js');
 const { groundLine, originalLines, settingsLine } = await import('../js/report.js');
 const { Area } = await import('../js/area.js');
 
@@ -32,6 +32,19 @@ test('a tile mixes textures where the smoothed paint shows a second one, as the 
     assert.deepEqual(mixedTiles(five), { mixed: 1, many: 1, imported: 0, mapBytes: MAP_BYTES + MAP_BYTES_RGB });
     // An imported area's ground stays baked, whatever else is on its tile.
     assert.deepEqual(mixedTiles(painted(['@import:bay1', 54, 60, 21, 27])), { mixed: 0, many: 0, imported: 1, mapBytes: 0 });
+});
+
+test("an import's ground patches go when its ground is all painted over, as the export has it", () => {
+    const a = painted(['@import:bay', 0, 9, 0, 9]);
+    const m = a.palette.indexOf('@import:bay');
+    assert.ok(!paintedOver(a, 'bay'), 'its ground is there');
+    a.materials.fill(0);
+    assert.ok(paintedOver(a, 'bay'), 'none is left');
+    a.blend[5] = (9 << 8) | m;
+    assert.ok(!paintedOver(a, 'bay'), 'some shows through a soft edge');
+    a.blend[5] = m;
+    assert.ok(paintedOver(a, 'bay'), 'no weight: no second texture');
+    assert.ok(!paintedOver(a, 'town'), 'a thing brought from another import keeps its patch');
 });
 
 test("the report says which ground the export used, from newer engines' report", () => {

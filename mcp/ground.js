@@ -39,6 +39,8 @@ export async function originalGround(ctx, a) {
         ctx.ground = {
             name: a.name,
             rows: ok ? fromBase64(r.body.surface) : null,
+            // (which of `textures` each sample shows, from 1; null from an engine that doesn't say)
+            texture: ok && r.body.texture ? fromBase64(r.body.texture) : null,
             why: ok ? null : (r.body.error ?? 'its size differs'),
             // (the tileset and its textures by share, for a rebuild's brief: what the area looked like)
             tileset: r.body.tileset ?? null,

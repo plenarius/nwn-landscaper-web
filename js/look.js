@@ -16,10 +16,13 @@ import { ModelLibrary } from './models.js';
 import { kindsOf } from './ambience.js';
 import { chosenSky, skyPicture } from './sky.js';
 import { api, json } from './api.js';
+import { wear } from './seasons.js';
 
 const view = new View(document.getElementById('viewport'));
 // (the ground as a player sees it: not the editor's red over what is too steep to walk)
 view.showWalkability = false;
+// (nor its darker ground past the area's edge)
+view.shadeEdge = false;
 // (drawn only for a picture: the view's own loop draws every frame, which on software GL takes the page's whole time)
 view.covered = true;
 // (everything that moves held at one moment, a flame in mid-burn: the same area gives the same picture)
@@ -146,18 +149,24 @@ const point = (a, x, y, z) => new THREE.Vector3(x, z, a.sizeY - y);
 /**
  * Pictures of the area shown: `shots`, each `{ from: { x, y, height }, to: { x, y, height }, fov }` (metres; heights above
  * the ground there; fov degrees top to bottom), the page's size each. JPEG data URLs, in order, and whether everything drawn
- * had arrived; `undrawn`: the things that are left out of them.
+ * had arrived; `undrawn`: the things that are left out of them. A shot's `season` shows it so (seasons.js; summer without one).
  */
 async function pictures(shots) {
     const a = shown.area;
-    const complete = await settled();
+    let complete = await settled();
     // (its marks for things without a model)
     if (view.thingGroup) view.thingGroup.visible = false;
     view.resize();
     // (the editor's camera orbits over the ground, never level or looking up: it would be lifted off the eye it was given)
     Object.assign(view.controls, { maxPolarAngle: Math.PI, minDistance: 0, maxDistance: Infinity });
     const out = [];
+    let season = null;
     for (const s of shots) {
+        if ((s.season ?? 'summer') !== season) {
+            season = s.season ?? 'summer';
+            wear(view.scene, models, season);
+            complete = (await settled()) && complete;
+        }
         const z = standsAt(a, s.from.x, s.from.y) + s.from.height,
             { i, j } = a.sampleAt(s.to.x, s.to.y);
         const eye = point(a, s.from.x, s.from.y, z);

@@ -23,7 +23,7 @@ const INSTRUCTIONS = [
     'Before your first edit, look at the area and say what is there: look_around from a few places at a person’s eye height',
     '(1.7 m) along its paths and shores, and from higher up for the whole; an imported area’s map in view_map is one grey',
     'texture. Judge what you change as someone walking there sees it, not from above. To rework or modernise an area is to keep',
-    'its layout, paths, buildings and transitions and make them better, not to replace them. Paths lead to its transitions',
+    'its layout, paths, buildings and transitions and make them better, not to replace them (modernise_brief, then modernise, gives it new trees and ground in one go). Paths lead to its transitions',
     '(session_info). An import’s cliffs are its steep ground with the tile’s rocks fixed along them: paint and place around',
     'them, never reshape them unless asked. To rebuild an imported area (a clean slate, asked for by name) is different:',
     'rebuild_brief, clear_for_rebuild, then new landscape in its spirit (its tileset’s look, its kinds of plants and',

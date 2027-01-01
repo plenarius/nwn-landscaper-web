@@ -35,9 +35,14 @@ const KINDS = [
             'rope',
             'cloth',
             'sail',
+            'plstr',
+            'hrdwd',
+            'glas',
         ],
     ],
 ];
+/** What only a building has: a house with ivy and a tree against it is a house. */
+const BUILDING = ['roof', 'doorway', 'window', 'glas', 'plaster', 'plstr', 'chimney', 'thatch'];
 
 /** Samples of steep ground in a brush's reach of a tile before it counts as its cliffs (a few: one odd sample isn't a cliff). */
 const STEEP_SAMPLES = 4;
@@ -51,6 +56,7 @@ export const isImport = a => a.palette.some(p => p.startsWith('@import:'));
 export function kindOf(model) {
     if (model.fixed) return 'tile';
     const words = (model.groups ?? []).map(([tex]) => String(tex).toLowerCase());
+    if (words.some(w => BUILDING.some(k => w.includes(k)))) return 'structure';
     // (the kind most of its textures say, so a tree on a rock base is a tree)
     let best = 'other',
         most = 0;
@@ -98,7 +104,7 @@ const NEAR = 2;
 const CLIFF_DROP = 1.5;
 
 /** Whether ground sample (i, j) is a cliff's: steep, dry, not a chasm's, and falling at least CLIFF_DROP m close by. */
-function steep(a, i, j) {
+export function steep(a, i, j) {
     if (a.walkable(i, j) || a.depth(i, j) > 0.15 || a.isChasm(i, j)) return false;
     let lo = Infinity,
         hi = -Infinity;

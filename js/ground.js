@@ -54,6 +54,13 @@ export function mixedTiles(area) {
     return out;
 }
 
+/** Whether import `name`'s ground was the area's and has all been painted over, as the export tells it (the engine's painter.rs
+ *  `painted_over`): its ground patches, pieces of that ground, are gone with it. */
+export function paintedOver(area, name) {
+    const m = area.palette.indexOf(`@import:${name}`);
+    return m >= 0 && !area.materials.includes(m) && !area.blend.some(b => b >> 8 && (b & 255) === m);
+}
+
 /** Most normal maps a blended tile of `n` paints carries: the game binds 11 texture units to a material, and the paints, the
  *  shadow map and the score maps come first (the engine's painter.rs). Up to four paints, all; five or six, two; seven, one;
  *  eight, none. */

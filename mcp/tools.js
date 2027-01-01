@@ -22,11 +22,13 @@ import { exportProgressOf } from '../js/exportjob.js';
 import { Consent, REPLACE } from './consent.js';
 import { inShots, leftOutEffects } from './effects.js';
 import { inspect } from './inspect.js';
+
 import { TURN, turnOf, turnedId } from '../js/turn.js';
 import { COVER_FULL, KINDS as COVERS } from '../js/cover.js';
 import { newGroupId } from '../js/groups.js';
 import { byKind, leadsAway, originalsOf, placedOriginals, transitions } from './originals.js';
-import { cliffTilesUnder, countKinds, isImport, piecesOf } from './pieces.js';
+import { cliffTilesUnder, countKinds, isImport, piecesOf, steep as cliffAt } from './pieces.js';
+import { forestUnder, oldTrees, replant, roofArea, seededRandom, treePlaceables, treesPast } from './modernise.js';
 import { Looker } from './look.js';
 import { TILE } from '../js/area.js';
 import { LIGHT_COLORS, LIGHT_PRESETS, lightKind, litTiles } from '../js/lights.js';
@@ -142,6 +144,9 @@ import { cutGeomorph, fitToSet, keepLayout, rerollAllBody, rerollBody, slotEdite
 import { facesFor } from '../js/streamsteps.js';
 import { floodReport, pondsOf, waterReport, wetFields } from './streamwater.js';
 import { stopsOf, stopsReport } from './ways.js';
+
+/** The seasons a picture can be in (js/seasons.js, which needs a browser). */
+const SEASONS = ['spring', 'summer', 'autumn', 'winter'];
 
 /** Bounds: points in one stroke (after `repeat`), records in one edit, results in a list, a chat message's characters. */
 export const LIMITS = { points: 2000, records: 500, list: 200, chat: 2000 };
@@ -458,6 +463,52 @@ async function placing(ctx, cmd, list, { ids: moved, baseOf } = {}) {
     });
 }
 
+/** Area `a`'s tree pieces as modernise.js oldTrees finds them (`old`), and every piece by id (`pieces`, piecesOf's). */
+async function treesOf(ctx, a) {
+    const pieces = await piecesOf(ctx.lib, a.objects);
+    const wood = a.objects.filter(o => pieces.get(o.id)?.kind === 'tree');
+    const old = oldTrees(a, await Promise.all(wood.map(async object => ({ object, model: await ctx.lib.model(object.model) }))));
+    return { pieces, old };
+}
+
+/** How far round a closed way through modernise flattens the ground (m), and the dabs it takes. */
+const WIDEN = 5;
+const WIDEN_DABS = 6;
+
+/** What check_paths says now, for modernise to hold one against the other: `{ ok, long, total, joined, apart, closed }`, or `{ error }`. */
+async function pathsNow(ctx) {
+    const r = JSON.parse((await TOOLS.check_paths.run(ctx, {})).content[0].text);
+    if (r.error) return { error: r.error };
+    return {
+        ok: r.routes.ok,
+        long: r.routes.long ?? 0,
+        total: r.routes.total,
+        joined: r.transitions_and_doors.filter(p => !r.apart_from_most.includes(p.name)).map(p => p.name),
+        cut_off: r.cut_off_ground ?? [],
+        closed: (r.other_warnings?.closed_passage?.first ?? []).map(w => w.at),
+    };
+}
+
+/** What a player could do before that they can't after (pathsNow's two answers), as problems; none: every way is still there. */
+function waysLost(was, now) {
+    if (was.error || now.error) return [`the path check failed: ${was.error ?? now.error}`];
+    const lost = was.joined.filter(n => !now.joined.includes(n)).map(n => `${n} can no longer be reached`);
+    for (const c of now.cut_off)
+        if (!was.cut_off.some(w => Math.hypot(w.at[0] - c.at[0], w.at[1] - c.at[1]) < 10))
+            lost.push(`${c.m2} m² of ground round ${c.at.join(', ')} could be walked to before and can't now`);
+    if (lost.length)
+        for (const at of now.closed)
+            lost.push(`the way through at ${at.join(', ')} is closed: too narrow once built anew. stroke flatten it wider`);
+    return lost;
+}
+
+/** The kind of the tree of `trees` nearest `p`; broadleaf with none. */
+const nearestKind = (trees, p) =>
+    trees
+        .filter(t => t.kind !== 'bare')
+        .map(t => [Math.hypot(t.x - p.x, t.y - p.y), t.kind])
+        .sort((m, n) => m[0] - n[0])[0]?.[1] ?? 'broadleaf';
+
 /** A failed route of the check's, plainly: where from, where to, where it stops, why, and the costly tile nearest there. */
 function routeSaid(w, costly) {
     const m = p => p?.map(c => round(c, 1));
@@ -487,7 +538,9 @@ function warningsByKind(list) {
         const at = w.at?.map(c => round(c, 1)) ?? (w.tile && `tile ${w.tile.join(', ')}`);
         // (a tile's fix is at that tile: every one named, the reason once for the first few)
         if (w.tile) k.tiles = [...(k.tiles ?? []), w.tile];
-        if (k.first.length < 3) k.first.push({ ...(at && { at }), ...(w.why && { why: w.why.split(' (The worst')[0] }) });
+        // (a gap the export closed is mended where it is: every one's place)
+        if (k.first.length < (w.kind === 'closed_passage' ? 12 : 3))
+            k.first.push({ ...(at && { at }), ...(w.why && { why: w.why.split(' (The worst')[0] }) });
     }
     return out;
 }
@@ -2789,6 +2842,299 @@ export const TOOLS = {
             });
         },
     },
+    modernise_brief: {
+        title: 'Modernise brief',
+        description:
+            'For modernising an imported area: keeping its layout, paths, buildings and transitions, with new trees and ground in place ' +
+            'of the old. Says what it has, and changes nothing. `trees`: each old tree found by its trunk, by kind (by shape: conifer, ' +
+            'broadleaf, bare) and height; `tree_placeables`: those it has as placeables (one `in_use`, harvested or scripted, should stay); `forest_m2`: ground under its forest walls’ painted roofs; `ground`: its original textures by ' +
+            'share, with colour and what they walk as: say which is the one meadow, which are paths, fields or paving; `stays`: what ' +
+            'modernise leaves. Then modernise, look_around and check_paths.',
+        input: {},
+        async run(ctx) {
+            const a = areaOf(ctx);
+            if (!isImport(a)) return answer({ error: 'modernising is for an imported area: this one was made in the Landscaper' });
+            const ground = await originalGround(ctx, a);
+            const { pieces, old } = await treesOf(ctx, a);
+            const placed = await treePlaceables(await placedOriginals(ctx, a), m => ctx.lib.model(m));
+            const kinds = {};
+            for (const t of old.trees) {
+                kinds[t.kind] ??= { count: 0, heights_m: [] };
+                kinds[t.kind].count++;
+                kinds[t.kind].heights_m.push(round(t.height, 1));
+            }
+            for (const k of Object.values(kinds)) {
+                k.heights_m.sort((p, q) => p - q);
+                k.heights_m = [k.heights_m[0], k.heights_m[k.heights_m.length >> 1], k.heights_m.at(-1)];
+            }
+            const samples = (ground?.textures ?? []).reduce((n, t) => n + t.samples, 0) || 1;
+            const shown = (ground?.textures ?? []).slice(0, 24);
+            const colours = await Promise.all(shown.map(t => ctx.lib.textureColour(t.name, 32)));
+            return answer({
+                area: a.name,
+                tileset: ground?.tileset ?? null,
+                trees: kinds,
+                heights_are: 'least, middle, most',
+                forest_m2: Math.round(roofArea(old.roof)),
+                tree_placeables: placed.map(({ x, y, height, crown: _, ...t }) => ({
+                    ...t,
+                    x: round(x, 1),
+                    y: round(y, 1),
+                    height_m: round(height, 1),
+                })),
+                ground: shown.map((t, k) => ({
+                    texture: t.name,
+                    walks_as: surfaceName(t.surface),
+                    m2: Math.round(t.samples * SPACING * SPACING),
+                    share: `${round((100 * t.samples) / samples, 1)}%`,
+                    colour: colours[k],
+                })),
+                stays: { ...countKinds(new Map([...pieces].filter(([id]) => !old.gone.includes(id)))), tree_pieces_with_no_tree: old.left },
+                atmosphere: a.atmosphere,
+            });
+        },
+    },
+    modernise: {
+        title: 'Modernise',
+        description:
+            'Modernises an imported area in one go (modernise_brief first): each old tree gives way to one of `trees` on the same spot, ' +
+            'of its kind and as near its height as the model’s scale allows; its forest walls become forest; its ground picture is ' +
+            'painted over with one `ground.base`, and the textures in `ground.keep` (paths, fields, paving) with theirs, where they ' +
+            'were, their edges soft; a narrow way through that only the old tiles let a player along is widened (`widened`); the scenery past the edge is grown again from it and planted with `past_edge`. The tiles’ ' +
+            'heights, water, buildings, rocks, and the area’s doors, transitions, creatures and placeables stay. Choose trees for the ' +
+            'climate, and two or three models of each kind so no two neighbours match. Undo takes it back in as many steps as it says. ' +
+            '`ways_lost`: what a player could walk to before and can’t now (the path check run before and after, several seconds each). ' +
+            'Then look_around at eye height along its paths, in each of the `seasons`.',
+        input: {
+            trees: z
+                .array(z.object({ model: z.string().min(1).max(32), kind: z.enum(['broadleaf', 'conifer', 'bare']) }))
+                .min(1)
+                .max(40)
+                .optional()
+                .describe('Left out: the trees stay'),
+            placeables: z
+                .array(z.string().min(1).max(200))
+                .max(500)
+                .optional()
+                .describe('Keys of `tree_placeables` to give way too (not those in use: what harvests or scripts them would find nothing)'),
+            ground: z
+                .object({
+                    base: texture,
+                    keep: z
+                        .array(
+                            z.object({
+                                was: z.array(z.string().min(1).max(32)).min(1).max(24).describe('Original textures, from modernise_brief'),
+                                texture,
+                                widen_m: z.number().min(0).max(3).optional().describe('Metres past where it was (default 0.3)'),
+                                soft_m: z.number().min(0.3).max(4).optional().describe('Metres its edge fades over (default 0.9)'),
+                            }),
+                        )
+                        .max(12)
+                        .optional(),
+                    cliffs: texture.optional().describe('Its steep faces painted with this rock; left out, they keep the tiles’ picture'),
+                    under_trees: texture.optional().describe('A forest floor under the forest and round each new tree'),
+                })
+                .optional()
+                .describe('Left out: the ground stays'),
+            past_edge: z
+                .object({
+                    models: z.array(z.string().min(1).max(32)).min(1).max(24).describe('Light models: no one comes near them'),
+                    density: z.number().min(0.05).max(6).optional().describe('Per 100 m² (default 0.8)'),
+                    reach_m: z.number().min(5).max(50).optional().describe('How far out (default 40)'),
+                })
+                .optional(),
+            forest_spacing_m: z.number().min(2.5).max(12).optional().describe('Between trees where a forest wall was (default 4.5)'),
+            min_scale: z.number().min(0.4).max(1).optional().describe('Default 0.7'),
+            max_scale: z.number().min(1).max(2).optional().describe('Default 1.35'),
+            seed: z
+                .number()
+                .int()
+                .min(0)
+                .max(2 ** 31 - 1)
+                .optional(),
+        },
+        async run(ctx, args) {
+            const a = areaOf(ctx);
+            if (!isImport(a)) return answer({ error: 'modernising is for an imported area: this one was made in the Landscaper' });
+            const seed = args.seed ?? Math.floor(Math.random() * 2 ** 31);
+            const rand = seededRandom(seed);
+            const known = new Set((await ctx.lib.textures()).map(t => t.id));
+            const g = args.ground;
+            for (const t of g ? [g.base, g.cliffs, g.under_trees, ...(g.keep ?? []).map(k => k.texture)] : [])
+                if (t && !known.has(t)) return answer({ error: `no texture ${t}: list_textures names them` });
+            const ground = await originalGround(ctx, a);
+            const original = new Map((ground?.textures ?? []).map((t, k) => [t.name.toLowerCase(), k + 1]));
+            if (g?.keep?.length && !ground?.texture)
+                return answer({
+                    error: 'this engine can’t say where each original texture was: a newer one can, once the area is imported again',
+                });
+            for (const k of g?.keep ?? [])
+                for (const w of k.was)
+                    if (!original.has(w.toLowerCase()))
+                        return answer({ error: `the ground has no ${w}: modernise_brief names what it has` });
+            const rows = new Map(),
+                bases = new Map();
+            for (const m of new Set([...(args.trees ?? []).map(t => t.model), ...(args.past_edge?.models ?? [])])) {
+                const row = await ctx.lib.placeable(m);
+                if (!row) return answer({ error: `no placeable with model ${m}: list_placeables names them` });
+                rows.set(m, row.row ?? undefined);
+                bases.set(m, await ctx.lib.base(m));
+            }
+            // (over the ground: a tree's model may have roots well under it)
+            const tops = new Map();
+            for (const m of rows.keys()) {
+                const top = (await ctx.lib.model(m))?.max?.[2];
+                if (!(top > 0)) return answer({ error: `the engine can’t measure ${m}` });
+                tops.set(m, top);
+            }
+            const own = new Map(
+                args.placeables?.length
+                    ? (await treePlaceables(await placedOriginals(ctx, a), m => ctx.lib.model(m))).map(t => [t.key, t])
+                    : [],
+            );
+            for (const k of args.placeables ?? [])
+                if (!own.has(k)) return answer({ error: `${k} is no tree placeable of modernise_brief’s` });
+            if (args.placeables?.length && !args.trees) return answer({ error: 'placeables give way to `trees`: give those too' });
+            const [min, max] = [args.min_scale ?? 0.7, args.max_scale ?? 1.35];
+
+            let steps = 0;
+            const done = {};
+            const edit = async (cmd, what) => {
+                const r = await ctx.p.edit(cmd);
+                if (r.error) throw new Error(`${what}: ${r.error}${steps ? `; undo ${steps} steps to go back` : ''}`);
+                if (r.changed) steps++;
+                return r;
+            };
+            const planted = spots => {
+                const values = spots.map((t, n) => {
+                    const v = {
+                        id: a.nextObjectId + n,
+                        model: t.model,
+                        appearance: rows.get(t.model),
+                        x: round(t.x),
+                        y: round(t.y),
+                        z: 0,
+                        bearing: t.bearing,
+                        scale: t.scale,
+                        solid: true,
+                        baked: true,
+                    };
+                    v.z = standsAt(v, bases.get(t.model), (x, y) => a.groundAt(x, y));
+                    return v;
+                });
+                return { type: 'add', list: 'objects', values };
+            };
+
+            const was = await pathsNow(ctx);
+            // (found before anything changes: the old pieces go, and the ground with them)
+            const { old } = await treesOf(ctx, a);
+            let spots = [];
+            if (args.trees) {
+                const models = args.trees.map(t => ({ ...t, height: tops.get(t.model) }));
+                const tall = old.trees.filter(t => t.kind !== 'bare').map(t => t.height);
+                const forest = forestUnder(old.roof, old.trees, args.forest_spacing_m ?? 4.5, a.sizeX, a.sizeY, rand).map(p => ({
+                    ...p,
+                    height: tall.length ? tall[Math.floor(rand() * tall.length)] : 12,
+                    kind: nearestKind(old.trees, p),
+                }));
+                const placed = (args.placeables ?? []).map(k => own.get(k));
+                spots = replant(
+                    [...old.trees, ...forest, ...placed].filter(t => a.onGround(t.x, t.y)),
+                    models,
+                    { min, max, rand },
+                );
+                done.trees = {
+                    old: old.trees.length,
+                    in_forest: forest.length,
+                    planted: spots.length,
+                    pieces_out: old.gone.length,
+                    placeables_out: placed.length,
+                };
+                if (old.gone.length) await edit({ type: 'remove', list: 'objects', ids: old.gone }, 'taking the old trees out');
+                if (placed.length) await edit({ type: 'removeMany', originals: placed.map(t => t.key) }, 'taking the tree placeables out');
+                for (let k = 0; k < spots.length; k += LIMITS.records) await edit(planted(spots.slice(k, k + LIMITS.records)), 'planting');
+            }
+            if (g) {
+                const n = a.nx * a.ny,
+                    steep = slopes(a);
+                // (a cliff's faces, not a bank's: those take the meadow)
+                const face = sampleBits(n, k => steep[k] >= CLIFF_SLOPE && cliffAt(a, k % a.nx, Math.floor(k / a.nx)));
+                const all = sampleBits(n, () => true);
+                const lay = (tex, samples, extra = {}) =>
+                    edit({ type: 'rule', action: 'paint', where: { samples }, texture: tex, strength: 1, ...extra }, `painting ${tex}`);
+                await lay(g.base, { bits: all, max: 0 }, g.cliffs ? {} : { keep: face });
+                if (g.under_trees && spots.length)
+                    await edit(
+                        {
+                            type: 'rule',
+                            action: 'paint',
+                            where: { objects: { models: [...new Set(spots.map(s => s.model))], max: 3.2, soft: 2.4 } },
+                            keep: face,
+                            texture: g.under_trees,
+                            strength: 0.85,
+                        },
+                        'painting under the trees',
+                    );
+                for (const k of g.keep ?? []) {
+                    const was = new Set(k.was.map(w => original.get(w.toLowerCase())));
+                    const soft = k.soft_m ?? 0.9;
+                    // (half of the soft edge lies outside, so a path keeps its width)
+                    await lay(
+                        k.texture,
+                        { bits: sampleBits(n, s => was.has(ground.texture[s])), max: (k.widen_m ?? 0.3) + soft / 2, soft },
+                        { keep: face },
+                    );
+                }
+                if (g.cliffs) await lay(g.cliffs, { bits: face, max: 1.2, soft: 0.9 });
+                done.ground = { base: g.base, kept: (g.keep ?? []).map(k => k.texture), ...(g.cliffs && { cliffs: g.cliffs }) };
+            }
+            if (a.band && g) await edit({ type: 'bandFill' }, 'growing the scenery past the edge');
+            if (a.band && args.past_edge) {
+                const e = args.past_edge;
+                const at = treesPast(a, {
+                    density: e.density ?? 0.8,
+                    reach: e.reach_m ?? 40,
+                    clear: 3,
+                    paths: (g?.keep ?? []).map(k => k.texture),
+                    rand,
+                });
+                const past = at.map(p => ({
+                    ...p,
+                    model: e.models[Math.floor(rand() * e.models.length)],
+                    scale: round(0.85 + 0.35 * rand()),
+                    bearing: round(rand() * 2 * Math.PI, 3),
+                }));
+                for (let k = 0; k < past.length; k += LIMITS.records)
+                    await edit(planted(past.slice(k, k + LIMITS.records)), 'planting past the edge');
+                done.past_edge = past.length;
+            }
+            let now = await pathsNow(ctx),
+                lost = waysLost(was, now);
+            // (a strip the old tiles let a player along, too narrow for the game's search in tiles built anew: made wider)
+            if (lost.length && now.closed?.length && !was.error) {
+                for (const [x, y] of now.closed) {
+                    const points = Array(WIDEN_DABS).fill({ x, y, dt: 0.1 });
+                    await edit(
+                        { type: 'stroke', tool: 'flatten', radius: WIDEN, strength: 1, flattenTo: round(a.groundAt(x, y)), points },
+                        'widening a way through',
+                    );
+                }
+                done.widened = now.closed;
+                now = await pathsNow(ctx);
+                lost = waysLost(was, now);
+            }
+            return answer({
+                changed: steps > 0,
+                ...done,
+                ways_lost: lost,
+                routes: { before: `${was.ok} of ${was.total}`, now: `${now.ok} of ${now.total}` },
+                tree_pieces_left: old.left,
+                seed,
+                undo_steps: steps,
+                next: 'look_around at 1.7 m along its paths and from above, in each season',
+            });
+        },
+    },
     rebuild_brief: {
         title: 'Rebuild brief',
         description:
@@ -3884,11 +4230,23 @@ export const TOOLS = {
                 )
                 .min(1)
                 .max(8),
+            seasons: z
+                .array(z.enum(SEASONS))
+                .min(1)
+                .max(4)
+                .optional()
+                .describe(
+                    'Each shot in each of these (default summer only): season trees in their colours, grass turned, snow on what faces up. ' +
+                        'A tree still green in winter is an old one. A sketch: the game’s shaders draw the seasons themselves',
+                ),
             width: z.number().int().min(256).max(1600).optional().describe('Pixels (default 1024)'),
             height: z.number().int().min(256).max(1200).optional().describe('Pixels (default 640)'),
         },
         async run(ctx, args) {
             const a = areaOf(ctx);
+            const seasons = args.seasons ?? ['summer'];
+            if (args.shots.length * seasons.length > 16)
+                return answer({ error: `${args.shots.length} shots in ${seasons.length} seasons is over 16 pictures: fewer shots` });
             for (const s of args.shots) {
                 // (from the scenery past the edge too, where there is any)
                 onArea(a, [s.from], a.band?.offset ?? 0);
@@ -3896,11 +4254,14 @@ export const TOOLS = {
             }
             ctx.looker ??= new Looker(ctx.engine.base);
             const t = Date.now();
-            const shots = args.shots.map(s => ({
-                from: { ...s.from, height: s.height ?? 1.7 },
-                to: { ...s.to, height: 1.2 },
-                fov: s.fov ?? 60,
-            }));
+            const shots = seasons.flatMap(season =>
+                args.shots.map(s => ({
+                    from: { ...s.from, height: s.height ?? 1.7 },
+                    to: { ...s.to, height: 1.2 },
+                    fov: s.fov ?? 60,
+                    season,
+                })),
+            );
             let r;
             try {
                 r = await ctx.looker.shots(a, `${a.name}:${ctx.p.share.seq}:${ctx.p.share.pid}`, shots, {
@@ -3923,7 +4284,9 @@ export const TOOLS = {
                     ...leftOut(r.undrawn),
                     ...effects,
                     ...(ctx.looker.gl?.kind === 'software' ? { note_gl: 'no GPU: drawn in software, a few seconds a picture' } : {}),
-                    shots: args.shots.map(s => ({ from: s.from, to: s.to, height: s.height ?? 1.7 })),
+                    shots: seasons.flatMap(season =>
+                        args.shots.map(s => ({ ...(args.seasons && { season }), from: s.from, to: s.to, height: s.height ?? 1.7 })),
+                    ),
                 },
                 r.pictures.map(b => ({ data: b.toString('base64'), mimeType: 'image/jpeg' })),
             );
@@ -4194,9 +4557,9 @@ export const TOOLS = {
             'against (`compare_with`). Its pictures draw the flames and smoke of what stands there; `effects_not_drawn` ' +
             'names any they lack, such as a fire baked into the ground, which has no flame in the game either. `problems` lists ' +
             'what it found. Look at every picture as someone standing there and say what they would object to; fix it and ' +
-            'review again. Takes several seconds; saves nothing.',
-        input: {},
-        async run(ctx) {
+            'review again. `seasons` adds its first way and a view from above in spring, autumn and winter. Takes several seconds; saves nothing.',
+        input: { seasons: z.boolean().optional().describe('Spring, autumn and winter too, as look_around sketches them') },
+        async run(ctx, { seasons } = {}) {
             const a = areaOf(ctx);
             const t0 = Date.now();
             const catalog = new Map((await ctx.lib.textures()).map(t => [t.id, t.category]));
@@ -4216,6 +4579,17 @@ export const TOOLS = {
                 stuck = inRock(a, { things: a.things });
             // (the engine's two checks and the pictures at once: none needs another's answer, and each takes seconds)
             const shots = reviewShots(a, ways, roads);
+            if (seasons) {
+                const above = {
+                    why: 'the area from above',
+                    from: { x: a.sizeX / 2, y: 0 },
+                    to: { x: a.sizeX / 2, y: a.sizeY * 0.55 },
+                    height: 0.45 * Math.max(a.sizeX, a.sizeY),
+                };
+                const seen = [...(shots[0] ? [shots[0]] : []), above];
+                for (const season of ['spring', 'autumn', 'winter'])
+                    shots.push(...seen.map(s => ({ ...s, season, why: `${s.why}, in ${season}` })));
+            }
             ctx.looker ??= new Looker(ctx.engine.base);
             const [paths, gc, look] = await Promise.all([
                 TOOLS.check_paths.run(ctx, {}).then(r => JSON.parse(r.content[0].text)),
@@ -4224,7 +4598,12 @@ export const TOOLS = {
                     .shots(
                         a,
                         `${a.name}:${ctx.p.share.seq}:${ctx.p.share.pid}`,
-                        shots.map(s => ({ from: { ...s.from, height: s.height ?? 1.7 }, to: { ...s.to, height: 1.2 }, fov: 60 })),
+                        shots.map(s => ({
+                            from: { ...s.from, height: s.height ?? 1.7 },
+                            to: { ...s.to, height: 1.2 },
+                            fov: 60,
+                            season: s.season,
+                        })),
                         { width: 768, height: 480 },
                     )
                     .catch(err => ({ pictures: [], undrawn: [], error: err.message })),

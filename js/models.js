@@ -364,7 +364,7 @@ export class ModelLibrary {
                 }),
             );
             const t = new THREE.TextureLoader().load(
-                `/api/texture/${encodeURIComponent(name)}`,
+                `/api/texture/${encodeURIComponent(name)}${this.season ? `?season=${this.season}` : ''}`,
                 () => done(),
                 undefined,
                 () => done(),
@@ -374,6 +374,29 @@ export class ModelLibrary {
             this.textures.set(name, t);
         }
         return this.textures.get(name);
+    }
+
+    /** The textures as they are in `season` (look.html): a season tree's in its colours, the rest the same picture. Each is asked for
+     *  again once a season, and kept. */
+    setSeason(season) {
+        if (season === (this.season ?? 'summer')) return;
+        this.season = season;
+        this.seasonal ??= new Map(); // `season:name` -> Promise<image>
+        for (const [name, t] of this.textures) {
+            if (name.startsWith('particles:')) continue;
+            const key = `${season}:${name}`;
+            if (!this.seasonal.has(key))
+                this.seasonal.set(key, new THREE.ImageLoader().loadAsync(`/api/texture/${encodeURIComponent(name)}?season=${season}`));
+            const shown = this.seasonal.get(key).then(
+                image => {
+                    if (this.season !== season) return;
+                    t.image = image;
+                    t.needsUpdate = true;
+                },
+                () => {},
+            );
+            this.loaded.set(name, shown);
+        }
     }
 
     /** Texture `name` for a model's particles (effectsview.js): its colours as stored, which the game mixes as they are. */
