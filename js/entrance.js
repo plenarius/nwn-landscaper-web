@@ -184,7 +184,7 @@ export function roofGround(e, x, y, side, height) {
         hw = f.width / 2,
         lat = hw + OWN_FROM - Math.abs(v),
         back = f.depth + OWN_FROM - u;
-    // (a cliff's: its own place, but over the floor inside the mouth, whose paint and shade are the cave's inside, the ground just
+    // (a cliff's: its own place, but over the floor inside the mouth, whose paint and shade are the cave's inside, the ground 1.4 m
     // past it beside it: a column further out was another part of a brink that curves. Not the top behind it where that is nearer:
     // a triangle reading one at a corner and the other at the next smeared the floor's dark across it)
     const [bx, by] =
@@ -743,7 +743,7 @@ const OWN_FROM = 1.4;
 /** u of the lip's edge at v: ragged; a square-cut opening's is straight, at its face. */
 function lip(e, v) {
     if (square(e)) return FACE;
-    // (straight across from just inside its sides out: a lip slanting where it meets the face shows the rock's paint turned)
+    // (straight across from 0.4 m inside its sides out: a lip slanting where it meets the face shows the rock's paint turned)
     const s = seed(e),
         m = Math.max(0, e.width / 2 - 0.4),
         w = Math.min(m, Math.max(-m, v));
