@@ -136,6 +136,41 @@ test('ground raised under one side and lowered under the other: it stays at its 
     assert.ok(d >= Math.min(m.middle, 0) - 2e-3, 'never further down than under its middle');
 });
 
+test('an import tile’s part moves by the median the ground moved over its tile: a broad raise lifts it, a trench dug in it doesn’t', () => {
+    const TILE = [
+        [-5, -5],
+        [5, -5],
+        [5, 5],
+        [-5, 5],
+    ];
+    const tiled = () => {
+        const a = fresh();
+        put(a, { id: 4, model: '@import:cari:0202', x: 25, y: 25, z: 0 });
+        return a;
+    };
+    const over = (a, was) => {
+        const d = [];
+        for (let j = -4; j <= 4; j++)
+            for (let i = -4; i <= 4; i++) d.push(a.groundAt(25 + i * 1.25, 25 + j * 1.25) - was.groundAt(25 + i * 1.25, 25 + j * 1.25));
+        return d.sort((p, q) => p - q);
+    };
+    // A raise centred west of it, reaching all of it unevenly: by the least, its east edge's, it stayed buried in the west.
+    const a = tiled(),
+        was = Area.fromJSON(a.toJSON());
+    applyCommand(a, brush('raise', 20, 25, { radius: 11, bases: { ...bases, '@import:cari:0202': TILE } }));
+    const d = over(a, was);
+    assert.ok(d[0] < d[40] - 0.5, `the ground rose unevenly over it: ${d[0]}..${d[80]}`);
+    assert.ok(Math.abs(zOf(a, 4) - d[40]) < 2e-3, `it rose by the median, ${d[40]}: ${zOf(a, 4)}`);
+    // The ground 2 m up everywhere, a 2.5 m wide trench 3 m deep through its middle: up with the ground, over the trench.
+    const b = tiled(),
+        bwas = Area.fromJSON(b.toJSON());
+    const h = Float32Array.from(b.heights);
+    for (let j = 0; j < b.ny; j++) for (let i = 0; i < b.nx; i++) h[j * b.nx + i] += Math.abs(i * 0.625 - 25) <= 1.25 ? -3 : 2;
+    applyCommand(b, { type: 'heights', heights: toBase64(new Uint8Array(h.buffer)) });
+    assert.ok(bwas.groundAt(25, 25) - b.groundAt(25, 25) > 2.9, 'the trench is under its middle');
+    assert.ok(Math.abs(zOf(b, 4) - 2) < 2e-3, `it rose with the ground round the trench: ${zOf(b, 4)}`);
+});
+
 test('its base is its model’s outline, not the box round it: the box’s corners, past a round rock, don’t hold it down', () => {
     // A round rock's foot: an octagon 6 m across, the ground raised most under its middle.
     const ring = Array.from({ length: 8 }, (_, k) => [
