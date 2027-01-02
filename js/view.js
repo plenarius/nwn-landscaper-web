@@ -1494,6 +1494,7 @@ export class View {
             // (the band's inner edge is the area's)
             if (area.band) this.markBand();
         }
+        if (this.waterPending) this.updateWater();
     }
 
     /** A canvas's full-detail window follows what the camera looks at, once the ground has been still a moment: never in the
@@ -3348,6 +3349,9 @@ export class View {
     /** The water's surface (watermesh.js): over the shallows up to the bank, faint where it is shallow and gone where the
      *  ground comes up through it, as the game draws it. */
     updateWater() {
+        // (laid on the ground as drawn, which a chasm or a roof's fit keeps apart from the heights: after the redraw to come)
+        this.waterPending = !!this.dirty;
+        if (this.waterPending) return;
         if (this.water) {
             this.scene.remove(this.water);
             this.water.geometry.dispose();
