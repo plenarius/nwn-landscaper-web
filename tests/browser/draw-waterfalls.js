@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 // Falling water on a new flat area: a cliff, a stream with water stepping down it (a section at its own level), and a waterfall
-// drawn with Draw > Waterfall along the cliff's top; each checked in the area's data and in the view's falls, and screenshotted
+// drawn with Draw > Waterfall on the cliff's line; each checked in the area's data and in the view's falls, and screenshotted
 // from the foot of the cliff. Run: node tests/browser/draw-waterfalls.js [OUT] (README.md here). Exit 1 on a failure.
 
 import { strict as assert } from 'node:assert';
@@ -68,11 +68,19 @@ try {
     assert.notEqual(await scroll(), s0, 'the streaks move');
     await shot('waterfalls-2-stream');
 
-    // 2. A waterfall drawn on the cliff's top with Draw > Waterfall: to the ground, with its sound.
+    // 2. A waterfall drawn on the cliff's line with Draw > Waterfall (the cliff under it doesn't open): to the ground, with its
+    // sound.
     await ed.clickElement('#drawFall');
     await ed.frameOn(38, 26, 20, { top: true });
-    await ed.clickGround(34, 26);
-    await ed.clickGround(42, 26);
+    // (on the line the cliff is drawn along, where a click opened the cliff: its ring's south side, a curve near y = 30)
+    const lip = await L(async () => {
+        const { curveLine } = await import('/js/sides.js');
+        const line = curveLine(window.landscaper.area().curves.find(c => c.featureKind === 'cliff'));
+        const at = x => line.filter(q => q.y < 40).reduce((b, q) => (Math.abs(q.x - x) < Math.abs(b.x - x) ? q : b));
+        return [at(34), at(42)];
+    });
+    for (const q of lip) await ed.clickGround(q.x, q.y);
+    assert.equal(await L(() => document.getElementById('drawFall').getAttribute('aria-pressed')), 'true', 'Falls stays picked');
     await ed.press('Enter');
     const c = await ed.waitFor(() => window.landscaper.area().curves.find(c => c.featureKind === 'waterfall'), { what: 'waterfall' });
     assert.ok(c.lip.length >= 10 && c.sound === undefined && c.height === undefined, JSON.stringify(c).slice(0, 200));

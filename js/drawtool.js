@@ -806,10 +806,14 @@ export function initDrawTool(c, paintSource) {
 }
 
 /** The road or stream whose middle line passes nearest ground point `p`, within its half width and a metre; else whose drawn
- *  line passes within GRAB_PX of the pointer (`e`): a stream's bed can lie below the bank the pointer meets first. Or null. */
+ *  line passes within GRAB_PX of the pointer (`e`): a stream's bed can lie below the bank the pointer meets first. Or null.
+ *  (With Falls picked, not a cliff: a fall's lip is drawn on a cliff's top line.) */
 function curveAt(a, p, e) {
     return opening ?? groundCurveAt(a, p) ?? screenCurveAt(a, e);
 }
+
+/** The curves a click can open: with Falls picked, not the cliffs. */
+const openable = a => pickableCurves(a).filter(c => kind !== 'waterfall' || c.featureKind !== 'cliff');
 
 /** The saved curve openCurve opens, in place of the one under the pointer. */
 let opening = null;
@@ -831,7 +835,7 @@ export function openCurve(id) {
 function screenCurveAt(a, e) {
     let best = null,
         near = GRAB_PX;
-    for (const c of pickableCurves(a))
+    for (const c of openable(a))
         for (const q of curveLine(c)) {
             const s = ctx.view.screenAt(q.x, q.y),
                 d = s ? Math.hypot(s.x - e.clientX, s.y - e.clientY) : Infinity;
@@ -846,7 +850,7 @@ function screenCurveAt(a, e) {
 function groundCurveAt(a, p) {
     let best = null,
         near = Infinity;
-    for (const c of pickableCurves(a)) {
+    for (const c of openable(a)) {
         // (a cliff, forest edge, lake or coast by its line: its strip may lie wide to one side)
         const reach = (c.featureKind === 'road' || c.featureKind === 'stream') && !c.shape ? widest(c) / 2 + 1 : 1.5;
         for (const q of curveLine(c)) {
