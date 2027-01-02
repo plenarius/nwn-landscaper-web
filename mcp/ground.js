@@ -5,7 +5,7 @@
 // editor draws an import's ground as one picture, so a dock's planks, a paved square and a sandy beach are all `@import` to
 // the area's materials; this tells them apart, for rules that keep off what was built or follow the old roads.
 
-import { fromBase64 } from '../js/area.js';
+import { fromBase64, SPACING } from '../js/area.js';
 import { isImport } from './pieces.js';
 
 /** The surfaces by name, as their surfacemat.2da rows. */
@@ -52,3 +52,39 @@ export async function originalGround(ctx, a) {
 
 /** A surfacemat row's name (SURFACES), its number when unnamed, or `none` (0: not walked). */
 export const surfaceName = row => (row ? (Object.keys(SURFACES).find(k => SURFACES[k] === row) ?? String(row)) : 'none');
+
+/** The separate patches of each original texture of import `a`'s `ground` (originalGround's), by its place in `ground.textures`:
+ * how many, and the largest, its area and its middle sample. A garden bed is a small share of an area, and one whole patch. */
+export function patchesOf(ground, a) {
+    const out = (ground?.textures ?? []).map(() => ({ patches: 0, largest: null }));
+    if (!ground?.texture) return out;
+    const of = ground.texture,
+        seen = new Uint8Array(of.length);
+    for (let k = 0; k < of.length; k++) {
+        if (seen[k] || !of[k]) continue;
+        const patch = [k];
+        seen[k] = 1;
+        let [x, y] = [0, 0];
+        for (let n = 0; n < patch.length; n++) {
+            const i = patch[n] % a.nx,
+                j = Math.floor(patch[n] / a.nx);
+            x += i;
+            y += j;
+            for (let v = Math.max(0, j - 1); v <= Math.min(a.ny - 1, j + 1); v++)
+                for (let u = Math.max(0, i - 1); u <= Math.min(a.nx - 1, i + 1); u++) {
+                    const q = v * a.nx + u;
+                    if (seen[q] || of[q] !== of[k]) continue;
+                    seen[q] = 1;
+                    patch.push(q);
+                }
+        }
+        const to = out[of[k] - 1];
+        if (!to) continue;
+        to.patches++;
+        if (patch.length <= (to.largest?.samples ?? 0)) continue;
+        const at = v => Math.round((v / patch.length) * SPACING * 10) / 10;
+        to.largest = { samples: patch.length, m2: Math.round(patch.length * SPACING * SPACING), x: at(x), y: at(y) };
+    }
+    for (const t of out) if (t.largest) delete t.largest.samples;
+    return out;
+}
