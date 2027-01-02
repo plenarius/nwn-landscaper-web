@@ -81,8 +81,11 @@ try {
     });
     for (const q of lip) await ed.clickGround(q.x, q.y);
     assert.equal(await L(() => document.getElementById('drawFall').getAttribute('aria-pressed')), 'true', 'Falls stays picked');
+    const cam = () => L(() => window.landscaper.view.camera.position.toArray().join());
+    const before = await cam();
     await ed.press('Enter');
     const c = await ed.waitFor(() => window.landscaper.area().curves.find(c => c.featureKind === 'waterfall'), { what: 'waterfall' });
+    assert.equal(await cam(), before, 'the camera stays where it was');
     assert.ok(c.lip.length >= 10 && c.sound === undefined && c.height === undefined, JSON.stringify(c).slice(0, 200));
     assert.ok((await falls()) > stepped + 8, 'the drawn fall shows in the view');
     await shot('waterfalls-3-drawn');

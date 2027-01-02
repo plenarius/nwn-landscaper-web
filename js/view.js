@@ -3473,7 +3473,7 @@ export class View {
     /** The falls again (a waterfall drawn, changed or removed). */
     syncFalls() {
         this.updateFalls();
-        this.frame?.();
+        this.redraw = true;
     }
 
     /** Whether the ground is tinted where cover is painted on it. */
