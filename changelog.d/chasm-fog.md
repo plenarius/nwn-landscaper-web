@@ -1,0 +1,1 @@
+- **Chasms:** with the sky previewed, a chasm's depths stay dark in fog, as the game now draws them.
