@@ -234,6 +234,24 @@ export function oldTrees(a, pieces) {
     return out;
 }
 
+/** A tile's loose greenery by its textures: leaves and nothing else (the black one is its see-through back). */
+const GREENERY = /leaf|leaves|treefol|foliage|grass|fern|reed|_black/;
+
+/**
+ * The ids of an import's loose weeds and reeds among `pieces` (`[{ object, model }]`): nothing but greenery, and most of it
+ * outside the ground `bed(x, y)` says is kept. What grows in a garden bed is its crop, and stays with it.
+ */
+export function looseWeeds(pieces, bed) {
+    return pieces
+        .filter(({ object, model }) => {
+            const on = (model?.groups ?? []).map(([t]) => String(t).toLowerCase());
+            if (!on.length || !on.every(t => GREENERY.test(t)) || on.every(t => t.includes('_black'))) return false;
+            const at = model.positions;
+            return at.filter(p => bed(...placedAt(object, p))).length < at.length / 2;
+        })
+        .map(({ object }) => object.id);
+}
+
 const inside = (x, y, [a, b, c]) => {
     const side = (p, q) => (q[0] - p[0]) * (y - p[1]) - (q[1] - p[1]) * (x - p[0]);
     const d = [side(a, b), side(b, c), side(c, a)];
