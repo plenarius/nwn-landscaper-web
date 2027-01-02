@@ -27,6 +27,7 @@ import { TURN, turnOf, turnedId } from '../js/turn.js';
 import { COVER_FULL, KINDS as COVERS } from '../js/cover.js';
 import { newGroupId } from '../js/groups.js';
 import { byKind, leadsAway, originalsOf, placedOriginals, transitions } from './originals.js';
+import { level, nearestSpot, onRamp, planCliffs } from './recliff.js';
 import { cliffTilesUnder, countKinds, isImport, piecesOf, steep as cliffAt } from './pieces.js';
 import { forestUnder, oldTrees, replant, roofArea, seededRandom, treePlaceables, treesPast } from './modernise.js';
 import { Looker } from './look.js';
@@ -474,8 +475,42 @@ async function treesOf(ctx, a) {
 /** Ground of one texture in a patch this big (m²) is told of when modernise paints it over: a garden bed is some 10. */
 const BED = 6;
 /** How far round a closed way through modernise flattens the ground (m), and the dabs it takes. */
+/** How much (m) the ground under an original may rise or fall before it is off its level: more than a hill's low rise. */
+const RISEN = 1.7;
+/** Ground `h` if it is the level `was` or the low rise on it, else `was` (so `level` refuses it). */
+const clampTo = (was, h) => (h > was - 0.5 && h < was + RISEN ? h : was);
+/** How far (m, unscaled) a conifer's lowest boughs reach. */
+const BOUGHS = 4;
+/** Whether (x, y) is where spot `s` is. */
+const near0 = (s, x, y) => Math.hypot(s.x - x, s.y - y) < 0.01;
+
+/** The rocks, rims and grass of import `a`'s cliffs (`face`, its samples that are one), and what is left there of its old `trees`
+ *  (ids): pieces within 6 m, nothing built. */
+function rimsAt(a, pieces, face, trees) {
+    const R = Math.round(6 / SPACING);
+    return a.objects
+        .filter(o => {
+            const p = pieces.get(o.id);
+            if (
+                !p ||
+                !(/tile|rock|plant/.test(p.kind) || trees.includes(o.id)) ||
+                p.textures.some(t => /wood|brick|roof|plaster|plank/.test(t))
+            )
+                return false;
+            const [ci, cj] = [Math.round(o.x / SPACING), Math.round(o.y / SPACING)];
+            for (let j = Math.max(0, cj - R); j <= Math.min(a.ny - 1, cj + R); j++)
+                for (let i = Math.max(0, ci - R); i <= Math.min(a.nx - 1, ci + R); i++) if (face[j * a.nx + i]) return true;
+            return false;
+        })
+        .map(o => o.id);
+}
+
+/** What a planted tree stands on (metres, unscaled): its trunk. */
+const TRUNK = { min: [-0.4, -0.4], max: [0.4, 0.4] };
 const WIDEN = 5;
 const WIDEN_DABS = 6;
+/** Ways through it widens at most: each asks for a path check, several seconds. */
+const WIDENED_MAX = 4;
 
 /** What check_paths says now, for modernise to hold one against the other: `{ ok, long, total, joined, apart, closed }`, or `{ error }`. */
 async function pathsNow(ctx) {
@@ -2905,7 +2940,9 @@ export const TOOLS = {
             'of its kind and as near its height as the model’s scale allows; its forest walls become forest; its ground picture is ' +
             'painted over with one `ground.base`, and the textures in `ground.keep` (paths, fields, paving) with theirs, where they ' +
             'were, their edges soft (`painted_over`: what gave way to the base besides the old meadow, and where; if one was a bed, a field or a path, undo and keep it too); a narrow way through that only the old tiles let a player along is widened (`widened`); the scenery past the edge is grown again from it and planted with `past_edge`. The tiles’ ' +
-            'heights, water, buildings, rocks, and the area’s doors, transitions, creatures and placeables stay. Choose trees for the ' +
+            'water, buildings, and the area’s doors, transitions, creatures and placeables stay. With `ground.cliffs` its tile cliffs, with ' +
+            'their rocks and grass rims, become the Landscaper’s own on the same lines, a low rise on their tops and ramps where there were ' +
+            'some (`cliffs`: their ids, to redraw with draw_cliff; `keep_cliffs` leaves the tiles’). Choose trees for the ' +
             'climate, and two or three models of each kind so no two neighbours match. Undo takes it back in as many steps as it says. ' +
             '`ways_lost`: what a player could walk to before and can’t now (the path check run before and after, several seconds each). ' +
             'Then look_around at eye height along its paths, in each of the `seasons`.',
@@ -2938,12 +2975,13 @@ export const TOOLS = {
                     cliffs: texture
                         .optional()
                         .describe(
-                            'Its steep faces painted with this rock, one near its own rocks’ colour: they poke through it. Left out, the faces keep the tiles’ picture',
+                            'The rock of its cliffs, drawn anew (with keep_cliffs, painted on the old faces: one near their own rocks’ colour, which poke through it). Left out, they stay as they are',
                         ),
                     under_trees: texture.optional().describe('A forest floor under the forest and round each new tree'),
                 })
                 .optional()
                 .describe('Left out: the ground stays'),
+            keep_cliffs: z.boolean().optional().describe('Keep the tiles’ cliffs, their rocks and heights (default false)'),
             past_edge: z
                 .object({
                     models: z.array(z.string().min(1).max(32)).min(1).max(24).describe('Light models: no one comes near them'),
@@ -2980,13 +3018,11 @@ export const TOOLS = {
                 for (const w of k.was)
                     if (!original.has(w.toLowerCase()))
                         return answer({ error: `the ground has no ${w}: modernise_brief names what it has` });
-            const rows = new Map(),
-                bases = new Map();
+            const rows = new Map();
             for (const m of new Set([...(args.trees ?? []).map(t => t.model), ...(args.past_edge?.models ?? [])])) {
                 const row = await ctx.lib.placeable(m);
                 if (!row) return answer({ error: `no placeable with model ${m}: list_placeables names them` });
                 rows.set(m, row.row ?? undefined);
-                bases.set(m, await ctx.lib.base(m));
             }
             // (over the ground: a tree's model may have roots well under it)
             const tops = new Map();
@@ -3027,7 +3063,8 @@ export const TOOLS = {
                         solid: true,
                         baked: true,
                     };
-                    v.z = standsAt(v, bases.get(t.model), (x, y) => a.groundAt(x, y));
+                    // (by its trunk: its model's base may be its crown or its shadow, metres across, and sank it at the top of a slope)
+                    v.z = standsAt(v, TRUNK, (x, y) => a.groundAt(x, y));
                     return v;
                 });
                 return { type: 'add', list: 'objects', values };
@@ -3035,8 +3072,26 @@ export const TOOLS = {
 
             const was = await pathsNow(ctx);
             // (found before anything changes: the old pieces go, and the ground with them)
-            const { old } = await treesOf(ctx, a);
+            const { old, pieces } = await treesOf(ctx, a);
             let spots = [];
+            // (the ground first: trees planted before it was reshaped were buried in it)
+            const shape = g?.cliffs && !args.keep_cliffs ? planCliffs(a) : null;
+            if (shape) {
+                const gone = rimsAt(a, pieces, shape.face, old.left).filter(id => !old.gone.includes(id));
+                if (gone.length) await edit({ type: 'remove', list: 'objects', ids: gone }, 'taking the cliffs’ rocks out');
+                await edit({ type: 'heights', heights: toBase64(new Uint8Array(shape.heights.buffer)) }, 'lowering the shelves');
+                done.cliffs = [];
+                for (const c of shape.cliffs) {
+                    const r = await edit(
+                        { type: 'curve', featureKind: 'cliff', ...c, closed: true, rough: 1, texture: laid(g.cliffs) },
+                        'drawing a cliff',
+                    );
+                    done.cliffs.push(r.result?.curve);
+                }
+                for (const { from, to, rise, width } of shape.ramps)
+                    await edit({ type: 'ramp', from, to, rise, keepWalkable: true, width, step: null, carve: true }, 'laying a ramp');
+                done.ramps = shape.ramps;
+            }
             if (args.trees) {
                 const models = args.trees.map(t => ({ ...t, height: tops.get(t.model) }));
                 const tall = old.trees.filter(t => t.kind !== 'bare').map(t => t.height);
@@ -3051,6 +3106,26 @@ export const TOOLS = {
                     models,
                     { min, max, rand },
                 );
+                if (shape) {
+                    // (a conifer's lowest boughs hang below its foot: where the ground falls away under them they stuck out of it)
+                    const conifers = new Set(args.trees.filter(t => t.kind === 'conifer').map(t => t.model));
+                    spots = spots.filter(s => {
+                        const free = (x, y) =>
+                            !onRamp(shape.ramps, x, y) &&
+                            !spots.some(o => o !== s && Math.hypot(o.x - x, o.y - y) < 2.5 && near0(s, x, y) === false);
+                        const to =
+                            (conifers.has(s.model) &&
+                                nearestSpot(
+                                    s.x,
+                                    s.y,
+                                    12,
+                                    (x, y) => level(a, x, y, BOUGHS * s.scale, 0.6) && level(a, x, y, 2, 0.6) && free(x, y),
+                                )) ||
+                            nearestSpot(s.x, s.y, 12, (x, y) => level(a, x, y, 1.5, 1) && free(x, y));
+                        if (to) Object.assign(s, to);
+                        return !!to;
+                    });
+                }
                 done.trees = {
                     old: old.trees.length,
                     in_forest: forest.length,
@@ -3103,6 +3178,28 @@ export const TOOLS = {
                 if (gone.length) done.painted_over = gone;
                 done.ground = { base: g.base, kept: (g.keep ?? []).map(k => k.texture), ...(g.cliffs && { cliffs: g.cliffs }) };
             }
+            if (shape) {
+                // (an original keeps its height over the old ground unless moved, and one the new cliff runs through goes back to its level)
+                const moved = [],
+                    settled = [];
+                for (const o of await placedOriginals(ctx, a)) {
+                    const was = shape.was(o.x, o.y),
+                        now = a.groundAt(o.x, o.y);
+                    if (Math.abs(now - was) < 0.02) continue;
+                    const off = Math.abs(now - was) > RISEN && !leadsAway(o),
+                        to = off ? nearestSpot(o.x, o.y, 8, (x, y) => level(a, x, y, 1.2, 0.5, clampTo(was, a.groundAt(x, y)))) : null;
+                    moved.push({
+                        key: o.key,
+                        x: to?.x ?? o.x,
+                        y: to?.y ?? o.y,
+                        bearing: o.bearing ?? 0,
+                        ...(Array.isArray(o.outline) && o.outline.length > 2 ? { outline: o.outline } : {}),
+                    });
+                    if (to) settled.push({ key: o.key, from: [round(o.x, 1), round(o.y, 1)], to: [to.x, to.y] });
+                }
+                if (settled.length) done.originals_moved = settled;
+                if (moved.length) await edit({ type: 'moveMany', originals: moved }, 'setting the originals on the new ground');
+            }
             if (a.band && g) await edit({ type: 'bandFill' }, 'growing the scenery past the edge');
             if (a.band && args.past_edge) {
                 const e = args.past_edge;
@@ -3127,16 +3224,23 @@ export const TOOLS = {
                 lost = waysLost(was, now);
             // (a strip the old tiles let a player along, too narrow for the game's search in tiles built anew: made wider)
             if (lost.length && now.closed?.length && !was.error) {
-                for (const [x, y] of now.closed) {
-                    const points = Array(WIDEN_DABS).fill({ x, y, dt: 0.1 });
+                // (one at a time, first the one most level with the ground cut off: widening the rest only bites into the cliffs)
+                const cut = now.cut_off.map(c => a.groundAt(...c.at));
+                const off = ([x, y]) => Math.min(...cut.map(h => Math.abs(h - a.groundAt(x, y))), 99);
+                const shut = [...now.closed].sort((p, q) => off(p) - off(q));
+                done.widened = [];
+                for (const at of shut) {
+                    if (!lost.length || done.widened.length === WIDENED_MAX) break;
+                    const [x, y] = at,
+                        points = Array(WIDEN_DABS).fill({ x, y, dt: 0.1 });
                     await edit(
                         { type: 'stroke', tool: 'flatten', radius: WIDEN, strength: 1, flattenTo: round(a.groundAt(x, y)), points },
                         'widening a way through',
                     );
+                    done.widened.push(at);
+                    now = await pathsNow(ctx);
+                    lost = waysLost(was, now);
                 }
-                done.widened = now.closed;
-                now = await pathsNow(ctx);
-                lost = waysLost(was, now);
             }
             return answer({
                 changed: steps > 0,
