@@ -7,6 +7,31 @@ not released yet wait in `changelog.d/`, a file each, until the release puts the
 
 ## 0.33.0
 
+- **Caves:** a cave cut into a cliff is set a little way into its face, the face swells forward round its mouth, and its hood is drawn
+  as the cliff itself: painted and lit as the rock and grass around it, with no block of grass, dark band or hard lines over the
+  mouth. A new cave's rock is the face's rock, not the grass on the cliff's top.
+- **Caves:** close up, a cave cut into a cliff no longer shows slanted folds of ground beside its arch. Its floor is cut a little
+  wider, its rock comes down to the floor in straight sides, and the cliff's foot beside it meets the arch's front. Carve the cave
+  again (take it out and put it back) for it.
+- **Caves:** the 3D view paints a cave's dug walls in the rock's paint from top to floor, as the game now does, instead of the
+  floor's paint up their lower half.
+- **Chasms:** with the sky previewed, a chasm's depths stay dark in fog, as the game now draws them.
+- **Waterfalls:** the water of a narrow stream no longer stands up in a hump over the edge before it falls.
+- **AI:** `modernise` says which patches of the old ground it painted over and where the largest of each is, so a garden bed isn't lost
+  unseen, and `modernise_brief` lists them before it starts.
+- **AI:** `modernise` draws an imported area's tile cliffs again as the Landscaper's own, on the same lines and with the same ramps, and
+  takes their old rocks and grass rims out. They stay cliffs you can change. `keep_cliffs` leaves them as they were.
+- **AI:** trees `modernise` plants stand by their trunks: at the top of a slope some were sunk into it.
+- **AI:** `modernise` turns an imported area's old trees and ground picture into new ones in one go, its layout, paths, buildings and
+  transitions kept: each old tree is found by its trunk and gives way to one of its kind and height on the same spot, and a way through
+  the change would close is widened. `modernise_brief` says first what the area has.
+- **AI:** `look_around` and `review_area` can show an area in spring, summer, autumn and winter.
+- **AI:** its pictures of an area no longer draw the ground past the edge darker, which the game doesn't.
+- **Editor:** once an import's ground is all painted over, the pieces of it left under its rocks, fences and houses go too, as in the
+  export.
+- **Fill puts no rapids on a small deep pond**, and gives it mist: its bed, falling fast from the shore to the middle, read as a river's.
+- **Export:** the Export dialog's **Sun shadows** leaves the sun's shadows out of the shade maps and the view, keeping the sky's
+  shade, for a module whose own shadows follow a moving sun; **Scenery past the edge** sets how far past each side the scenery fades.
 - **The top bar says which area is open** again, with its size, for an area that isn't a canvas.
 - **See where ground cover is painted:** the ground is tinted where it grows, a colour for each kind and stronger where there is more,
   with a small key to the colours. On by itself while you paint cover or take it off, or any time from **Show** (`K`). In the view only.
