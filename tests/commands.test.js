@@ -368,6 +368,55 @@ test('ambience: the brush adds the kind by its seed and clears it; Fill and Clea
     assert.deepEqual(a.lightAt(3, 3), [3, 4]);
 });
 
+/** Ground at 5 m, a cliff from y = 18 m up to 9 m at y = 20 m painted `face`, `foot` below it and `top` above. */
+function painted(foot, face, top) {
+    const a = flat();
+    for (let j = 0; j < a.ny; j++)
+        for (let i = 0; i < a.nx; i++) {
+            const y = j * 0.625,
+                k = j * a.nx + i;
+            a.heights[k] = 5 + 4 * Math.min(1, Math.max(0, (y - 18) / 2));
+            a.materials[k] = a.materialIndex(y < 17.5 ? foot : y > 20.5 ? top : face);
+            a.blend[k] = 0;
+        }
+    return a;
+}
+const upCliff = {
+    type: 'ramp',
+    from: { x: 20, y: 12 },
+    to: { x: 20, y: 26 },
+    rise: null,
+    keepWalkable: true,
+    width: 8,
+    step: 0.5,
+    carve: false,
+};
+
+test('a ramp up a cliff paints the rock left on it as the ground at its foot and top, and no other rock', () => {
+    const a = painted('grassMedium', 'rockCliff', 'dirt'),
+        was = json(a);
+    applyCommand(a, { ...upCliff, rocks: ['rockCliff'] });
+    for (let y = 12; y <= 26; y += 0.625) assert.notEqual(a.textureAt(20, y), 'rockCliff', `at ${y} m`);
+    assert.equal(a.textureAt(20, 18), 'grassMedium');
+    assert.equal(a.textureAt(20, 20), 'dirt');
+    assert.equal(a.textureAt(30, 19), 'rockCliff', 'the cliff beside it');
+    a.undo();
+    assert.equal(json(a), was, 'undone with the ramp');
+    // (a command logged before ramps painted)
+    applyCommand(a, upCliff);
+    assert.equal(a.textureAt(20, 19), 'rockCliff');
+});
+
+test('a ramp between rocky grounds stays rock, and one over flat rock leaves it', () => {
+    const a = painted('rockGrey', 'rockCliff', 'rockGrey');
+    applyCommand(a, { ...upCliff, rocks: ['rockGrey', 'rockCliff'] });
+    assert.equal(a.textureAt(20, 19), 'rockGrey');
+    const b = flat();
+    b.materials.fill(b.materialIndex('rockGrey'));
+    applyCommand(b, { ...upCliff, rise: 2, rocks: ['rockGrey'] });
+    assert.equal(b.textureAt(20, 19), 'rockGrey');
+});
+
 test('a chasm round the edge, a room, a ramp and a descent', () => {
     const a = flat();
     applyCommand(a, { type: 'chasmEdge', width: 3 });

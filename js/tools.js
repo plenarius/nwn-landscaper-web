@@ -7,7 +7,7 @@
 
 import { SPACING, TILE, MAX_RISE } from './area.js';
 import { digFloor } from './roof.js';
-import { StrokePaint } from './blend.js';
+import { StrokePaint, paintOver, secondOf, weightOf } from './blend.js';
 import * as dm from './dmath.js';
 
 export const TOOLS = {
@@ -452,12 +452,75 @@ export function rampPlan(area, a, b, { rise = null, keepWalkable = true } = {}) 
     return { a, b, len, hA, hB, dh, degrees: len > 0 ? (dm.atan2(Math.abs(dh), len) * 180) / Math.PI : 0, eased };
 }
 
+/** The textures of `area`'s palette that are rock, for a ramp to paint over (the `ramp` command's `rocks`); `categoryOf(id)`: a
+ *  texture's category in the library. */
+export const rocksOf = (area, categoryOf) => area.palette.filter(id => categoryOf(id) === 'Rock');
+
+/** Ground this steep (rise over run), and the samples within ROCK_NEAR of it, is where a cliff paints its rock. */
+const ROCK_STEEP = 0.6,
+    ROCK_NEAR = 2;
+/** How far (samples) a step looks for the ground to take its paint from. */
+const PAINT_REACH = 24;
+
+/**
+ * What a ramp over samples `box` paints on a slope's rock: a function of a sample's place giving the palette index of the nearest
+ * ground that isn't such rock, undefined where the sample isn't or there is none near. Read before the ramp is cut. Only rock on
+ * steep ground counts (palette indices `rocks`), so steps up from rocky ground keep its rock.
+ */
+function groundPaint(area, box, rocks) {
+    const n = area.nx,
+        rows = area.ny,
+        h = area.heights,
+        out = PAINT_REACH + ROCK_NEAR;
+    const i0 = Math.max(0, box.i0 - out),
+        i1 = Math.min(n - 1, box.i1 + out),
+        j0 = Math.max(0, box.j0 - out),
+        j1 = Math.min(rows - 1, box.j1 + out),
+        w = i1 - i0 + 1;
+    const near = new Uint8Array(w * (j1 - j0 + 1)),
+        rise = ROCK_STEEP * SPACING;
+    for (let j = j0; j <= j1; j++)
+        for (let i = i0; i <= i1; i++) {
+            const k = j * n + i;
+            const steep = (i < i1 && Math.abs(h[k + 1] - h[k]) > rise) || (j < j1 && Math.abs(h[k + n] - h[k]) > rise);
+            if (!steep) continue;
+            for (let b = Math.max(j0, j - ROCK_NEAR); b <= Math.min(j1, j + ROCK_NEAR); b++)
+                for (let a = Math.max(i0, i - ROCK_NEAR); a <= Math.min(i1, i + ROCK_NEAR); a++) near[(b - j0) * w + a - i0] = 1;
+        }
+    const paint = area.materials.slice(),
+        blend = area.blend.slice();
+    const left = (i, j) => rocks.has(paint[j * n + i]) && near[(j - j0) * w + i - i0] === 1;
+    return (i, j) => {
+        const k = j * n + i;
+        if (!left(i, j)) {
+            const some = weightOf(blend[k]) > 0 && rocks.has(secondOf(blend[k])) && near[(j - j0) * w + i - i0] === 1;
+            return some && !rocks.has(paint[k]) ? paint[k] : undefined;
+        }
+        let best = Infinity,
+            found;
+        for (let r = 1; r <= PAINT_REACH && r * r < best; r++)
+            for (let dj = -r; dj <= r; dj++) {
+                const b = j + dj;
+                if (b < j0 || b > j1) continue;
+                for (let di = -r; di <= r; di += Math.abs(dj) === r ? 1 : 2 * r) {
+                    const a = i + di,
+                        d = di * di + dj * dj;
+                    if (d >= best || a < i0 || a > i1 || left(a, b) || area.void(a, b)) continue;
+                    best = d;
+                    found = paint[b * n + a];
+                }
+            }
+        return found;
+    };
+}
+
 /** Lays the ramp `plan` (see rampPlan) `width` metres wide; with `step` (metres) as stairs of that height, else a smooth slope. The
  *  outer metre of its width blends into the ground beside it. In a cave or interior only floor is changed, all of it to the
  *  ramp's level, so make the ramp a little wider than the passage (a ramp is laid in a
  *  passage or room that is already dug: the walls the Room and Dig tools leave are the ones NWN's pathfinding accepts), unless
- *  `carve`. Returns the changed sample rectangle and how many samples changed. */
-export function cutRamp(area, plan, width, step = null, carve = false) {
+ *  `carve`. The rock a cliff left on it (`rocks`, rocksOf; outdoors only) is painted as the ground around it. Returns the changed
+ *  sample rectangle and how many samples changed. */
+export function cutRamp(area, plan, width, step = null, carve = false, rocks = null) {
     const { a, b, len, hA, dh } = plan;
     if (len < 0.5) return null;
     const half = width / 2,
@@ -477,6 +540,8 @@ export function cutRamp(area, plan, width, step = null, carve = false) {
         j1 = Math.min(rows - 1, Math.ceil(y1 / SPACING));
     const steps = step && step > 0 ? Math.max(1, Math.round(Math.abs(dh) / step)) : 0;
     const floorOnly = area.enclosed() && !carve;
+    const rock = new Set((rocks ?? []).map(id => area.palette.indexOf(id)).filter(p => p >= 0)),
+        ground = rock.size && !area.enclosed() ? groundPaint(area, { i0, i1, j0, j1 }, rock) : null;
     let changed = 0;
     for (let j = j0; j <= j1; j++) {
         for (let i = i0; i <= i1; i++) {
@@ -496,6 +561,11 @@ export function cutRamp(area, plan, width, step = null, carve = false) {
             const w = floorOnly ? 1 : u * u * (3 - 2 * u);
             const k = j * n + i;
             h[k] += (target - h[k]) * w;
+            const p = ground?.(i, j);
+            if (p !== undefined) {
+                area.paintLog?.add(k);
+                [area.materials[k], area.blend[k]] = paintOver(area.materials[k], area.blend[k], p, w, false);
+            }
             changed++;
         }
     }

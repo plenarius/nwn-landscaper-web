@@ -779,11 +779,11 @@ const HANDLERS = {
             return { rect: { i0: 0, i1: area.nx - 1, j0: 0, j1: area.ny - 1 }, wet: reflood(area) };
         },
     },
-    /** `{ from, to, rise, keepWalkable, width, step, carve }`: a ramp (rampPlan, cutRamp). */
+    /** `{ from, to, rise, keepWalkable, width, step, carve, rocks? }`: a ramp (rampPlan, cutRamp). */
     ramp: {
         apply(area, cmd) {
             const plan = rampPlan(area, cmd.from, cmd.to, { rise: cmd.rise, keepWalkable: cmd.keepWalkable });
-            return { plan, rect: cutRamp(area, plan, cmd.width, cmd.step, cmd.carve), wet: reflood(area) };
+            return { plan, rect: cutRamp(area, plan, cmd.width, cmd.step, cmd.carve, cmd.rocks), wet: reflood(area) };
         },
     },
     /** `{ from, to, floors, drop, flip, headroom, texture? }`: a descent (descentPlan); `headroom` (2 to 20 m) the ceiling

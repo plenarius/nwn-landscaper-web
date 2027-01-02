@@ -7,7 +7,7 @@
 
 import { TILE, DEFAULT_TEXTURE, SHALLOW } from './area.js';
 import { digFloor } from './roof.js';
-import { roomRect, roomFloor, rampPlan, descentPlan, DIG_MIN } from './tools.js';
+import { roomRect, roomFloor, rampPlan, rocksOf, descentPlan, DIG_MIN } from './tools.js';
 import { ask } from './ask.js';
 import { $, say } from './dom.js';
 import { models, transformer, selectObject, placeDown, placeDrag } from './place.js';
@@ -203,6 +203,7 @@ export const endStroke = () => {
             width: rampWidth(),
             step: $('rampStairs').checked ? +$('rampStep').value : null,
             carve: $('rampCarve').checked,
+            rocks: rocksOf(a, id => ctx.library.byId.get(id)?.category),
         });
         if (r.rect) ctx.view.markDirty(r.rect);
         if (r.objects) ctx.view.syncObjects();

@@ -84,7 +84,7 @@ import {
     withGate,
 } from '../js/walls.js';
 import { readFile } from 'node:fs/promises';
-import { descentPlan } from '../js/tools.js';
+import { descentPlan, rocksOf } from '../js/tools.js';
 import { approaches, boxOf, checkRequest, EDGE_BAND, edgeOf, groupsOf, heldUnder, layout, smoothed } from './rebuild.js';
 import { json, request } from './engine.js';
 import {
@@ -193,6 +193,12 @@ async function particleKinds(ctx, ids) {
     if (not !== undefined) throw new Error(`no kind ${not}: there are ${kinds.map(k => k.id).join(', ')}`);
     return ids ? kinds.filter(k => ids.includes(k.id)) : kinds;
 }
+/** The rock in area `a`'s palette, which a ramp paints over where a cliff left it. */
+async function rocksIn(ctx, a) {
+    const categories = new Map((await ctx.lib.textures()).map(t => [t.id, t.category]));
+    return rocksOf(a, id => categories.get(id));
+}
+
 /** Fill's lookups for area `a` (js/ambience.js fillLookups): its placeables' names, its trees' crowns, its textures' categories. */
 async function ambienceLookups(ctx, a) {
     const categories = new Map((await ctx.lib.textures()).map(t => [t.id, t.category]));
@@ -2352,6 +2358,7 @@ export const TOOLS = {
                 width,
                 step: args.step ?? null,
                 carve: args.carve ?? true,
+                rocks: await rocksIn(ctx, a),
             });
             const v = edited(a, r);
             if (r.changed) {
@@ -3088,8 +3095,12 @@ export const TOOLS = {
                     );
                     done.cliffs.push(r.result?.curve);
                 }
+                const rocks = await rocksIn(ctx, a);
                 for (const { from, to, rise, width } of shape.ramps)
-                    await edit({ type: 'ramp', from, to, rise, keepWalkable: true, width, step: null, carve: true }, 'laying a ramp');
+                    await edit(
+                        { type: 'ramp', from, to, rise, keepWalkable: true, width, step: null, carve: true, rocks },
+                        'laying a ramp',
+                    );
                 done.ramps = shape.ramps;
             }
             if (args.trees) {
