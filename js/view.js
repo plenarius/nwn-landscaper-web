@@ -161,6 +161,14 @@ const SHADE_FRAGMENT = `
         if (vDeep > 0.0) diffuseColor.rgb *= pow(pow(max(0.0, 1.0 - vDeep / ${CHASM_DARK.toFixed(2)}), 1.6), 2.2);
     }`;
 
+// A chasm's depths keep the fog off as they darken, its floor all of it, as landscaper's shader does (shared.rs, lsChasm): in a
+// foggy area they stay dark instead of filling with the fog's colour.
+const CHASM_FOG_FRAGMENT = `
+    #ifdef USE_FOG
+    if (vDeep > 0.0)
+        gl_FragColor.rgb = max(gl_FragColor.rgb - fogColor * fogFactor * (1.0 - pow(max(0.0, 1.0 - vDeep / ${CHASM_DARK.toFixed(2)}), 1.6)), vec3(0.0));
+    #endif`;
+
 // The tiles' own lights (the Light tool, lights.js): each tile's two hang LIGHT_HEIGHT m over its middle and reach LIGHT_RADIUS m,
 // so a point takes light from its tile and the eight round it (two tiles off is more than LIGHT_RADIUS away). uLights is one texel
 // a tile, the two lights' colours added. Added after the sun's and the sky's light, so the baked shade (already in diffuseColor)
@@ -928,7 +936,8 @@ export class View {
                     `#include <color_fragment>${SPLAT_FRAGMENT}${shadeBehind ? SHADE_FRAGMENT.replaceAll('vArea', 'vPaint') : SHADE_FRAGMENT}${COVER_FRAGMENT}`,
                 )
                 .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>${RELIEF_FRAGMENT}`)
-                .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>${LIGHTS_FRAGMENT}`);
+                .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>${LIGHTS_FRAGMENT}`)
+                .replace('#include <fog_fragment>', `#include <fog_fragment>${CHASM_FOG_FRAGMENT}`);
         };
         material.customProgramCacheKey = () => (shadeBehind ? 'landscaper-splat-behind' : 'landscaper-splat');
         return material;
