@@ -1,1 +1,0 @@
-- **Lakes, streams and coasts:** on an area with a chasm, water cut with them shows at once, instead of only after the view was next redrawn.

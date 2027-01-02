@@ -1,1 +1,0 @@
-- **Ramp:** steps and ramps up a cliff are painted like the ground at their foot and top, instead of keeping the cliff's rock.
