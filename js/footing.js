@@ -284,7 +284,12 @@ function inside(poly, x, y) {
  *  `[ground, z, under, outline]`: where they stand before the ground changes, for followFrom. For an object wide at its size
  *  whose model has an outline in `bases` (cleanBases'), `under` is the ground at each of its footPoints (addBases adds more). */
 export function standing(area, bases = null) {
-    const start = new Map(area.objects.map(o => [o, [area.groundAt(o.x, o.y), o.z, null, null]]));
+    const start = new Map(
+        area.objects.map(o => [
+            o,
+            [area.groundAt(o.x, o.y), o.z, spansTile(o) ? tilePoints(o).map(([x, y]) => area.groundAt(x, y)) : null, null],
+        ]),
+    );
     addBases(area, start, bases);
     return start;
 }
@@ -301,14 +306,28 @@ export function addBases(area, start, bases) {
     }
 }
 
+const median = v => {
+    const s = [...v].sort((a, b) => a - b),
+        m = s.length >> 1;
+    return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+};
+
+/** Points over the 10 m tile an import tile's part spans, 1.25 m apart: the ground it was cut with is built into it. */
+function tilePoints(o) {
+    const pts = [];
+    for (let j = -4; j <= 4; j++) for (let i = -4; i <= 4; i++) pts.push([o.x + i * 1.25, o.y + j * 1.25]);
+    return pts;
+}
+
 /** Moves each of `area`'s objects up or down by as much as the ground under its origin moved since `start` (standing's), which
  *  may be several changes back, keeping its height above or below it (one on a bridge or hung on a wall too), as a new record
  *  (so the view and undo see it moved), its height to the millimetre a save keeps. A wide one (standing's `under`) moves by the
  *  least the ground under its base moved, so no part of it hangs over ground that rose less than under its origin (it sinks
  *  into ground that rose more instead); but never down by more than the ground under its origin went down, so ground lowered
- *  under one side doesn't bury it (that side stands over it). One with `fixed` keeps its height. A brush stroke's objects follow
- *  from where they stood when it began, so its many points don't add up their rounding. `start` follows the records it
- *  replaces. Returns the moved objects. */
+ *  under one side doesn't bury it (that side stands over it). An import tile's part moves by the median the ground moved over
+ *  its tile, so the ground built into it stays as near the new as one height can (by the least, a stroke narrower than the tile
+ *  left it buried). One with `fixed` keeps its height. A brush stroke's objects follow from where they stood when it began, so
+ *  its many points don't add up their rounding. `start` follows the records it replaces. Returns the moved objects. */
 export function followFrom(area, start) {
     const out = [];
     area.objects = area.objects.map(o => {
@@ -316,9 +335,11 @@ export function followFrom(area, start) {
         // (one that keeps its height: a kept dock or ship deck, its own floor whatever the ground under it does)
         if (!s || o.fixed) return o;
         const middle = area.groundAt(o.x, o.y) - s[0];
-        const d = s[2]
-                ? Math.max(Math.min(...footPoints(o, s[3]).map(([x, y], k) => area.groundAt(x, y) - s[2][k])), Math.min(middle, 0))
-                : middle,
+        const d = spansTile(o)
+                ? median(tilePoints(o).map(([x, y], k) => area.groundAt(x, y) - s[2][k]))
+                : s[2]
+                  ? Math.max(Math.min(...footPoints(o, s[3]).map(([x, y], k) => area.groundAt(x, y) - s[2][k])), Math.min(middle, 0))
+                  : middle,
             z = d ? Math.round((s[1] + d) * 1000) / 1000 : s[1];
         if (z === o.z) return o;
         const next = { ...o, z };
