@@ -29,7 +29,7 @@ import { newGroupId } from '../js/groups.js';
 import { byKind, leadsAway, originalsOf, placedOriginals, transitions } from './originals.js';
 import { level, nearestSpot, onRamp, planCliffs } from './recliff.js';
 import { cliffTilesUnder, countKinds, isImport, piecesOf, steep as cliffAt } from './pieces.js';
-import { forestUnder, oldTrees, replant, roofArea, seededRandom, treePlaceables, treesPast } from './modernise.js';
+import { forestUnder, looseWeeds, oldTrees, replant, roofArea, seededRandom, treePlaceables, treesPast } from './modernise.js';
 import { Looker } from './look.js';
 import { TILE } from '../js/area.js';
 import { LIGHT_COLORS, LIGHT_PRESETS, lightKind, litTiles } from '../js/lights.js';
@@ -2938,7 +2938,7 @@ export const TOOLS = {
         description:
             'Modernises an imported area in one go (modernise_brief first): each old tree gives way to one of `trees` on the same spot, ' +
             'of its kind and as near its height as the model’s scale allows; its forest walls become forest; its ground picture is ' +
-            'painted over with one `ground.base`, and the textures in `ground.keep` (paths, fields, paving) with theirs, where they ' +
+            'painted over with one `ground.base`, its loose weeds taken out (`weeds_out`), and the textures in `ground.keep` (paths, fields, paving) with theirs, where they ' +
             'were, their edges soft (`painted_over`: what gave way to the base besides the old meadow, and where; if one was a bed, a field or a path, undo and keep it too); a narrow way through that only the old tiles let a player along is widened (`widened`); the scenery past the edge is grown again from it and planted with `past_edge`. The tiles’ ' +
             'water, buildings, and the area’s doors, transitions, creatures and placeables stay. With `ground.cliffs` its tile cliffs, with ' +
             'their rocks and grass rims, become the Landscaper’s own on the same lines, a low rise on their tops and ramps where there were ' +
@@ -3136,6 +3136,16 @@ export const TOOLS = {
                 if (old.gone.length) await edit({ type: 'remove', list: 'objects', ids: old.gone }, 'taking the old trees out');
                 if (placed.length) await edit({ type: 'removeMany', originals: placed.map(t => t.key) }, 'taking the tree placeables out');
                 for (let k = 0; k < spots.length; k += LIMITS.records) await edit(planted(spots.slice(k, k + LIMITS.records)), 'planting');
+            }
+            if (g && ground?.texture) {
+                const beds = new Set((g.keep ?? []).flatMap(k => k.was.map(w => original.get(w.toLowerCase()))));
+                const near = (v, n) => Math.min(Math.max(Math.round(v / SPACING), 0), n - 1);
+                const sample = (x, y) => near(y, a.ny) * a.nx + near(x, a.nx);
+                const left = a.objects.filter(o => pieces.get(o.id)?.kind === 'tile');
+                const models = await Promise.all(left.map(async object => ({ object, model: await ctx.lib.model(object.model) })));
+                const weeds = looseWeeds(models, (x, y) => beds.has(ground.texture[sample(x, y)]));
+                if (weeds.length) await edit({ type: 'remove', list: 'objects', ids: weeds }, 'taking the old weeds out');
+                done.weeds_out = weeds.length;
             }
             if (g) {
                 const n = a.nx * a.ny,
