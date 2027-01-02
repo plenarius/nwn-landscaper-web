@@ -14,7 +14,7 @@ import * as THREE from 'three';
 import { KEEP_BUFFER } from './desktop.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { PAN_STATES, anchorDistance, controlsInternals, moveOrbitPoint, releasePointer } from './camanchor.js';
-import { drawnModel, SPACING, TILE, VOID_BELOW, CHASM_DARK, SHALLOW, uprightFoot, uprightShift } from './area.js';
+import { drawnModel, SPACING, TILE, VOID_BELOW, CHASM_DARK, SHALLOW, caveFootShift, uprightFoot, uprightShift } from './area.js';
 import { capDrop, digFloor } from './roof.js';
 import { waterMesh, WATER_FILM } from './watermesh.js';
 import { coverCaves, FLOW_SPEED, fallStrips, mouthStrips, flowTexture, sheetColumns } from './falls.js';
@@ -829,7 +829,7 @@ export class View {
         // Each sample's own slope's up part: whether it is too steep to walk (its normal, steep ground's taken wider, isn't).
         geo.setAttribute('aUp', new THREE.BufferAttribute(new Float32Array(nx * ny).fill(1), 1));
         // How far an interior's wall top was moved onto its foot's line (uprightShift; m east, north): its paint is read where
-        // it was.
+        // it was. In a cave, how far from a wall's foot its paint is read (caveFootShift).
         geo.setAttribute('aShift', new THREE.BufferAttribute(new Float32Array(nx * ny * 2), 2));
         // Whether each sample is an upright wall's foot and its top (uprightFoot): the shader paints the wall between them.
         geo.setAttribute('aWall', new THREE.BufferAttribute(new Float32Array(nx * ny * 2), 2));
@@ -1430,6 +1430,7 @@ export class View {
             deep = this.mesh.geometry.attributes.aDeep,
             shift = this.mesh.geometry.attributes.aShift,
             upright = area.kind === 'interior',
+            cave = !upright && area.enclosed(),
             shownHeights = chasm ? chasm.shown : fit ? fit.shown : area.heights;
         // (the edge scenery carries these out)
         this.drawn = shownHeights;
@@ -1457,7 +1458,9 @@ export class View {
                 const [dx, dy] = upright ? uprightShift(shownHeights, n, area.ny, i, j) : [0, 0];
                 pos.setX(v, i * SPACING + dx);
                 pos.setZ(v, area.sizeY - j * SPACING - dy);
-                shift.setXY(v, dx, dy);
+                // (a cave's walls stay where they are, their paint read at the top: caveFootShift)
+                if (cave) shift.setXY(v, ...caveFootShift(shownHeights, n, area.ny, i, j));
+                else shift.setXY(v, dx, dy);
                 gap.setX(v, !area.enclosed() ? 1e9 : fit ? fit.ceiling[j * n + i] - shown : area.roof - shown);
                 cap.setX(v, drop ? drop(fit ? fit.ceiling[j * n + i] : area.roof) : 0);
                 deep.setX(v, chasm ? chasm.deep[j * n + i] : 0);

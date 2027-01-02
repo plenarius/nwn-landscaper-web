@@ -73,6 +73,20 @@ export function uprightFoot(heights, nx, ny, i, j) {
     return onto(1, 0, 0) || onto(-1, 0, 0) || onto(0, 1, 1) || onto(0, -1, 1);
 }
 
+/** How far (m east, m north) from sample (i, j) of a cave's `heights` its paint is read for the view's steep faces: at a wall's
+ *  foot, the top's (a sample away), so the wall takes the top's paint down to the floor as the game paints it (landscaper's
+ *  Heightmap::upright). [0, 0] elsewhere, and along an axis with a top each way. */
+export function caveFootShift(heights, nx, ny, i, j) {
+    const k = j * nx + i,
+        h = heights[k];
+    const axis = (lower, higher, d) => {
+        const before = lower && heights[k - d] - h > WALL_RISE,
+            after = higher && heights[k + d] - h > WALL_RISE;
+        return before && !after ? SPACING : after && !before ? -SPACING : 0;
+    };
+    return [axis(i > 0, i < nx - 1, 1), axis(j > 0, j < ny - 1, nx)];
+}
+
 // A chasm drops this far under its rim (the nearest ground that isn't chasm), and ground more than CHASM_BELOW under its rim is in
 // it: nobody walks there. Its walls fade to black, all black from CHASM_DARK of the way down (landscaper's CHASM_DEPTH,
 // CHASM_BELOW and CHASM_DARK).

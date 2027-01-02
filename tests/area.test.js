@@ -288,6 +288,28 @@ test('a new hilly area that is not square spans the whole height of its hills, a
     }
 });
 
+test("a cave's wall feet read their paint at the top, as the game paints its walls", async () => {
+    const { caveFootShift, SPACING } = await import('../js/area.js');
+    const { roomRect, cutRoom } = await import('../js/tools.js');
+    const a = Area.create('cw', 4, 'cave');
+    assert.equal(a.kind, 'underground');
+    cutRoom(a, roomRect({ x: 10, y: 10 }, { x: 30, y: 26.25 }, a.sizeX, a.sizeY), a.roof - 6);
+    const at = (x, y) => caveFootShift(a.heights, a.nx, a.ny, Math.round(x / SPACING), Math.round(y / SPACING));
+    // The west wall's foot reads a sample west, the east's east, the south's south; a corner's foot, the rock off it.
+    assert.deepEqual(at(10, 18), [SPACING, 0]);
+    assert.deepEqual(at(30, 18), [-SPACING, 0]);
+    assert.deepEqual(at(20, 10), [0, SPACING]);
+    assert.deepEqual(at(10, 10), [SPACING, SPACING]);
+    // The floor, the wall's top and the rock behind it read their own.
+    for (const [x, y] of [
+        [20, 20],
+        [10 + SPACING, 18],
+        [10 - SPACING, 18],
+        [10 - 2 * SPACING, 18],
+    ])
+        assert.deepEqual(at(x, y), [0, 0]);
+});
+
 test("an interior's wall tops move onto their foot's line, as the game draws them upright", async () => {
     const { uprightShift, SPACING } = await import('../js/area.js');
     const { roomRect, cutRoom } = await import('../js/tools.js');
