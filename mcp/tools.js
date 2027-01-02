@@ -34,7 +34,7 @@ import { TILE } from '../js/area.js';
 import { LIGHT_COLORS, LIGHT_PRESETS, lightKind, litTiles } from '../js/lights.js';
 import { CLIFF_SLOPE, distances, ruleWeights, sampleBits, slopes } from '../js/rules.js';
 import { AREA_LIVE_HEAVY, FILL_KINDS, fillLookups, liveOf, WINDS } from '../js/ambience.js';
-import { BUILT, originalGround, SURFACES, surfaceName } from './ground.js';
+import { BUILT, originalGround, patchesOf, SURFACES, surfaceName } from './ground.js';
 import { bandStreaks, emptyCells, gameCheckBody, inRock, offGround, reviewShots, steepFaces } from './review.js';
 import { rampStops, tilesMayShut } from './ways.js';
 import { imageOf, KEPT_MAX, picturePath, picturesOf, SHOWN_MAX, SHOWN_SIDE } from './references.js';
@@ -471,6 +471,8 @@ async function treesOf(ctx, a) {
     return { pieces, old };
 }
 
+/** Ground of one texture in a patch this big (m²) is told of when modernise paints it over: a garden bed is some 10. */
+const BED = 6;
 /** How far round a closed way through modernise flattens the ground (m), and the dabs it takes. */
 const WIDEN = 5;
 const WIDEN_DABS = 6;
@@ -2848,7 +2850,7 @@ export const TOOLS = {
             'For modernising an imported area: keeping its layout, paths, buildings and transitions, with new trees and ground in place ' +
             'of the old. Says what it has, and changes nothing. `trees`: each old tree found by its trunk, by kind (by shape: conifer, ' +
             'broadleaf, bare) and height; `tree_placeables`: those it has as placeables (one `in_use`, harvested or scripted, should stay); `forest_m2`: ground under its forest walls’ painted roofs; `ground`: its original textures by ' +
-            'share, with colour and what they walk as: say which is the one meadow, which are paths, fields or paving; `stays`: what ' +
+            'share, with colour, what they walk as, their `patches` and the `largest`: say which is the one meadow, which are paths, fields, paving or garden beds (a small share in one whole patch: look_around there); `stays`: what ' +
             'modernise leaves. Then modernise, look_around and check_paths.',
         input: {},
         async run(ctx) {
@@ -2870,6 +2872,7 @@ export const TOOLS = {
             const samples = (ground?.textures ?? []).reduce((n, t) => n + t.samples, 0) || 1;
             const shown = (ground?.textures ?? []).slice(0, 24);
             const colours = await Promise.all(shown.map(t => ctx.lib.textureColour(t.name, 32)));
+            const patches = patchesOf(ground, a);
             return answer({
                 area: a.name,
                 tileset: ground?.tileset ?? null,
@@ -2888,6 +2891,7 @@ export const TOOLS = {
                     m2: Math.round(t.samples * SPACING * SPACING),
                     share: `${round((100 * t.samples) / samples, 1)}%`,
                     colour: colours[k],
+                    ...(ground.texture && patches[k]),
                 })),
                 stays: { ...countKinds(new Map([...pieces].filter(([id]) => !old.gone.includes(id)))), tree_pieces_with_no_tree: old.left },
                 atmosphere: a.atmosphere,
@@ -2900,7 +2904,7 @@ export const TOOLS = {
             'Modernises an imported area in one go (modernise_brief first): each old tree gives way to one of `trees` on the same spot, ' +
             'of its kind and as near its height as the model’s scale allows; its forest walls become forest; its ground picture is ' +
             'painted over with one `ground.base`, and the textures in `ground.keep` (paths, fields, paving) with theirs, where they ' +
-            'were, their edges soft; a narrow way through that only the old tiles let a player along is widened (`widened`); the scenery past the edge is grown again from it and planted with `past_edge`. The tiles’ ' +
+            'were, their edges soft (`painted_over`: what gave way to the base besides the old meadow, and where; if one was a bed, a field or a path, undo and keep it too); a narrow way through that only the old tiles let a player along is widened (`widened`); the scenery past the edge is grown again from it and planted with `past_edge`. The tiles’ ' +
             'heights, water, buildings, rocks, and the area’s doors, transitions, creatures and placeables stay. Choose trees for the ' +
             'climate, and two or three models of each kind so no two neighbours match. Undo takes it back in as many steps as it says. ' +
             '`ways_lost`: what a player could walk to before and can’t now (the path check run before and after, several seconds each). ' +
@@ -2931,7 +2935,11 @@ export const TOOLS = {
                         )
                         .max(12)
                         .optional(),
-                    cliffs: texture.optional().describe('Its steep faces painted with this rock; left out, they keep the tiles’ picture'),
+                    cliffs: texture
+                        .optional()
+                        .describe(
+                            'Its steep faces painted with this rock, one near its own rocks’ colour: they poke through it. Left out, the faces keep the tiles’ picture',
+                        ),
                     under_trees: texture.optional().describe('A forest floor under the forest and round each new tree'),
                 })
                 .optional()
@@ -3086,6 +3094,13 @@ export const TOOLS = {
                     );
                 }
                 if (g.cliffs) await lay(g.cliffs, { bits: face, max: 1.2, soft: 0.9 });
+                const kept = new Set((g.keep ?? []).flatMap(k => k.was.map(w => w.toLowerCase()))),
+                    patches = patchesOf(ground, a);
+                // (the first is the most common: the old meadow)
+                const gone = (ground?.textures ?? [])
+                    .map((t, k) => ({ texture: t.name, walks_as: surfaceName(t.surface), ...patches[k] }))
+                    .filter((t, k) => k > 0 && !kept.has(t.texture.toLowerCase()) && t.largest?.m2 >= BED);
+                if (gone.length) done.painted_over = gone;
                 done.ground = { base: g.base, kept: (g.keep ?? []).map(k => k.texture), ...(g.cliffs && { cliffs: g.cliffs }) };
             }
             if (a.band && g) await edit({ type: 'bandFill' }, 'growing the scenery past the edge');

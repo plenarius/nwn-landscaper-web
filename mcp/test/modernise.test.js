@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import '../modules.js';
 
 const { treesIn, oldTrees, forestUnder, replant, roofArea, seededRandom, treePlaceables } = await import('../modernise.js');
+const { patchesOf } = await import('../ground.js');
 const { kindOf } = await import('../pieces.js');
 
 /** A model of `parts`, `[texture, triangles]` each. */
@@ -146,4 +147,18 @@ test('a house with ivy and a tree against it is a structure', () => {
     const groups = ['tcn01_bark02', 'tcn01_leaf01', 'tcn01_treefol02', 'tcn01_plstr06', 'tcn01_roof01'].map(t => [t, 0, 1]);
     assert.equal(kindOf({ groups }), 'structure');
     assert.equal(kindOf({ groups: groups.slice(0, 3) }), 'tree');
+});
+
+test('a garden bed shows in an import’s ground as one whole patch, where it is', () => {
+    const a = { nx: 33, ny: 17 };
+    const texture = new Uint8Array(a.nx * a.ny).fill(1);
+    // (a bed of 9 by 5 samples, its middle at sample 12, 6; and its texture once more, alone)
+    for (let j = 4; j <= 8; j++) for (let i = 8; i <= 16; i++) texture[j * a.nx + i] = 2;
+    texture[15 * a.nx + 30] = 2;
+    const ground = { texture, textures: [{ name: 'grass' }, { name: 'soil' }, { name: 'nowhere' }] };
+    const [grass, soil, none] = patchesOf(ground, a);
+    assert.equal(grass.patches, 1);
+    assert.deepEqual(soil, { patches: 2, largest: { m2: 18, x: 7.5, y: 3.8 } });
+    assert.deepEqual(none, { patches: 0, largest: null });
+    assert.deepEqual(patchesOf({ textures: [{ name: 'grass' }], texture: null }, a), [{ patches: 0, largest: null }], 'an older engine');
 });
