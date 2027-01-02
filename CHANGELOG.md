@@ -5,6 +5,12 @@ tagged with the same `vX.Y.Z` as the engine's, [nwn-landscaper](https://github.c
 of that release; before 1.0, a minor version may change the HTTP API between them. The engine has its own changelog. Changes
 not released yet wait in `changelog.d/`, a file each, until the release puts them in its section.
 
+## 0.33.1
+
+- **Waterfalls:** pouring or removing one leaves the camera where it was, instead of showing the whole area again.
+- **Ramp:** steps and ramps up a cliff are painted like the ground at their foot and top, instead of keeping the cliff's rock.
+- **Lakes, streams and coasts:** on an area with a chasm, water cut with them shows at once, instead of only after the view was next redrawn.
+
 ## 0.33.0
 
 - **Waterfalls:** with Falls picked, a click on a cliff's top line starts the waterfall's lip there, instead of opening the

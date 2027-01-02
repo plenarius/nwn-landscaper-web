@@ -1,1 +1,0 @@
-- **Waterfalls:** pouring or removing one leaves the camera where it was, instead of showing the whole area again.
