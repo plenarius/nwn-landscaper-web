@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import '../modules.js';
 
-const { treesIn, oldTrees, forestUnder, replant, roofArea, seededRandom, treePlaceables } = await import('../modernise.js');
+const { treesIn, looseWeeds, oldTrees, forestUnder, replant, roofArea, seededRandom, treePlaceables } = await import('../modernise.js');
 const { patchesOf } = await import('../ground.js');
 const { kindOf } = await import('../pieces.js');
 
@@ -161,4 +161,26 @@ test('a garden bed shows in an import’s ground as one whole patch, where it is
     assert.deepEqual(soil, { patches: 2, largest: { m2: 18, x: 7.5, y: 3.8 } });
     assert.deepEqual(none, { patches: 0, largest: null });
     assert.deepEqual(patchesOf({ textures: [{ name: 'grass' }], texture: null }, a), [{ patches: 0, largest: null }], 'an older engine');
+});
+
+test('loose weeds go; crops in a kept bed, and a rock with a weed on it, stay', () => {
+    const tuft = [
+        [
+            [0, 0, 0],
+            [0.5, 0, 0],
+            [0, 0, 1],
+        ],
+    ];
+    const at = (id, x, m) => ({ object: { id, x, y: 0, z: 0 }, model: m });
+    const pieces = [
+        at(1, 2, model(['ttr01_leaf01', tuft])),
+        at(2, 20, model(['ttr01_leaf02', tuft])),
+        at(3, 2, model(['ttr01_leaf01', tuft], ['ttr01_rock00', tuft])),
+        at(4, 2, model(['ttf01_black', tuft], ['ttf01_leaf01', tuft])),
+        at(5, 2, model()),
+    ];
+    assert.deepEqual(
+        looseWeeds(pieces, x => x > 10),
+        [1, 4],
+    );
 });
